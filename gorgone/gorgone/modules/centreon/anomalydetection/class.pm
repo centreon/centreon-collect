@@ -641,7 +641,9 @@ sub action_launchseasonality {
     $options{token} = $self->generate_token() if (!defined($options{token}));
     $self->send_log(code => GORGONE_ACTION_BEGIN, token => $options{token}, data => { message => 'action launchseasonality proceed' });
 
-    my $seasonality = gorgone::modules::centreon::anomalydetection::seasonality->new();
+    my $seasonality = gorgone::modules::centreon::anomalydetection::seasonality->new(
+        parallel_workers => $self->{config}->{seasonality_workers} // 4
+    );
     my $status = $seasonality->run($self->{logger}, $self->{db_centreon}, $self->{db_centstorage});
 
     if ($status == -1) {

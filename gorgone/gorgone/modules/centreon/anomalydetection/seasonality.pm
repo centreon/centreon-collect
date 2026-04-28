@@ -21,6 +21,7 @@
 package gorgone::modules::centreon::anomalydetection::seasonality;
 
 use gorgone::standard::misc;
+use gorgone::class::db;
 use JSON;
 use Statistics::Descriptive;
 use Statistics::Regression;
@@ -28,11 +29,12 @@ use strict;
 use warnings;
 
 sub new {
-    my $class = shift;
+    my ($class, %options) = @_;
     my $self = {};
     $self->{service_id} = {};
     $self->{queries_per_transaction} = 100;
     $self->{nim_stability} = 0.001;
+    $self->{parallel_workers} = defined($options{parallel_workers}) ? int($options{parallel_workers}) : 4;
     $self->{data} = {};
 
     bless $self, $class;
@@ -265,10 +267,16 @@ sub insert_data {
         . ' ON DUPLICATE KEY UPDATE metric_name = ?, host_name = ?, host_id = ?, service_description = ?, service_id = ?,'
         . ' mape = ?, stability = ?';
 
-    $self->{cdb}->{instance}->{AutoCommit} = 0;
+    if (!defined($self->{cdb}->{instance}) || !ref($self->{cdb}->{instance})) {
+        if ($self->{cdb}->connect() == -1) {
+            return ('Cannot connect to database', -1);
+        }
+    }
+
+    $self->{cdb}->{instance}->{AutoCommit} = 1;
 
     eval {
-        my $sth = $self->{cdb}->{instance}->prepare($query);
+        my $sth = $self->{cdb}->prepare($query);
         my @score_rows;
 
         foreach my $metricId (keys %{$self->{data}}) {
@@ -287,16 +295,16 @@ sub insert_data {
 
         my @tuple_status;
         $sth->execute_for_fetch(sub { shift @score_rows }, \@tuple_status);
-        $self->{cdb}->{instance}->commit();
+        $self->{cdb}->commit();
         $self->{data} = {};
     };
 
     if ($@) {
-        $self->{cdb}->{instance}->rollback();
+        $self->{cdb}->rollback();
         $self->{cdb}->{instance}->{AutoCommit} = 1;
         return ($@, -1);
     }
-    $self->{cdb}->{instance}->{AutoCommit} = 1;
+    $self->{cdb}->{instance}->{AutoCommit} = 0;
 
     return ('', 0);
 }
@@ -352,18 +360,48 @@ sub calculate_star_score {
     return 0;
 }
 
+sub process_metrics_chunk {
+    my ($self, $chunk, $metricsList) = @_;
+
+    $self->{data} = {};
+
+    my ($actual, $forecast, $mape, $stability, $status);
+    foreach my $metric (@{$chunk}) {
+        ($actual, $status) = $self->get_json_values_from_rrd(metric => $metric, from => '-2w', to => '');
+        next if $status == -1;
+
+        ($forecast, $status) = $self->get_json_values_from_rrd(metric => $metric, from => '-4w', to => '-2w');
+        next if $status == -1;
+
+        $actual   = $self->normalize_data(data => $actual);
+        $forecast = $self->normalize_data(data => $forecast);
+        $mape      = $self->get_mape(actual => $actual, forecast => $forecast);
+        $stability = $self->get_stability(actual => $actual);
+
+        $status = $self->store_data(
+            metric    => $metric,
+            info      => $metricsList->{$metric},
+            mape      => $mape,
+            stability => $stability
+        );
+        return -1 if $status == -1;
+    }
+
+    return $self->store_data(metric => -1);
+}
+
 sub run {
     my $self = shift;
     my ($logger, $centreon_db, $centstorage_db) = @_;
 
     $self->{logger} = $logger;
-    $self->{cdb} = $centreon_db;
-    $self->{csdb} = $centstorage_db;
+    $self->{cdb}    = $centreon_db;
+    $self->{csdb}   = $centstorage_db;
 
     $self->{logger}->writeLogInfo('[anomalydetection] -seasonality- start score analysis');
 
     my ($metricsList, $status) = $self->get_available_monitored_metrics(
-        cdb => $centreon_db,
+        cdb  => $centreon_db,
         csdb => $centstorage_db
     );
     if ($status == -1) {
@@ -371,48 +409,83 @@ sub run {
         return -1;
     }
 
-    my ($actual, $forecast, $mape, $stability);
-    foreach my $metric (keys %{$metricsList}) {
-        ($actual, $status) = $self->get_json_values_from_rrd(
-            metric => $metric,
-            from => '-2w',
-            to => ''
-        );
-        if ($status == -1) {
-            next;
+    my @metric_ids = keys %{$metricsList};
+    my $total      = scalar(@metric_ids);
+
+    if ($total > 0) {
+        my $workers    = ($total < $self->{parallel_workers}) ? $total : $self->{parallel_workers};
+        my $chunk_size = int($total / $workers);
+
+        $self->{logger}->writeLogInfo(sprintf(
+            '[anomalydetection] -seasonality- processing %d metrics with %d workers',
+            $total, $workers
+        ));
+
+        # Slice metric IDs into equal chunks (last chunk absorbs remainder)
+        my @chunks;
+        for my $i (0 .. $workers - 1) {
+            my $start = $i * $chunk_size;
+            my $end   = ($i == $workers - 1) ? $total - 1 : $start + $chunk_size - 1;
+            push @chunks, [@metric_ids[$start .. $end]];
         }
-        ($forecast, $status) = $self->get_json_values_from_rrd(
-            metric => $metric,
-            from => '-4w',
-            to => '-2w'
-        );
-        if ($status == -1) {
-            next;
+
+        my @pids;
+        for my $chunk (@chunks) {
+            my $pid = fork();
+            if (!defined($pid)) {
+                $self->{logger}->writeLogError("[anomalydetection] -seasonality- fork failed: $!");
+                # Fallback: run this chunk inline in the parent
+                $self->process_metrics_chunk($chunk, $metricsList);
+                next;
+            }
+
+            if ($pid == 0) {
+                # Prevent DBI from closing the parent's connections when this child exits
+                $centreon_db->set_inactive_destroy()   if defined $centreon_db->{instance};
+                $centstorage_db->set_inactive_destroy() if defined $centstorage_db->{instance};
+
+                # Each worker needs its own DB connection
+                $self->{cdb} = gorgone::class::db->new(
+                    dsn      => $centreon_db->{dsn},
+                    user     => $centreon_db->{user},
+                    password => $centreon_db->{password},
+                    force    => 2,
+                    logger   => $self->{logger}
+                );
+
+                my $ret = $self->process_metrics_chunk($chunk, $metricsList);
+                exit($ret == -2 ? 1 : 0);
+            }
+
+            push @pids, $pid;
         }
 
-        $actual = $self->normalize_data(data => $actual);
-        $forecast = $self->normalize_data(data => $forecast);
+        # Wait for all workers and collect exit codes
+        my $failures = 0;
+        for my $pid (@pids) {
+            my $ret = waitpid($pid, 0);
+            next if ($ret == $pid || $ret == -1);
+            $failures++;
+        }
 
-        $mape = $self->get_mape(actual => $actual, forecast => $forecast);
-        $stability = $self->get_stability(actual => $actual);
+        if ($failures > 0) {
+            $self->{logger}->writeLogError(
+                "[anomalydetection] -seasonality- $failures worker(s) failed during metric processing"
+            );
+            return -1;
+        }
 
-        $status = $self->store_data(
-            metric => $metric,
-            info => $metricsList->{$metric},
-            mape => $mape,
-            stability => $stability
-        );
-        if ($status == -1) {
+        if ($failures > 0) {
+            $self->{logger}->writeLogError(
+                "[anomalydetection] -seasonality- $failures worker(s) failed during metric processing"
+            );
             return -1;
         }
     }
 
-    $status = $self->store_data(metric => -1);
-    return -1 if ($status == -1);
-
     $self->{logger}->writeLogInfo('[anomalydetection] -seasonality- define stars score');
     $status = $self->calculate_star_score();
-    return -1 if ($status == -1);
+    return -1 if $status == -1;
 
     $self->{logger}->writeLogInfo('[anomalydetection] -seasonality- end of score analysis');
 
