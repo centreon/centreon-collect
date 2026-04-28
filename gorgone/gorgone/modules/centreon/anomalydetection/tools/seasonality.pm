@@ -227,7 +227,7 @@ sub store_data {
     if ($options{metric} == -1) {
         $size = keys %{$self->{data}};
         $self->{logger}->writeLogInfo(
-            sprintf('[anomalydetection] -seasonality- inserting %d metrics score analysis in DB', $size)
+            sprintf('[anomalydetection] -scoring- inserting %d metrics score analysis in DB', $size)
         );
         ($message, $status) = $self->insert_data();
         if ($status == -1) {
@@ -247,7 +247,7 @@ sub store_data {
     if (keys %{$self->{data}} >= $self->{queries_per_transaction}) {
         $size = keys %{$self->{data}};
         $self->{logger}->writeLogInfo(
-            sprintf('[anomalydetection] -seasonality- inserting %d metrics score analysis in DB', $size)
+            sprintf('[anomalydetection] -scoring- inserting %d metrics score analysis in DB', $size)
         );
         ($message, $status) = $self->insert_data();
         if ($status == -1) {
@@ -319,12 +319,12 @@ sub calculate_star_score {
             . ' WHERE mape != -1 AND stability != -1 AND stability <= ' . $self->{nim_stability}
     });
     if ($status == -1) {
-        $self->{logger}->writeLogError('[anomalydetection] -seasonality- query error - unable to count eligible metrics');
+        $self->{logger}->writeLogError('[anomalydetection] -scoring- query error - unable to count eligible metrics');
         return -1;
     }
     my $row = $sth->fetchrow_hashref();
     if (!defined($row) || $row->{cnt} == 0) {
-        $self->{logger}->writeLogError('[anomalydetection] -seasonality- no data match minimum stability');
+        $self->{logger}->writeLogError('[anomalydetection] -scoring- no data match minimum stability');
         return -1;
     }
 
@@ -353,7 +353,7 @@ sub calculate_star_score {
             . ' SET t.star_score = stars.star_score'
     });
     if ($status == -1) {
-        $self->{logger}->writeLogError('[anomalydetection] -seasonality- query error - unable to update star scores');
+        $self->{logger}->writeLogError('[anomalydetection] -scoring- query error - unable to update star scores');
         return -1;
     }
 
@@ -398,7 +398,7 @@ sub run {
     $self->{cdb}    = $centreon_db;
     $self->{csdb}   = $centstorage_db;
 
-    $self->{logger}->writeLogInfo('[anomalydetection] -seasonality- start score analysis');
+    $self->{logger}->writeLogInfo('[anomalydetection] -scoring- start score analysis');
 
     my ($metricsList, $status) = $self->get_available_monitored_metrics(
         cdb  => $centreon_db,
@@ -417,7 +417,7 @@ sub run {
         my $chunk_size = int($total / $workers);
 
         $self->{logger}->writeLogInfo(sprintf(
-            '[anomalydetection] -seasonality- processing %d metrics with %d workers',
+            '[anomalydetection] -scoring- processing %d metrics with %d workers',
             $total, $workers
         ));
 
@@ -433,7 +433,7 @@ sub run {
         for my $chunk (@chunks) {
             my $pid = fork();
             if (!defined($pid)) {
-                $self->{logger}->writeLogError("[anomalydetection] -seasonality- fork failed: $!");
+                $self->{logger}->writeLogError("[anomalydetection] -scoring- fork failed: $!");
                 # Fallback: run this chunk inline in the parent
                 $self->process_metrics_chunk($chunk, $metricsList);
                 next;
@@ -470,24 +470,24 @@ sub run {
 
         if ($failures > 0) {
             $self->{logger}->writeLogError(
-                "[anomalydetection] -seasonality- $failures worker(s) failed during metric processing"
+                "[anomalydetection] -scoring- $failures worker(s) failed during metric processing"
             );
             return -1;
         }
 
         if ($failures > 0) {
             $self->{logger}->writeLogError(
-                "[anomalydetection] -seasonality- $failures worker(s) failed during metric processing"
+                "[anomalydetection] -scoring- $failures worker(s) failed during metric processing"
             );
             return -1;
         }
     }
 
-    $self->{logger}->writeLogInfo('[anomalydetection] -seasonality- define stars score');
+    $self->{logger}->writeLogInfo('[anomalydetection] -scoring- define stars score');
     $status = $self->calculate_star_score();
     return -1 if $status == -1;
 
-    $self->{logger}->writeLogInfo('[anomalydetection] -seasonality- end of score analysis');
+    $self->{logger}->writeLogInfo('[anomalydetection] -scoring- end of score analysis');
 
     return 0;
 }
