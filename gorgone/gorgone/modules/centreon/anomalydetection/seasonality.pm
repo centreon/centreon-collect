@@ -304,118 +304,50 @@ sub insert_data {
 sub calculate_star_score {
     my ($self, %options) = @_;
 
-    my ($sth, $status, @data, %starsResult, $score);
-
-    ($status, $sth) = $self->{cdb}->query({
-        query => "SELECT AVG(mape) AS avg_mape, STD(mape) AS std_mape,"
-            . " AVG(stability) AS avg_stability, STD(stability) AS std_stability"
-            . " FROM mod_anomaly_service_score_analysis"
-            . " WHERE mape != '-1' AND stability != '-1'"
+    # First check there is data eligible for scoring
+    my ($status, $sth) = $self->{cdb}->query({
+        query => 'SELECT COUNT(*) AS cnt'
+            . ' FROM mod_anomaly_service_score_analysis'
+            . ' WHERE mape != -1 AND stability != -1 AND stability <= ' . $self->{nim_stability}
     });
     if ($status == -1) {
-        $self->{logger}->writeLogError('[anomalydetection] -seasonality- query error - unable to get score data');
+        $self->{logger}->writeLogError('[anomalydetection] -seasonality- query error - unable to count eligible metrics');
         return -1;
     }
     my $row = $sth->fetchrow_hashref();
-    my ($avg_mape, $std_mape, $avg_stability, $std_stability);
-    $avg_mape = $row->{avg_mape};
-    $std_mape = $row->{std_mape};
-    $avg_stability = $row->{avg_stability};
-    $std_stability = $row->{std_stability};
-
-    ($status, $sth) = $self->{cdb}->query({
-        query => "SELECT metric_id, mape, stability"
-            . " FROM mod_anomaly_service_score_analysis"
-            . " WHERE mape != '-1' AND stability != '-1'"
-    });
-    if ($status == -1) {
-        $self->{logger}->writeLogError('[anomalydetection] -seasonality- query error - unable to get score data');
-        return -1;
-    }
-
-    my $ref_result = $sth->fetchall_hashref('metric_id');
-    my ($nomalized_mape_data, $normalized_stability_data);
-    foreach (keys %$ref_result) {
-        if ($ref_result->{$_}->{stability} <= $self->{nim_stability}) {
-            $nomalized_mape_data = abs(($ref_result->{$_}->{mape} - $avg_mape) / $std_mape);
-            $normalized_stability_data = abs(($ref_result->{$_}->{stability} - $avg_stability) / $std_stability);
-            push (@data, ($nomalized_mape_data * $normalized_stability_data));
-        }
-    }
-
-    if (!@data || scalar(@data) <= 0) {
+    if (!defined($row) || $row->{cnt} == 0) {
         $self->{logger}->writeLogError('[anomalydetection] -seasonality- no data match minimum stability');
         return -1;
     }
 
-    my $stat = Statistics::Descriptive::Full->new();
-    $stat->add_data(@data);
-    my $level1 = $stat->percentile(20);
-    my $level2 = $stat->percentile(40);
-    my $level3 = $stat->percentile(60);
-    my $level4 = $stat->percentile(80);
-
-    foreach (keys %$ref_result) {
-        $nomalized_mape_data = abs(($ref_result->{$_}->{mape} - $avg_mape) / $std_mape);
-        $normalized_stability_data = abs(($ref_result->{$_}->{stability} - $avg_stability) / $std_stability);
-        $score = ($nomalized_mape_data * $normalized_stability_data);
-        if ($ref_result->{$_}->{stability} <= $self->{nim_stability}) {
-            if ($score < $level1) {
-                $starsResult{$_} = 5;
-            } elsif ($score < $level2) {
-                $starsResult{$_} = 4;
-            } elsif ($score < $level3) {
-                $starsResult{$_} = 3;
-            } elsif ($score < $level4) {
-                $starsResult{$_} = 2;
-            } else {
-                $starsResult{$_} = 1;
-            }
-        }
+    # Single UPDATE using NTILE(5) window function:
+    #   score = |z(mape)| * |z(stability)|, lower score = better fit = more stars
+    #   NTILE(5) ORDER BY score ASC → bucket 1 = best 20% → 6-1 = 5 stars
+    ($status) = $self->{cdb}->query({
+        query => 'UPDATE mod_anomaly_service_score_analysis t'
+            . ' INNER JOIN ('
+            . '   SELECT metric_id,'
+            . '     6 - NTILE(5) OVER (ORDER BY score) AS star_score'
+            . '   FROM ('
+            . '     SELECT metric_id,'
+            . '       ABS((mape      - s.avg_mape)      / NULLIF(s.std_mape,      0))'
+            . '     * ABS((stability - s.avg_stability) / NULLIF(s.std_stability, 0)) AS score'
+            . '     FROM mod_anomaly_service_score_analysis'
+            . '     CROSS JOIN ('
+            . '       SELECT AVG(mape)      AS avg_mape,      STD(mape)      AS std_mape,'
+            . '              AVG(stability) AS avg_stability,  STD(stability) AS std_stability'
+            . '       FROM mod_anomaly_service_score_analysis'
+            . '       WHERE mape != -1 AND stability != -1'
+            . '     ) s'
+            . '     WHERE mape != -1 AND stability != -1 AND stability <= ' . $self->{nim_stability}
+            . '   ) scored'
+            . ' ) stars ON t.metric_id = stars.metric_id'
+            . ' SET t.star_score = stars.star_score'
+    });
+    if ($status == -1) {
+        $self->{logger}->writeLogError('[anomalydetection] -seasonality- query error - unable to update star scores');
+        return -1;
     }
-
-    my $update_query = 'UPDATE `mod_anomaly_service_score_analysis` SET star_score = ? WHERE metric_id = ?';
-    $self->{cdb}->{instance}->{AutoCommit} = 0;
-
-    eval {
-        my $sth = $self->{cdb}->{instance}->prepare($update_query);
-        my (@score_rows, @tuple_status);
-
-        foreach my $metricId (keys %starsResult) {
-            push @score_rows, [
-                int($starsResult{$metricId}),
-                int($metricId)
-            ];
-
-            if (scalar(@score_rows) >= $self->{queries_per_transaction}) {
-                $sth->execute_for_fetch(sub { shift @score_rows }, \@tuple_status);
-                $self->{cdb}->{instance}->commit();
-
-                if ($@) {
-                    $self->{cdb}->{instance}->rollback();
-                    $self->{logger}->writeLogError("[anomalydetection] -seasonality- query error: $@");
-                    last;
-                }
-
-                @score_rows = ();
-            }
-        }
-
-        if (scalar(@score_rows) > 0) {
-            $sth->execute_for_fetch(sub { shift @score_rows }, \@tuple_status);
-            $self->{cdb}->{instance}->commit();
-
-            if ($@) {
-                $self->{cdb}->{instance}->rollback();
-                $self->{logger}->writeLogError("[anomalydetection] -seasonality- query error: $@");
-            }
-        }
-    };
-
-    if ($@) {
-        $self->{cdb}->{instance}->rollback();
-    }
-    $self->{cdb}->{instance}->{AutoCommit} = 1;
 
     return 0;
 }
