@@ -28,7 +28,7 @@ use gorgone::standard::library;
 use gorgone::standard::constants qw(:all);
 use gorgone::class::sqlquery;
 use gorgone::class::http::http;
-use gorgone::modules::centreon::anomalydetection::seasonality;
+use gorgone::modules::centreon::anomalydetection::tools::seasonality;
 use JSON::XS;
 use IO::Compress::Bzip2;
 use MIME::Base64;
@@ -641,7 +641,7 @@ sub action_launchseasonality {
     $options{token} = $self->generate_token() if (!defined($options{token}));
     $self->send_log(code => GORGONE_ACTION_BEGIN, token => $options{token}, data => { message => 'action launchseasonality proceed' });
 
-    my $seasonality = gorgone::modules::centreon::anomalydetection::seasonality->new(
+    my $seasonality = gorgone::modules::centreon::anomalydetection::tools::seasonality->new(
         parallel_workers => $self->{config}->{seasonality_workers} // 4
     );
     my $status = $seasonality->run($self->{logger}, $self->{db_centreon}, $self->{db_centstorage});

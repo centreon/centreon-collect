@@ -18,7 +18,7 @@
 # limitations under the License.
 #
 
-package gorgone::modules::centreon::anomalydetection::seasonality;
+package gorgone::modules::centreon::anomalydetection::tools::seasonality;
 
 use gorgone::standard::misc;
 use gorgone::class::db;
