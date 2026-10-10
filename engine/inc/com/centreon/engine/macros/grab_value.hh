@@ -22,6 +22,7 @@
 #define CCE_MACROS_GRAB_VALUE_HH
 
 #include "com/centreon/engine/macros/defines.hh"
+#include "com/centreon/engine/macros/descriptors.hh"
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,7 +34,7 @@ int grab_macro_value_r(nagios_macros* mac,
                        int* clean_options,
                        int* free_macro);
 int grab_macrox_value_r(nagios_macros* mac,
-                        int macro_type,
+                        const com::centreon::engine::macros::descriptor& desc,
                         std::string const& arg1,
                         std::string const& arg2,
                         std::string& output,

@@ -39,7 +39,6 @@
 #include <benchmark/benchmark.h>
 
 #include <cstdlib>
-#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -55,8 +54,8 @@
 #include "com/centreon/engine/configuration/applier/service.hh"
 #include "com/centreon/engine/configuration/applier/servicegroup.hh"
 #include "com/centreon/engine/configuration/applier/timeperiod.hh"
-#include "com/centreon/engine/globals.hh"
 #include "com/centreon/engine/macros.hh"
+#include "com/centreon/engine/macros/descriptors.hh"
 #include "com/centreon/engine/macros/grab_host.hh"
 #include "com/centreon/engine/macros/grab_service.hh"
 #include "com/centreon/engine/macros/misc.hh"
@@ -449,12 +448,11 @@ void BM_NotificationLine(benchmark::State& state) {
 }
 
 void register_benchmarks() {
-  for (unsigned int x = 0; x < MACRO_X_COUNT; ++x) {
-    if (macro_x_names[x].empty())
-      continue;
+  for (auto& desc : com::centreon::engine::macros::all_descriptors()) {
+    std::string name(desc.name);
     benchmark::RegisterBenchmark(
-        ("BM_MacroX/" + std::to_string(x) + "/" + macro_x_names[x]).c_str(),
-        BM_MacroX, "$" + macro_x_names[x] + "$");
+        ("BM_MacroX/" + std::to_string(desc.id) + "/" + name).c_str(),
+        BM_MacroX, "$" + name + "$");
   }
 
   const std::pair<const char*, const char*> others[] = {
