@@ -60,6 +60,7 @@
 #include "common/engine_conf/message_helper.hh"
 #include "common/engine_conf/service_helper.hh"
 #include "common/engine_conf/servicegroup_helper.hh"
+#include "com/centreon/engine/macros/descriptors.hh"
 #include "common/engine_conf/timeperiod_helper.hh"
 
 using namespace com::centreon::engine;
@@ -428,9 +429,8 @@ class MacroGolden : public TestEngine {
     /* Every macro name in every form; most forms make no sense for most
      * macros, their current result is frozen too. */
     std::vector<std::string> names;
-    for (unsigned int x = 0; x < MACRO_X_COUNT; ++x)
-      if (!macro_x_names[x].empty())
-        names.push_back(macro_x_names[x]);
+    for (auto& desc : com::centreon::engine::macros::all_descriptors())
+      names.emplace_back(desc.name);
     for (const char* n : {"_HOSTFOO",
                           "_HOSTfoo",
                           "_HOSTNOPE",

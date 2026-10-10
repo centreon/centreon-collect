@@ -98,7 +98,6 @@ applier::macros& applier::macros::instance() {
 
 void applier::macros::clear() {
   clear_volatile_macros_r(_mac);
-  free_macrox_names();
 
   for (unsigned int i(0); i < MAX_USER_MACROS; ++i) {
     macro_user[i] = "";
@@ -126,7 +125,6 @@ applier::macros::macros() : _mac(get_global_macros()) {
  */
 applier::macros::~macros() throw() {
   clear_volatile_macros_r(_mac);
-  free_macrox_names();
 
   for (unsigned int i(0); i < MAX_USER_MACROS; ++i) {
     macro_user[i] = "";
