@@ -23,6 +23,7 @@
 #include <absl/strings/str_cat.h>
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <array>
 #include <list>
 #include <string>
@@ -293,7 +294,8 @@ std::string datetime_string(time_t when, int type) {
 }
 
 /**
- *  The next valid time of a timeperiod.
+ *  The next valid time of a timeperiod, at or after now. A period without
+ *  any valid time gives the time 0.
  *
  *  @param[in] tp   The timeperiod.
  *  @param[in] when The time to start from.
@@ -301,9 +303,10 @@ std::string datetime_string(time_t when, int type) {
  *  @return The next valid time, formatted as SHORT_TIME.
  */
 std::string next_valid_time_string(timeperiod& tp, time_t when) {
-  time_t next_valid_time = 0;
-  get_next_valid_time(when, &next_valid_time, &tp);
-  if (next_valid_time == when && !check_time_against_period(when, &tp))
+  time_t next_valid_time = (time_t)-1;
+  tp.get_next_valid_time_per_timeperiod(std::max(when, time(nullptr)),
+                                        &next_valid_time, true);
+  if (next_valid_time == (time_t)-1)
     next_valid_time = 0;
   return datetime_string(next_valid_time, SHORT_TIME);
 }
@@ -531,7 +534,7 @@ constexpr std::array descriptors{
     D(LASTSERVICEPROBLEMID, service, false,
       to_macro_string(t.svc->get_last_problem_id())),
     D(ISVALIDTIME, datetime, false,
-      to_macro_string(!check_time_against_period(t.when, t.tp))),
+      to_macro_string(check_time_against_period_for_notif(t.when, t.tp))),
     D(NEXTVALIDTIME, datetime, false, next_valid_time_string(*t.tp, t.when)),
     D(LASTHOSTSTATE, host, false, host_state_string(t.hst->get_last_state())),
     D(LASTHOSTSTATEID, host, false, to_macro_string(t.hst->get_last_state())),
