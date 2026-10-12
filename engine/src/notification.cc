@@ -18,6 +18,8 @@
  */
 #include "com/centreon/engine/notification.hh"
 
+#include <absl/strings/str_join.h>
+
 #include "com/centreon/engine/broker.hh"
 #include "com/centreon/engine/globals.hh"
 #include "com/centreon/engine/logging/logger.hh"
@@ -157,6 +159,12 @@ int notification::execute(
     mac->x[MACRO_SERVICENOTIFICATIONID] = std::to_string(_id);
   }
 
+  /* Every notification command knows all the recipients. */
+  mac->x[MACRO_NOTIFICATIONRECIPIENTS] = absl::StrJoin(
+      to_notify, ",", [](std::string* out, const std::shared_ptr<contact>& c) {
+        out->append(c->get_name());
+      });
+
   for (const std::shared_ptr<contact>& ctc_ptr : to_notify) {
     /* get the contact */
     auto ctc = ctc_ptr.get();
@@ -173,12 +181,6 @@ int notification::execute(
       /* keep track of how many contacts were notified */
       contacts_notified++;
       _notified_contact.insert(ctc->get_name());
-      if (mac->x[MACRO_NOTIFICATIONRECIPIENTS].empty())
-        mac->x[MACRO_NOTIFICATIONRECIPIENTS] = ctc->get_name();
-      else {
-        mac->x[MACRO_NOTIFICATIONRECIPIENTS].append(",");
-        mac->x[MACRO_NOTIFICATIONRECIPIENTS].append(ctc->get_name());
-      }
     }
   }
 
