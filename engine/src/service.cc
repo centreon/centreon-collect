@@ -1216,9 +1216,8 @@ int service::handle_async_check_result(
   if (queued_check_result.get_check_options() & CHECK_OPTION_CMA_RESULT) {
     // as check is passive and done by cma, we have to send command line to
     // broker
-    nagios_macros* macros(get_global_macros());
-    std::string cmdline = get_check_command_line(macros);
-    clear_volatile_macros_r(macros);
+    nagios_macros local_macros;
+    std::string cmdline = get_check_command_line(&local_macros);
     if (!cmdline.empty()) {
       broker_service_check(NEBTYPE_SERVICECHECK_PROCESSED, this,
                            checkable::check_passive, cmdline.c_str());
@@ -2328,7 +2327,8 @@ int service::handle_service_event() {
   if (is_cma_service()) {
     return OK;
   }
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
 
   engine_logger(dbg_functions, basic) << "handle_service_event()";
   SPDLOG_LOGGER_TRACE(functions_logger, "handle_service_event()");
@@ -2357,7 +2357,6 @@ int service::handle_service_event() {
   /* run the event handler command if there is one */
   if (!event_handler().empty())
     run_service_event_handler(mac, this);
-  clear_volatile_macros_r(mac);
 
   /* send data to event broker */
   broker_external_command(NEBTYPE_EXTERNALCOMMAND_CHECK, CMD_NONE, nullptr);
@@ -2373,7 +2372,8 @@ int service::obsessive_compulsive_service_check_processor() {
   bool early_timeout = false;
   double exectime = 0.0;
   int macro_options = STRIP_ILLEGAL_MACRO_CHARS | ESCAPE_MACRO_CHARS;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
 
   bool obsess_over_services;
   uint32_t ocsp_timeout;
@@ -2407,10 +2407,8 @@ int service::obsessive_compulsive_service_check_processor() {
   /* get the raw command line */
   get_raw_command_line_r(mac, ocsp_command_ptr, ocsp_command.c_str(),
                          raw_command, macro_options);
-  if (raw_command.empty()) {
-    clear_volatile_macros_r(mac);
+  if (raw_command.empty())
     return ERROR;
-  }
 
   engine_logger(dbg_checks, most)
       << "Raw obsessive compulsive service processor "
@@ -2423,10 +2421,8 @@ int service::obsessive_compulsive_service_check_processor() {
 
   /* process any macros in the raw command line */
   process_macros_r(mac, raw_command, processed_command, macro_options);
-  if (processed_command.empty()) {
-    clear_volatile_macros_r(mac);
+  if (processed_command.empty())
     return ERROR;
-  }
 
   engine_logger(dbg_checks, most) << "Processed obsessive compulsive service "
                                      "processor command line: "
@@ -2458,8 +2454,6 @@ int service::obsessive_compulsive_service_check_processor() {
         "it is not allowed by the whitelist",
         processed_command);
   }
-
-  clear_volatile_macros_r(mac);
 
   /* check to see if the command timed out */
   if (early_timeout)
@@ -2690,7 +2684,8 @@ int service::run_async_check_local(int check_options,
   set_latency(latency);
 
   // Get current host and service macros.
-  nagios_macros* macros(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* macros(&local_macros);
   std::string processed_cmd = svc->get_check_command_line(macros);
 
   // Time to start command.
@@ -2798,8 +2793,6 @@ int service::run_async_check_local(int check_options,
       }
     } while (retry);
   }
-  // Cleanup.
-  clear_volatile_macros_r(macros);
   return OK;
 }
 
