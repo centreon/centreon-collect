@@ -1583,9 +1583,8 @@ int host::handle_async_check_result_3x(
   if (queued_check_result.get_check_options() & CHECK_OPTION_CMA_RESULT) {
     // as check is passive and done by cma, we have to send command line to
     // broker
-    nagios_macros* macros(get_global_macros());
-    std::string cmdline = get_check_command_line(macros);
-    clear_volatile_macros_r(macros);
+    nagios_macros local_macros;
+    std::string cmdline = get_check_command_line(&local_macros);
     if (!cmdline.empty()) {
       broker_host_check(NEBTYPE_HOSTCHECK_PROCESSED, this,
                         checkable::check_passive, cmdline.c_str());
@@ -1811,7 +1810,8 @@ int host::run_async_check(int check_options,
   set_latency(latency);
 
   // Get current host macros.
-  nagios_macros* macros(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* macros(&local_macros);
 
   std::string processed_cmd = get_check_command_line(macros);
 
@@ -1897,8 +1897,6 @@ int host::run_async_check(int check_options,
       }
     } while (retry);
   }
-  // Cleanup.
-  clear_volatile_macros_r(macros);
   return OK;
 }
 
