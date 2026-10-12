@@ -525,7 +525,10 @@ TEST_F(Macro, PbCommandFile) {
   std::string out;
   nagios_macros* mac(get_global_macros());
   process_macros_r(mac, "$COMMANDFILE:test_host$", out, 1);
-  ASSERT_EQ(out, "/usr/local/var/rw/centengine.cmd");
+  /* The command file cannot change once Engine has loaded a configuration:
+   * the macro gives the one Engine uses, not the one of the new
+   * configuration. */
+  ASSERT_EQ(out, pb_config.command_file());
 }
 
 TEST_F(Macro, PbTempPath) {
