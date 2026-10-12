@@ -391,6 +391,8 @@ void applier::state::_apply(const configuration::State& new_cfg,
   pb_config.set_soft_state_dependencies(new_cfg.soft_state_dependencies());
   pb_config.set_state_retention_file(new_cfg.state_retention_file());
   pb_config.set_status_file(new_cfg.status_file());
+  pb_config.set_poller_name(new_cfg.poller_name());
+  pb_config.set_poller_id(new_cfg.poller_id());
   pb_config.set_status_update_interval(new_cfg.status_update_interval());
   pb_config.set_time_change_threshold(new_cfg.time_change_threshold());
   pb_config.set_use_large_installation_tweaks(

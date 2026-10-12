@@ -156,9 +156,6 @@ int main(int argc, char* argv[]) {
   // It must be the first OpenSSL initialization of the process.
   OPENSSL_init_crypto(OPENSSL_INIT_NO_ATEXIT, nullptr);
 
-  // Get global macros.
-  nagios_macros* mac(get_global_macros());
-
   // Load singletons and global variable.
   log_v2::load("centengine");
 
@@ -464,11 +461,10 @@ int main(int argc, char* argv[]) {
             }
           }
 
-          // Get program (re)start time and save as macro. Needs to be
+          // Get program (re)start time. Needs to be
           // done after we read config files, as user may have overridden
           // timezone offset.
           program_start = std::time(nullptr);
-          mac->x[MACRO_PROCESSSTARTTIME] = std::to_string(program_start);
 
           // Handle signals (interrupts).
           setup_sighandler();
@@ -520,9 +516,8 @@ int main(int argc, char* argv[]) {
           // if neb has not started g_io_context we do it here
           com::centreon::common::pool::set_pool_size(1);
 
-          // Get event start time and save as macro.
+          // Get event start time.
           event_start = time(NULL);
-          mac->x[MACRO_EVENTSTARTTIME] = std::to_string(event_start);
 
           engine_logger(logging::log_info_message, logging::basic)
               << "Event loop start at " << string::ctime(event_start);

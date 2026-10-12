@@ -299,9 +299,6 @@ class MacroGolden : public TestEngine {
     sg_aply.resolve_object(sg3, err);
 
     init_macros();
-    /* applier::macros keeps $RESOURCEFILE$ when the configuration has no
-     * resource file: forget the one of a previous test. */
-    get_global_macros()->x[MACRO_RESOURCEFILE].clear();
     configuration::applier::macros::instance().apply(st);
 
     _set_states();
