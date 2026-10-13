@@ -28,13 +28,13 @@
 extern "C" {
 #endif  // C++
 
-int grab_macro_value_r(nagios_macros* mac,
+int grab_macro_value_r(macro_context* mac,
                        const std::string_view& macro_buffer,
                        std::string& output,
                        int* clean_options,
                        int* free_macro);
-void generate_summary_macros(nagios_macros* mac);
-int grab_macrox_value_r(nagios_macros* mac,
+void generate_summary_macros(macro_context* mac);
+int grab_macrox_value_r(macro_context* mac,
                         const com::centreon::engine::macros::descriptor& desc,
                         std::string const& arg1,
                         std::string const& arg2,

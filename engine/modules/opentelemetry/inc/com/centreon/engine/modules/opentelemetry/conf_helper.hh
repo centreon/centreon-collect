@@ -105,8 +105,8 @@ e_get_otel_commands_ret get_otel_commands(
   std::string cmd_line;
   // host check use otl?
   if (use_otl_command(*hst)) {
-    nagios_macros local_macros;
-    nagios_macros* macros(&local_macros);
+    macro_context local_macros;
+    macro_context* macros(&local_macros);
     cmd_line = hst->get_check_command_line(macros);
 
     if (allowed_by_white_list(cmd_line)) {
@@ -138,8 +138,8 @@ e_get_otel_commands_ret get_otel_commands(
        ++serv_iter) {
     std::shared_ptr<service> serv = serv_iter->second;
     if (use_otl_command(*serv)) {
-      nagios_macros local_macros;
-      nagios_macros* macros(&local_macros);
+      macro_context local_macros;
+      macro_context* macros(&local_macros);
       cmd_line = serv->get_check_command_line(macros);
 
       if (allowed_by_white_list(cmd_line)) {

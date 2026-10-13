@@ -67,8 +67,8 @@ int notification::execute(
   struct timeval start_time;
   gettimeofday(&start_time, nullptr);
 
-  nagios_macros local_macros;
-  nagios_macros* mac(&local_macros);
+  macro_context local_macros;
+  macro_context* mac(&local_macros);
 
   /* Grab the macro variables */
   _parent->grab_macros_r(mac);

@@ -31,7 +31,7 @@ using namespace com::centreon::engine::logging;
  * replace macros in notification commands with their values,
  * the thread-safe version
  */
-int process_macros_r(nagios_macros* mac,
+int process_macros_r(macro_context* mac,
                      const std::string_view& input_buffer,
                      std::string& output_buffer,
                      int options) {
