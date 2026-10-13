@@ -75,7 +75,8 @@ class MacroService : public TestEngine {
 // Then the applier add_object throws an exception.
 TEST_F(MacroService, TotalServicesOkZero) {
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   process_macros_r(mac, "$TOTALSERVICESOK$", out, 0);
   ASSERT_EQ(out, "0");
 }
