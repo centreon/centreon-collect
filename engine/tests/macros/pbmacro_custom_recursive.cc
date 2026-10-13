@@ -81,7 +81,6 @@ class MacroCustomRecursive : public TestEngine {
 
     _svc = service::services.find({"test_host", "test_svc"})->second;
 
-    init_macros();
 
     //macros_logger->set_level(spdlog::level::trace);
   }
@@ -109,7 +108,8 @@ TEST_F(MacroCustomRecursive, HostCustomContainsHostStandard) {
   _host->custom_variables["MYVAR"] = customvariable("host is $HOSTNAME$");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   process_macros_r(mac, "$_HOSTMYVAR$", out, 0);
   ASSERT_EQ(out, "host is test_host");
@@ -121,7 +121,8 @@ TEST_F(MacroCustomRecursive, HostCustomContainsHostCustom) {
   _host->custom_variables["OUTER"] = customvariable("got $_HOSTINNER$");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   process_macros_r(mac, "$_HOSTOUTER$", out, 0);
   ASSERT_EQ(out, "got inner_value");
@@ -133,7 +134,8 @@ TEST_F(MacroCustomRecursive, HostCustomContainsHostAddress) {
       customvariable("http://$HOSTADDRESS$/status");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   process_macros_r(mac, "$_HOSTURL$", out, 0);
   ASSERT_EQ(out, "http://10.0.0.1/status");
@@ -144,7 +146,8 @@ TEST_F(MacroCustomRecursive, HostCustomNoRecursion) {
   _host->custom_variables["SIMPLE"] = customvariable("just_a_value");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   process_macros_r(mac, "$_HOSTSIMPLE$", out, 0);
   ASSERT_EQ(out, "just_a_value");
@@ -160,7 +163,8 @@ TEST_F(MacroCustomRecursive, ServiceCustomFullExample) {
       customvariable("http://$HOSTADDRESS$:$_HOSTHTTPPORT$/$_SERVICEENDPOINT$");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
   process_macros_r(mac, "$_SERVICECUSTOMURL$", out, 0);
@@ -174,7 +178,8 @@ TEST_F(MacroCustomRecursive, ServiceCustomFullExampleEndWithDollar) {
       "http://$HOSTADDRESS$:$_HOSTHTTPPORT$/$_SERVICEENDPOINT$/storage'^/$'");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
   process_macros_r(mac, "$_SERVICECUSTOMURL$", out, 0);
@@ -188,7 +193,8 @@ TEST_F(MacroCustomRecursive, ThreeDollarsWithCharsBetween) {
   _host->custom_variables["VAL"] = customvariable("$HOSTNAME$_$");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   process_macros_r(mac, "$_HOSTVAL$", out, 0);
   ASSERT_EQ(out, "test_host_$");
@@ -201,7 +207,8 @@ TEST_F(MacroCustomRecursive, UnknownTokensBetweenDollarsArePreserved) {
       customvariable("$UNKNOWN$_and_$MISSING$");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   process_macros_r(mac, "$_HOSTVAL$", out, 0);
   ASSERT_EQ(out, "$UNKNOWN$_and_$MISSING$");
@@ -215,7 +222,8 @@ TEST_F(MacroCustomRecursive, HybridRealMacroAndUnknownTokenPreserved) {
       customvariable("$HOSTNAME$_$UNDEFINED$");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   process_macros_r(mac, "$_HOSTVAL$", out, 0);
   ASSERT_EQ(out, "test_host_$UNDEFINED$");
@@ -226,7 +234,8 @@ TEST_F(MacroCustomRecursive, ServiceCustomContainsServiceStandard) {
   _svc->custom_variables["INFO"] = customvariable("svc=$SERVICEDESC$");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
   process_macros_r(mac, "$_SERVICEINFO$", out, 0);
@@ -238,7 +247,8 @@ TEST_F(MacroCustomRecursive, ServiceCustomContainsHostStandard) {
   _svc->custom_variables["HNAME"] = customvariable("host=$HOSTNAME$");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
   process_macros_r(mac, "$_SERVICEHNAME$", out, 0);
@@ -252,7 +262,8 @@ TEST_F(MacroCustomRecursive, ServiceCustomContainsHostCustom) {
       customvariable("mysql://10.0.0.1:$_HOSTPORT$/db");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
   process_macros_r(mac, "$_SERVICEDSN$", out, 0);
@@ -268,7 +279,8 @@ TEST_F(MacroCustomRecursive, ServiceCustomContainsUserMacro) {
       customvariable("$USER1$/check_http -H $HOSTADDRESS$");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
   process_macros_r(mac, "$_SERVICECHECK$", out, 0);
@@ -289,7 +301,8 @@ TEST_F(MacroCustomRecursive, RecursionLimitedToDepth2) {
   _host->custom_variables["TOP"] = customvariable("$_HOSTMID$");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
 
   process_macros_r(mac, "$_HOSTTOP$", out, 0);
@@ -302,7 +315,8 @@ TEST_F(MacroCustomRecursive, TwoLevelChainResolvesCompletely) {
   _host->custom_variables["OUTER"] = customvariable("$_HOSTINNER$");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   process_macros_r(mac, "$_HOSTOUTER$", out, 0);
   ASSERT_EQ(out, "test_host");
@@ -316,7 +330,8 @@ TEST_F(MacroCustomRecursive, TwoLevelChainResolvesCompletely) {
  * an empty string. */
 TEST_F(MacroCustomRecursive, UnknownSimpleMacroAtTopLevelBecomesEmpty) {
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
   process_macros_r(mac, "A$UNKNOWNMACRO$B", out, 0);
@@ -331,7 +346,8 @@ TEST_F(MacroCustomRecursive, UnknownSimpleMacroInsideCustomValueIsKeptAsIs) {
       customvariable("name in ('MSSQL$SIG','MSSQL$RH')");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
   process_macros_r(mac, "$_SERVICEFILTER$", out, 0);
@@ -342,7 +358,8 @@ TEST_F(MacroCustomRecursive, UnknownSimpleMacroInsideCustomValueIsKeptAsIs) {
  * by an empty string. */
 TEST_F(MacroCustomRecursive, UnknownBraceMacroAtTopLevelBecomesEmpty) {
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
   process_macros_r(mac, "A{{$UNKNOWNMACRO$}}B", out, 0);
@@ -357,7 +374,8 @@ TEST_F(MacroCustomRecursive, UnknownBraceMacroInsideCustomValueBecomesEmpty) {
       customvariable("'perf-config=none{{$TITI$}}'");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
   process_macros_r(mac, "{{$_SERVICEEXTRAOPTIONS$}}", out, 0);
@@ -371,7 +389,8 @@ TEST_F(MacroCustomRecursive, UnknownBraceMacroInsideCustomValueBecomesEmpty) {
 /* ARG0 is invalid (ARG macros are 1-based) → ERROR at depth 0 → empty. */
 TEST_F(MacroCustomRecursive, Arg0InvalidAtTopLevelBecomesEmpty) {
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   process_macros_r(mac, "A$ARG0$B", out, 0);
   ASSERT_EQ(out, "AB");
 }
@@ -379,7 +398,8 @@ TEST_F(MacroCustomRecursive, Arg0InvalidAtTopLevelBecomesEmpty) {
 /* ARG5 is valid but not set → OK with empty value → empty. */
 TEST_F(MacroCustomRecursive, Arg5NotSetAtTopLevelBecomesEmpty) {
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   process_macros_r(mac, "A$ARG5$B", out, 0);
   ASSERT_EQ(out, "AB");
 }
@@ -390,7 +410,8 @@ TEST_F(MacroCustomRecursive, Arg0InvalidInsideCustomValueOldStyleKeptAsIs) {
   _host->custom_variables["CMD"] = customvariable("check$ARG0$end");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   process_macros_r(mac, "$_HOSTCMD$", out, 0);
   ASSERT_EQ(out, "check$ARG0$end");
@@ -402,7 +423,8 @@ TEST_F(MacroCustomRecursive, Arg0InvalidInsideCustomValueBraceStyleBecomesEmpty)
   _host->custom_variables["CMD"] = customvariable("check{{$ARG0$}}end");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   process_macros_r(mac, "$_HOSTCMD$", out, 0);
   ASSERT_EQ(out, "checkend");
@@ -414,7 +436,8 @@ TEST_F(MacroCustomRecursive, Arg5NotSetInsideCustomValueBecomesEmpty) {
   _host->custom_variables["CMD"] = customvariable("check$ARG5$end");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   process_macros_r(mac, "$_HOSTCMD$", out, 0);
   ASSERT_EQ(out, "checkend");
@@ -427,7 +450,8 @@ TEST_F(MacroCustomRecursive, Arg5NotSetInsideCustomValueBecomesEmpty) {
 /* USER0 is invalid (USER macros are 1-based) → ERROR at depth 0 → empty. */
 TEST_F(MacroCustomRecursive, User0InvalidAtTopLevelBecomesEmpty) {
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   process_macros_r(mac, "A$USER0$B", out, 0);
   ASSERT_EQ(out, "AB");
 }
@@ -435,7 +459,8 @@ TEST_F(MacroCustomRecursive, User0InvalidAtTopLevelBecomesEmpty) {
 /* USER1 and USER2 not set → OK with empty value → empty. */
 TEST_F(MacroCustomRecursive, User1AndUser2NotSetAtTopLevelBecomeEmpty) {
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   process_macros_r(mac, "A$USER1$$USER2$B", out, 0);
   ASSERT_EQ(out, "AB");
 }
@@ -446,7 +471,8 @@ TEST_F(MacroCustomRecursive, User1SetIsResolved) {
   macro_user[0] = "/usr/lib/plugins";
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   process_macros_r(mac, "$USER1$/check_foo", out, 0);
   ASSERT_EQ(out, "/usr/lib/plugins/check_foo");
 
@@ -458,7 +484,8 @@ TEST_F(MacroCustomRecursive, User0InvalidInsideCustomValueOldStyleKeptAsIs) {
   _host->custom_variables["VAL"] = customvariable("x$USER0$y");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   process_macros_r(mac, "$_HOSTVAL$", out, 0);
   ASSERT_EQ(out, "x$USER0$y");
@@ -470,7 +497,8 @@ TEST_F(MacroCustomRecursive, User1NotSetInsideCustomValueBecomesEmpty) {
   _host->custom_variables["VAL"] = customvariable("x$USER1$y");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   process_macros_r(mac, "$_HOSTVAL$", out, 0);
   ASSERT_EQ(out, "xy");
@@ -483,7 +511,8 @@ TEST_F(MacroCustomRecursive, User1NotSetInsideCustomValueBecomesEmpty) {
 /* CONTACTADDRESS0: index 0 subtracts to UINT_MAX → ERROR → empty at depth 0. */
 TEST_F(MacroCustomRecursive, ContactAddress0InvalidAtTopLevelBecomesEmpty) {
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   process_macros_r(mac, "A$CONTACTADDRESS0$B", out, 0);
   ASSERT_EQ(out, "AB");
 }
@@ -491,7 +520,8 @@ TEST_F(MacroCustomRecursive, ContactAddress0InvalidAtTopLevelBecomesEmpty) {
 /* CONTACTADDRESS1: valid index but no contact_ptr → ERROR → empty at depth 0. */
 TEST_F(MacroCustomRecursive, ContactAddress1NoContactAtTopLevelBecomesEmpty) {
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   process_macros_r(mac, "A$CONTACTADDRESS1$B", out, 0);
   ASSERT_EQ(out, "AB");
 }
@@ -501,7 +531,8 @@ TEST_F(MacroCustomRecursive, ContactAddress1InsideCustomValueOldStyleKeptAsIs) {
   _host->custom_variables["INFO"] = customvariable("addr=$CONTACTADDRESS1$");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   process_macros_r(mac, "$_HOSTINFO$", out, 0);
   ASSERT_EQ(out, "addr=$CONTACTADDRESS1$");
@@ -513,7 +544,8 @@ TEST_F(MacroCustomRecursive,
   _host->custom_variables["INFO"] = customvariable("addr={{$CONTACTADDRESS1$}}");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   process_macros_r(mac, "$_HOSTINFO$", out, 0);
   ASSERT_EQ(out, "addr=");
@@ -525,7 +557,8 @@ TEST_F(MacroCustomRecursive,
 
 /* ARG1 set to a value is resolved at top level. */
 TEST_F(MacroCustomRecursive, Arg1SetAtTopLevelIsResolved) {
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->argv[0] = "myhost";
 
   std::string out;
@@ -537,7 +570,8 @@ TEST_F(MacroCustomRecursive, Arg1SetAtTopLevelIsResolved) {
 
 /* ARG5 set to a value is resolved at top level. */
 TEST_F(MacroCustomRecursive, Arg5SetAtTopLevelIsResolved) {
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->argv[4] = "5000";
 
   std::string out;
@@ -552,7 +586,8 @@ TEST_F(MacroCustomRecursive, Arg5SetAtTopLevelIsResolved) {
 TEST_F(MacroCustomRecursive, Arg1SetInsideCustomValueIsResolved) {
   _host->custom_variables["CMD"] = customvariable("check -H $ARG1$");
 
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->argv[0] = "myhost";
 
@@ -569,7 +604,8 @@ TEST_F(MacroCustomRecursive, User2SetAtTopLevelIsResolved) {
   macro_user[1] = "secretpass";
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   process_macros_r(mac, "pass=$USER2$", out, 0);
   ASSERT_EQ(out, "pass=secretpass");
 
@@ -586,7 +622,8 @@ TEST_F(MacroCustomRecursive, ContactAddress1WithContactAtTopLevelIsResolved) {
   engine::contact::contacts["test_contact"] = ctct;
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->contact_ptr = ctct.get();
   process_macros_r(mac, "$CONTACTADDRESS1$", out, 0);
   ASSERT_EQ(out, "192.168.1.1");
@@ -604,7 +641,8 @@ TEST_F(MacroCustomRecursive,
   _host->custom_variables["INFO"] = customvariable("addr=$CONTACTADDRESS1$");
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->contact_ptr = ctct.get();
   process_macros_r(mac, "$_HOSTINFO$", out, 0);

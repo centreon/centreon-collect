@@ -106,7 +106,8 @@ TEST_F(PbSimpleCommand, CommandAlreadyExisting) {
 TEST_F(PbSimpleCommand, NewCommandSync) {
   std::shared_ptr<commands::command> cmd{
       new commands::raw_v2(g_io_context, "test", "/bin/echo bonjour")};
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   commands::result res;
   std::string cc(cmd->process_cmd(mac));
   ASSERT_EQ(cc, "/bin/echo bonjour");
@@ -124,7 +125,8 @@ TEST_F(PbSimpleCommand, NewCommandAsync) {
   std::shared_ptr<commands::command> cmd{
       new commands::raw_v2(g_io_context, "test", "/bin/echo bonjour")};
   cmd->set_listener(lstnr);
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   std::string cc(cmd->process_cmd(mac));
   ASSERT_EQ(cc, "/bin/echo bonjour");
   cmd->run(cc, *mac, 2, std::make_shared<check_result>());
@@ -143,7 +145,8 @@ TEST_F(PbSimpleCommand, LongCommandAsync) {
   std::shared_ptr<commands::command> cmd{
       new commands::raw_v2(g_io_context, "test", "/bin/sleep 10")};
   cmd->set_listener(lstnr);
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   std::string cc(cmd->process_cmd(mac));
   ASSERT_EQ(cc, "/bin/sleep 10");
 
@@ -182,7 +185,8 @@ TEST_F(PbSimpleCommand, TooRecentDoubleCommand) {
   const notifier* caller[] = {reinterpret_cast<const notifier*>(1),
                               reinterpret_cast<const notifier*>(2)};
   cmd->add_caller_group(caller, caller + 2);
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   std::string cc(cmd->process_cmd(mac));
   time_t now = 10000;
   set_time(now);
@@ -232,7 +236,8 @@ TEST_F(PbSimpleCommand, SufficientOldDoubleCommand) {
   const notifier* caller[] = {reinterpret_cast<const notifier*>(1),
                               reinterpret_cast<const notifier*>(2)};
   cmd->add_caller_group(caller, caller + 2);
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   std::string cc(cmd->process_cmd(mac));
   time_t now = 10000;
   set_time(now);
@@ -268,7 +273,8 @@ TEST_F(PbSimpleCommand, WithOneArgument) {
   std::shared_ptr<commands::command> cmd{std::make_unique<commands::raw_v2>(
       g_io_context, "test", "/bin/echo $ARG1$")};
   cmd->set_listener(lstnr);
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+  nagios_macros* mac(&local_macros);
   mac->argv[0] = "Hello";
   mac->argv[1] = "";
   std::string cc(cmd->process_cmd(mac));
@@ -303,7 +309,9 @@ TEST_F(PbSimpleCommand, EnvironmentMacros) {
   hst_hlp.set_default_values();
   hst_aply.add_object(hst);
 
-  nagios_macros* mac(get_global_macros());
+  nagios_macros local_macros;
+
+  nagios_macros* mac(&local_macros);
   mac->host_ptr = host::hosts.find("host_1")->second.get();
   mac->argv[0] = "Hello";
   mac->argv[1].clear();
