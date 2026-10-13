@@ -21,7 +21,6 @@
 #include "com/centreon/engine/exceptions/error.hh"
 #include "com/centreon/engine/globals.hh"
 #include "com/centreon/engine/macros.hh"
-#include "com/centreon/engine/macros/misc.hh"
 #include "com/centreon/engine/string.hh"
 
 using namespace com::centreon::engine;
@@ -56,10 +55,6 @@ static bool is_old_style_user_macro(std::string const& key, unsigned int& val) {
  *  @param[in] config The new configuration.
  */
 void applier::macros::apply(configuration::State& pb_config) {
-  // The objects pointed by the volatile macros (host, service, contact...) may
-  // be destroyed by the configuration being applied.
-  clear_volatile_macros_r(get_global_macros());
-
   auto& users = applier::state::instance().user_macros();
   users.clear();
 
@@ -85,8 +80,6 @@ applier::macros& applier::macros::instance() {
 }
 
 void applier::macros::clear() {
-  clear_volatile_macros_r(get_global_macros());
-
   for (unsigned int i(0); i < MAX_USER_MACROS; ++i) {
     macro_user[i] = "";
   }
@@ -95,16 +88,12 @@ void applier::macros::clear() {
 /**
  *  Default constructor.
  */
-applier::macros::macros() {
-  init_macros();
-}
+applier::macros::macros() {}
 
 /**
  *  Destructor.
  */
 applier::macros::~macros() noexcept {
-  clear_volatile_macros_r(get_global_macros());
-
   for (unsigned int i(0); i < MAX_USER_MACROS; ++i) {
     macro_user[i] = "";
   }
