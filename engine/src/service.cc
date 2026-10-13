@@ -2347,9 +2347,9 @@ int service::handle_service_event() {
   /* update service macros */
   auto hst = get_host_ptr();
   if (hst) {
-    grab_host_macros_r(mac, hst.get());
+    mac->set_host(hst.get());
   }
-  grab_service_macros_r(mac, this);
+  mac->set_service(this);
 
   /* run the global service event handler */
   run_global_service_event_handler(mac, this);
@@ -2401,8 +2401,8 @@ int service::obsessive_compulsive_service_check_processor() {
     return ERROR;
 
   /* update service macros */
-  grab_host_macros_r(mac, temp_host.get());
-  grab_service_macros_r(mac, this);
+  mac->set_host(temp_host.get());
+  mac->set_service(this);
 
   /* get the raw command line */
   get_raw_command_line_r(mac, ocsp_command_ptr, ocsp_command.c_str(),
@@ -3214,9 +3214,9 @@ bool service::verify_check_viability(int check_options,
 void service::grab_macros_r(macro_context* mac) {
   auto hst = get_host_ptr();
   if (hst) {
-    grab_host_macros_r(mac, hst.get());
+    mac->set_host(hst.get());
   }
-  grab_service_macros_r(mac, this);
+  mac->set_service(this);
 }
 
 /* notify a specific contact about a service problem or recovery */
@@ -4016,9 +4016,9 @@ std::string service::get_check_command_line(macro_context* macros) {
   if (get_check_command_ptr()) {
     auto host = get_host_ptr();
     if (host) {
-      grab_host_macros_r(macros, host.get());
+      macros->set_host(host.get());
     }
-    grab_service_macros_r(macros, this);
+    macros->set_service(this);
     // Called for its side effect: it splits check_command() ("name!arg1!...")
     // on '!' and fills the $ARGn$ macros (macros->argv) that process_cmd()
     // substitutes below. The raw command line written to tmp is not needed.
