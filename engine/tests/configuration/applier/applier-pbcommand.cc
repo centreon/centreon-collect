@@ -26,7 +26,6 @@
 #include "com/centreon/engine/configuration/applier/contact.hh"
 #include "com/centreon/engine/configuration/applier/host.hh"
 #include "com/centreon/engine/globals.hh"
-#include "com/centreon/engine/macros/grab_host.hh"
 #include "common/engine_conf/command_helper.hh"
 #include "common/engine_conf/connector_helper.hh"
 #include "common/engine_conf/contact_helper.hh"
@@ -283,7 +282,7 @@ TEST_F(ApplierPbCommand, PbComplexCommand) {
   ASSERT_TRUE(hst_found->second->custom_variables.size() == 3);
   macro_context local_macros;
   macro_context* macros(&local_macros);
-  grab_host_macros_r(macros, hst_found->second.get());
+  macros->set_host(hst_found->second.get());
   std::string processed_cmd(
       hst_found->second->get_check_command_ptr()->process_cmd(macros));
   ASSERT_EQ(processed_cmd,
@@ -351,7 +350,7 @@ TEST_F(ApplierPbCommand, PbComplexCommandWithContact) {
   ASSERT_TRUE(hst_found->second->custom_variables.size() == 3);
   macro_context local_macros;
   macro_context* macros(&local_macros);
-  grab_host_macros_r(macros, hst_found->second.get());
+  macros->set_host(hst_found->second.get());
   std::string processed_cmd(
       hst_found->second->get_check_command_ptr()->process_cmd(macros));
   ASSERT_EQ(processed_cmd,

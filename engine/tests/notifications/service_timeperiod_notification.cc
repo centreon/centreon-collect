@@ -18,12 +18,12 @@
  */
 
 #include <gtest/gtest.h>
+#include <com/centreon/engine/macros/process.hh>
 
 #include <cstring>
 
 #include <com/centreon/engine/configuration/applier/timeperiod.hh>
 #include <com/centreon/engine/macros.hh>
-#include <com/centreon/engine/macros/grab_host.hh>
 #include <com/centreon/engine/macros/process.hh>
 #include "../test_engine.hh"
 #include "../timeperiod/utils.hh"

@@ -110,7 +110,7 @@ int notification::execute(
 
     /* grab the macro variables for this contact, the summary macros are
      * computed again for each of them */
-    grab_contact_macros_r(mac, ctc);
+    mac->set_contact(ctc);
 
     /* notify this contact */
     if (_parent->notify_contact(mac, ctc, _type, _author.c_str(),

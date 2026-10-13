@@ -37,7 +37,6 @@
 #include "com/centreon/engine/globals.hh"
 #include "com/centreon/engine/hostescalation.hh"
 #include "com/centreon/engine/macros.hh"
-#include "com/centreon/engine/macros/grab_host.hh"
 #include "com/centreon/engine/macros/process.hh"
 #include "com/centreon/engine/timeperiod.hh"
 
