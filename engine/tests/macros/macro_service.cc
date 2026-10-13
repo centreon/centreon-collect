@@ -80,7 +80,7 @@ class MacroService : public TestEngine {
 // Then the applier add_object throws an exception.
 TEST_F(MacroService, TotalServicesOkZero) {
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$TOTALSERVICESOK$", out, 0);
   ASSERT_EQ(out, "0");
 }
@@ -111,7 +111,7 @@ TEST_F(MacroService, ServiceMacro) {
   ASSERT_EQ(1u, service::services.size());
   init_macros();
 
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   std::string out;
   host::hosts["test_host"]->set_current_state(host::state_up);
   host::hosts["test_host"]->set_has_been_checked(true);
@@ -148,7 +148,7 @@ TEST_F(MacroService, ServiceDesc) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
 
   process_macros_r(mac, "$SERVICEDESC:test_host:test_svc$", out, 0);
   ASSERT_EQ(out, "test_svc");
@@ -181,7 +181,7 @@ TEST_F(MacroService, ServiceState) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
 
   process_macros_r(mac, "$SERVICESTATE:test_host:test_svc$", out, 0);
   ASSERT_EQ(out, "OK");
@@ -214,7 +214,7 @@ TEST_F(MacroService, ServiceStateID) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
 
   process_macros_r(mac, "$SERVICESTATEID:test_host:test_svc$", out, 0);
   ASSERT_EQ(out, "0");
@@ -247,7 +247,7 @@ TEST_F(MacroService, ServiceAttempt) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
 
   process_macros_r(mac, "$SERVICEATTEMPT:test_host:test_svc$", out, 0);
   ASSERT_EQ(out, "1");
@@ -280,7 +280,7 @@ TEST_F(MacroService, ServiceisVolatile) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
 
   process_macros_r(mac, "$SERVICEISVOLATILE:test_host:test_svc$", out, 0);
   ASSERT_EQ(out, "0");
@@ -316,7 +316,7 @@ TEST_F(MacroService, LastServiceCheck) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_current_state(host::state_up);
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$LASTSERVICECHECK:test_host:test_svc$", out, 0);
@@ -353,7 +353,7 @@ TEST_F(MacroService, LastServiceStateChange) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_current_state(host::state_up);
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$LASTSERVICESTATECHANGE:test_host:test_svc$", out, 0);
@@ -390,7 +390,7 @@ TEST_F(MacroService, ServicePerfData) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_current_state(host::state_up);
   host::hosts["test_host"]->set_has_been_checked(true);
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]->set_perf_data(
@@ -440,7 +440,7 @@ TEST_F(MacroService, ServiceExecutionTime) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_current_state(host::state_up);
   host::hosts["test_host"]->set_has_been_checked(true);
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]
@@ -490,7 +490,7 @@ TEST_F(MacroService, ServiceLatency) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_current_state(host::state_up);
   host::hosts["test_host"]->set_has_been_checked(true);
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]->set_latency(
@@ -540,7 +540,7 @@ TEST_F(MacroService, ServiceDuration) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_current_state(host::state_up);
   host::hosts["test_host"]->set_has_been_checked(true);
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]->set_latency(
@@ -589,7 +589,7 @@ TEST_F(MacroService, ServiceDurationSec) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_current_state(host::state_up);
   host::hosts["test_host"]->set_has_been_checked(true);
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]->set_latency(
@@ -628,7 +628,7 @@ TEST_F(MacroService, ServiceDownTime) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$SERVICEDOWNTIME:test_host:test_svc$", out, 1);
   ASSERT_EQ(out, "0");
 }
@@ -663,7 +663,7 @@ TEST_F(MacroService, ServiceStateType) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$SERVICESTATETYPE:test_host:test_svc$", out, 1);
   ASSERT_EQ(out, "HARD");
 }
@@ -698,7 +698,7 @@ TEST_F(MacroService, ServicePercentChange) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$SERVICEPERCENTCHANGE:test_host:test_svc$", out, 1);
   ASSERT_EQ(out, "0.00");
 }
@@ -739,7 +739,7 @@ TEST_F(MacroService, ServiceGroupName) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$SERVICEGROUPNAME:test_host:test$", out, 1);
   ASSERT_EQ(out, "test_group");
 }
@@ -781,7 +781,7 @@ TEST_F(MacroService, ServiceGroupAlias) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$SERVICEGROUPALIAS:test_group$", out, 1);
   ASSERT_EQ(out, "test_group_alias");
 }
@@ -816,7 +816,7 @@ TEST_F(MacroService, LastServiceOK) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]
       ->set_last_time_ok(20);
   process_macros_r(mac, "$LASTSERVICEOK:test_host:test_svc$", out, 1);
@@ -853,7 +853,7 @@ TEST_F(MacroService, LastServiceWarning) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]
       ->set_last_time_warning(30);
   process_macros_r(mac, "$LASTSERVICEWARNING:test_host:test_svc$", out, 1);
@@ -890,7 +890,7 @@ TEST_F(MacroService, LastServiceUnknown) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]
       ->set_last_time_unknown(40);
   process_macros_r(mac, "$LASTSERVICEUNKNOWN:test_host:test_svc$", out, 1);
@@ -927,7 +927,7 @@ TEST_F(MacroService, LastServiceCritical) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]
       ->set_last_time_critical(50);
   process_macros_r(mac, "$LASTSERVICECRITICAL:test_host:test_svc$", out, 1);
@@ -964,7 +964,7 @@ TEST_F(MacroService, ServiceCheckCommand) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]
       ->set_last_time_critical(50);
   process_macros_r(mac, "$SERVICECHECKCOMMAND:test_host:test_svc$", out, 1);
@@ -1001,7 +1001,7 @@ TEST_F(MacroService, ServiceDisplayName) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]
       ->set_last_time_critical(50);
   process_macros_r(mac, "$SERVICEDISPLAYNAME:test_host:test_svc$", out, 1);
@@ -1039,7 +1039,7 @@ TEST_F(MacroService, ServiceNotesUrl) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$SERVICENOTESURL:test_host:test_svc$", out, 1);
   ASSERT_EQ(out, "http://192.168.0.172/centreon/main.php");
 }
@@ -1075,7 +1075,7 @@ TEST_F(MacroService, ServiceNotes) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$SERVICENOTES:test_host:test_svc$", out, 1);
   ASSERT_EQ(out, "test_notes");
 }
@@ -1111,7 +1111,7 @@ TEST_F(MacroService, ServiceActionUrl) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$SERVICEACTIONURL:test_host:test_svc$", out, 1);
   ASSERT_EQ(out, "test_action_url");
 }
@@ -1147,7 +1147,7 @@ TEST_F(MacroService, TotalServicesWarning) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$TOTALSERVICESWARNING:test_host:test_svc$", out, 1);
   ASSERT_EQ(out, "0");
 }
@@ -1183,7 +1183,7 @@ TEST_F(MacroService, TotalServicesCritical) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$TOTALSERVICESCRITICAL:test_host:test_svc$", out, 1);
   ASSERT_EQ(out, "0");
 }
@@ -1219,7 +1219,7 @@ TEST_F(MacroService, TotalServicesUnknown) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$TOTALSERVICESUNKNOWN:test_host:test_svc$", out, 1);
   ASSERT_EQ(out, "0");
 }
@@ -1255,7 +1255,7 @@ TEST_F(MacroService, TotalServicesWarningUnhandled) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$TOTALSERVICESWARNINGUNHANDLED:test_host:test_svc$",
                    out, 1);
   ASSERT_EQ(out, "0");
@@ -1292,7 +1292,7 @@ TEST_F(MacroService, TotalServicesCriticalUnhandled) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$TOTALSERVICESCRITICALUNHANDLED:test_host:test_svc$",
                    out, 1);
   ASSERT_EQ(out, "0");
@@ -1329,7 +1329,7 @@ TEST_F(MacroService, TotalServicesUnknownUnhandled) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$TOTALSERVICESUNKNOWNUNHANDLED:test_host:test_svc$",
                    out, 1);
   ASSERT_EQ(out, "0");
@@ -1366,7 +1366,7 @@ TEST_F(MacroService, TotalServiceProblems) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$TOTALSERVICEPROBLEMS:test_host:test_svc$", out, 1);
   ASSERT_EQ(out, "0");
 }
@@ -1402,7 +1402,7 @@ TEST_F(MacroService, TotalServiceProblemsUnhandled) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$TOTALSERVICEPROBLEMSUNHANDLED:test_host:test_svc$",
                    out, 1);
   ASSERT_EQ(out, "0");
@@ -1439,7 +1439,7 @@ TEST_F(MacroService, ServiceCheckType) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$SERVICECHECKTYPE:test_host:test_svc$", out, 1);
   ASSERT_EQ(out, "ACTIVE");
 }
@@ -1475,7 +1475,7 @@ TEST_F(MacroService, LongServiceOutput) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]
       ->set_long_plugin_output("test_long_output");
   process_macros_r(mac, "$LONGSERVICEOUTPUT:test_host:test_svc$", out, 1);
@@ -1513,7 +1513,7 @@ TEST_F(MacroService, ServiceNotificationID) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]
       ->set_long_plugin_output("test_long_output");
   process_macros_r(mac, "$SERVICENOTIFICATIONID:test_host:test_svc$", out, 1);
@@ -1551,7 +1551,7 @@ TEST_F(MacroService, ServiceEventID) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]
       ->set_long_plugin_output("test_long_output");
   process_macros_r(mac, "$SERVICEEVENTID:test_host:test_svc$", out, 1);
@@ -1589,7 +1589,7 @@ TEST_F(MacroService, LastServiceEventID) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]
       ->set_long_plugin_output("test_long_output");
   process_macros_r(mac, "$LASTSERVICEEVENTID:test_host:test_svc$", out, 1);
@@ -1632,7 +1632,7 @@ TEST_F(MacroService, ServiceGroupNames) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   service::services[std::make_pair("test_host"sv, "test"sv)]
       ->set_long_plugin_output("test_long_output");
   process_macros_r(mac, "$SERVICEGROUPNAMES:test_host:test$", out, 1);
@@ -1670,7 +1670,7 @@ TEST_F(MacroService, MaxServiceAttempts) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]
       ->set_long_plugin_output("test_long_output");
   process_macros_r(mac, "$MAXSERVICEATTEMPTS:test_host:test_svc$", out, 1);
@@ -1713,7 +1713,7 @@ TEST_F(MacroService, ServiceGroupNotes) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   service::services[std::make_pair("test_host"sv, "test"sv)]
       ->set_long_plugin_output("test_long_output");
   process_macros_r(mac, "$SERVICEGROUPNOTES:test_group$", out, 1);
@@ -1756,7 +1756,7 @@ TEST_F(MacroService, ServiceGroupNotesUrl) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$SERVICEGROUPNOTESURL:test_group$", out, 1);
   ASSERT_EQ(out, "test_notes_url");
 }
@@ -1797,7 +1797,7 @@ TEST_F(MacroService, ServiceGroupActionUrl) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$SERVICEGROUPACTIONURL:test_group$", out, 1);
   ASSERT_EQ(out, "test_notes_url");
 }
@@ -1838,7 +1838,7 @@ TEST_F(MacroService, ServiceGroupMembers) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$SERVICEGROUPMEMBERS:test_group$", out, 1);
   ASSERT_EQ(out, "test_host,test");
 }
@@ -1875,7 +1875,7 @@ TEST_F(MacroService, ServiceID) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$SERVICEID:test_host:test_svc$", out, 0);
   ASSERT_EQ(out, "13");
 }
@@ -1912,7 +1912,7 @@ TEST_F(MacroService, ServiceTimeZone) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]
       ->set_long_plugin_output("test_long_output");
   process_macros_r(mac, "$SERVICETIMEZONE:test_host:test_svc$", out, 1);
@@ -1950,7 +1950,7 @@ TEST_F(MacroService, LastServiceState) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]
       ->set_long_plugin_output("test_long_output");
   process_macros_r(mac, "$LASTSERVICESTATE:test_host:test_svc$", out, 1);
@@ -1988,7 +1988,7 @@ TEST_F(MacroService, LastServiceStateId) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]
       ->set_long_plugin_output("test_long_output");
   process_macros_r(mac, "$LASTSERVICESTATEID:test_host:test_svc$", out, 1);
@@ -2060,7 +2060,7 @@ TEST_F(MacroService, ServiceProblemID) {
     process_external_command(cmd.c_str());
     checks::checker::instance().reap();
   }
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$SERVICEPROBLEMID:test_host:test_svc$", out, 0);
   ASSERT_EQ(out, "4");
 }
@@ -2096,7 +2096,7 @@ TEST_F(MacroService, LastServiceProblemID) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   service::services[std::make_pair("test_host"sv, "test_svc"sv)]
       ->set_long_plugin_output("test_long_output");
   process_macros_r(mac, "$LASTSERVICEPROBLEMID:test_host:test_svc$", out, 1);

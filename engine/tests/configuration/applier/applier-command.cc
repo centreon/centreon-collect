@@ -258,7 +258,7 @@ TEST_F(ApplierCommand, ComplexCommand) {
   hst_aply.expand_objects(*config);
   hst_aply.resolve_object(hst, err);
   ASSERT_TRUE(hst_found->second->custom_variables.size() == 3);
-  nagios_macros* macros(get_global_macros());
+  macro_context* macros(get_global_macros());
   grab_host_macros_r(macros, hst_found->second.get());
   std::string processed_cmd(
       hst_found->second->get_check_command_ptr()->process_cmd(macros));
@@ -313,7 +313,7 @@ TEST_F(ApplierCommand, ComplexCommandWithContact) {
   hst_aply.expand_objects(*config);
   hst_aply.resolve_object(hst, err);
   ASSERT_TRUE(hst_found->second->custom_variables.size() == 3);
-  nagios_macros* macros(get_global_macros());
+  macro_context* macros(get_global_macros());
   grab_host_macros_r(macros, hst_found->second.get());
   std::string processed_cmd(
       hst_found->second->get_check_command_ptr()->process_cmd(macros));

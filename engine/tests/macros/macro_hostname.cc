@@ -108,7 +108,7 @@ TEST_F(MacroHostname, HostProblemId) {
   auto fn = [](std::shared_ptr<engine::host> hst, std::string firstcheck,
                std::string secondcheck) -> void {
     std::string out;
-    nagios_macros* mac(get_global_macros());
+    macro_context* mac(get_global_macros());
 
     for (int i = 0; i < 3; i++) {
       // When i == 0, the state_down is soft => no notification
@@ -160,7 +160,7 @@ TEST_F(MacroHostname, TotalHostOk) {
   ASSERT_EQ(1u, host::hosts.size());
   init_macros();
 
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   std::string out;
   host::hosts["test_host"]->set_current_state(host::state_up);
   host::hosts["test_host"]->set_has_been_checked(true);
@@ -181,7 +181,7 @@ TEST_F(MacroHostname, TotalHostServicesCritical) {
   ASSERT_EQ(1u, host::hosts.size());
   init_macros();
 
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   std::string out;
   host::hosts["test_host"]->set_current_state(host::state_up);
   host::hosts["test_host"]->set_has_been_checked(true);
@@ -200,7 +200,7 @@ TEST_F(MacroHostname, HostName) {
   ASSERT_EQ(1u, host::hosts.size());
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
 
   process_macros_r(mac, "$HOSTNAME:test_host$", out, 0);
   ASSERT_EQ(out, "test_host");
@@ -217,7 +217,7 @@ TEST_F(MacroHostname, HostAlias) {
   ASSERT_EQ(1u, host::hosts.size());
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
 
   process_macros_r(mac, "$HOSTALIAS:test_host$", out, 0);
   ASSERT_EQ(out, "test_host");
@@ -234,7 +234,7 @@ TEST_F(MacroHostname, HostAddress) {
   ASSERT_EQ(1u, host::hosts.size());
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
 
   process_macros_r(mac, "$HOSTADDRESS:test_host$", out, 0);
   ASSERT_EQ(out, "127.0.0.1");
@@ -254,7 +254,7 @@ TEST_F(MacroHostname, LastHostCheck) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$LASTHOSTCHECK:test_host$", out, 0);
   ASSERT_EQ(out, "0");
 }
@@ -273,7 +273,7 @@ TEST_F(MacroHostname, LastHostStateChange) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$LASTHOSTSTATECHANGE:test_host$", out, 0);
   ASSERT_EQ(out, "0");
 }
@@ -292,7 +292,7 @@ TEST_F(MacroHostname, HostOutput) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_plugin_output("foo bar!");
   process_macros_r(mac, "$HOSTOUTPUT:test_host$", out, 0);
   ASSERT_EQ(out, "foo bar!");
@@ -312,7 +312,7 @@ TEST_F(MacroHostname, HostPerfData) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_perf_data("test");
   process_macros_r(mac, "$HOSTPERFDATA:test_host$", out, 0);
   ASSERT_EQ(out, "test");
@@ -331,7 +331,7 @@ TEST_F(MacroHostname, HostState) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_current_state(host::state_up);
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$HOSTSTATE:test_host$", out, 1);
@@ -351,7 +351,7 @@ TEST_F(MacroHostname, HostStateID) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_current_state(host::state_down);
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$HOSTSTATEID:test_host$", out, 1);
@@ -371,7 +371,7 @@ TEST_F(MacroHostname, HostAttempt) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_current_state(host::state_up);
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$HOSTATTEMPT:test_host$", out, 1);
@@ -394,7 +394,7 @@ TEST_F(MacroHostname, HostExecutionTime) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_execution_time(10.0);
   process_macros_r(mac, "$HOSTEXECUTIONTIME:test_host$", out, 1);
   ASSERT_EQ(out, "10.000");
@@ -415,7 +415,7 @@ TEST_F(MacroHostname, HostLatency) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_latency(100);
   process_macros_r(mac, "$HOSTLATENCY:test_host$", out, 1);
   ASSERT_EQ(out, "100.000");
@@ -436,7 +436,7 @@ TEST_F(MacroHostname, HostDuration) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$HOSTDURATION:test_host$", out, 1);
   ASSERT_EQ(out, "5787d 0h 53m 20s");
 }
@@ -456,7 +456,7 @@ TEST_F(MacroHostname, HostDurationSec) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$HOSTDURATIONSEC:test_host$", out, 1);
   ASSERT_EQ(out, "500000000");
 }
@@ -475,7 +475,7 @@ TEST_F(MacroHostname, HostDownTime) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$HOSTDOWNTIME:test_host$", out, 1);
   ASSERT_EQ(out, "0");
 }
@@ -494,7 +494,7 @@ TEST_F(MacroHostname, HostStateType) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$HOSTSTATETYPE:test_host$", out, 1);
   ASSERT_EQ(out, "HARD");
 }
@@ -513,7 +513,7 @@ TEST_F(MacroHostname, HostPercentChange) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$HOSTPERCENTCHANGE:test_host$", out, 1);
   ASSERT_EQ(out, "0.00");
 }
@@ -554,7 +554,7 @@ TEST_F(MacroHostname, HostGroupName) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$HOSTGROUPNAME:a$", out, 1);
   ASSERT_EQ(out, "temphg");
 }
@@ -596,7 +596,7 @@ TEST_F(MacroHostname, HostGroupAlias) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$HOSTGROUPALIAS:temphg$", out, 1);
   ASSERT_EQ(out, "temphgal");
 }
@@ -616,7 +616,7 @@ TEST_F(MacroHostname, LastHostUP) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_last_time_up(30);
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$LASTHOSTUP:test_host$", out, 1);
@@ -640,7 +640,7 @@ TEST_F(MacroHostname, LastHostDown) {
   host::hosts["test_host"]->set_last_time_down(40);
   host::hosts["test_host"]->set_has_been_checked(true);
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$LASTHOSTDOWN:test_host$", out, 1);
   ASSERT_EQ(out, "40");
 }
@@ -660,7 +660,7 @@ TEST_F(MacroHostname, LastHostUnreachable) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_last_time_unreachable(50);
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$LASTHOSTUNREACHABLE:test_host$", out, 1);
@@ -688,7 +688,7 @@ TEST_F(MacroHostname, HostCheckCommand) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$HOSTCHECKCOMMAND:test_host$", out, 1);
   ASSERT_EQ(out, "cmd");
 }
@@ -708,7 +708,7 @@ TEST_F(MacroHostname, HostDisplayName) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$HOSTDISPLAYNAME:test_host$", out, 1);
   ASSERT_EQ(out, "test_host");
 }
@@ -729,7 +729,7 @@ TEST_F(MacroHostname, HostActionUrl) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$HOSTACTIONURL:test_host$", out, 1);
   ASSERT_EQ(out, "test_action_url");
 }
@@ -750,7 +750,7 @@ TEST_F(MacroHostname, HostNotesUrl) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$HOSTNOTESURL:test_host$", out, 1);
   ASSERT_EQ(out, "test_notes_url");
 }
@@ -771,7 +771,7 @@ TEST_F(MacroHostname, HostNotes) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$HOSTNOTES:test_host$", out, 1);
   ASSERT_EQ(out, "test_notes");
 }
@@ -792,7 +792,7 @@ TEST_F(MacroHostname, TotalHostsDown) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_current_state(host::state_down);
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$TOTALHOSTSDOWN:test_host$", out, 1);
@@ -815,7 +815,7 @@ TEST_F(MacroHostname, TotalHostsUnreachable) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_current_state(host::state_unreachable);
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$TOTALHOSTSUNREACHABLE:test_host$", out, 1);
@@ -838,7 +838,7 @@ TEST_F(MacroHostname, TotalHostsDownUnhandled) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$TOTALHOSTSDOWNUNHANDLED:test_host$", out, 1);
   ASSERT_EQ(out, "0");
 }
@@ -859,7 +859,7 @@ TEST_F(MacroHostname, TotalHostsunreachableunhandled) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$TOTALHOSTSUNREACHABLEUNHANDLED:test_host$", out, 1);
   ASSERT_EQ(out, "0");
 }
@@ -880,7 +880,7 @@ TEST_F(MacroHostname, TotalHostProblems) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$TOTALHOSTPROBLEMS:test_host$", out, 1);
   ASSERT_EQ(out, "0");
 }
@@ -901,7 +901,7 @@ TEST_F(MacroHostname, TotalHostProblemsUnhandled) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$TOTALHOSTPROBLEMSUNHANDLED:test_host$", out, 1);
   ASSERT_EQ(out, "0");
 }
@@ -923,7 +923,7 @@ TEST_F(MacroHostname, HostCheckType) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_current_state(host::state_unreachable);
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$HOSTCHECKTYPE:test_host$", out, 0);
@@ -947,7 +947,7 @@ TEST_F(MacroHostname, LongHostOutput) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_long_plugin_output("test_long_output");
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$LONGHOSTOUTPUT:test_host$", out, 0);
@@ -971,7 +971,7 @@ TEST_F(MacroHostname, HostNotificationNumber) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_long_plugin_output("test_long_output");
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$HOSTNOTIFICATIONNUMBER:test_host$", out, 0);
@@ -995,7 +995,7 @@ TEST_F(MacroHostname, HostNotificationID) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_long_plugin_output("test_long_output");
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$HOSTNOTIFICATIONID:test_host$", out, 0);
@@ -1019,7 +1019,7 @@ TEST_F(MacroHostname, HostEventID) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_long_plugin_output("test_long_output");
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$HOSTEVENTID:test_host$", out, 0);
@@ -1043,7 +1043,7 @@ TEST_F(MacroHostname, LastHostEventID) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_long_plugin_output("test_long_output");
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$LASTHOSTEVENTID:test_host$", out, 0);
@@ -1086,7 +1086,7 @@ TEST_F(MacroHostname, HostGroupNames) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$HOSTGROUPNAMES:a$", out, 0);
   ASSERT_EQ(out, "temphg");
 }
@@ -1108,7 +1108,7 @@ TEST_F(MacroHostname, MaxHostAttempts) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_long_plugin_output("test_long_output");
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$MAXHOSTATTEMPTS:test_host$", out, 0);
@@ -1132,7 +1132,7 @@ TEST_F(MacroHostname, TotalHostServices) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_long_plugin_output("test_long_output");
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$TOTALHOSTSERVICES:test_host$", out, 0);
@@ -1156,7 +1156,7 @@ TEST_F(MacroHostname, TotalHostServicesOK) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_long_plugin_output("test_long_output");
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$TOTALHOSTSERVICESOK:test_host$", out, 0);
@@ -1180,7 +1180,7 @@ TEST_F(MacroHostname, TotalHostServicesWarning) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_long_plugin_output("test_long_output");
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$TOTALHOSTSERVICESWARNING:test_host$", out, 0);
@@ -1204,7 +1204,7 @@ TEST_F(MacroHostname, TotalHostServicesUnknown) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_long_plugin_output("test_long_output");
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$TOTALHOSTSERVICESUNKNOWN:test_host$", out, 0);
@@ -1248,7 +1248,7 @@ TEST_F(MacroHostname, HostGroupNotes) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$HOSTGROUPNOTES:temphg$", out, 0);
   ASSERT_EQ(out, "test_note");
 }
@@ -1290,7 +1290,7 @@ TEST_F(MacroHostname, HostGroupNotesUrl) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$HOSTGROUPNOTESURL:temphg$", out, 0);
   ASSERT_EQ(out, "test_note_url");
 }
@@ -1332,7 +1332,7 @@ TEST_F(MacroHostname, HostGroupActionUrl) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$HOSTGROUPACTIONURL:temphg$", out, 0);
   ASSERT_EQ(out, "test_action_url");
 }
@@ -1374,7 +1374,7 @@ TEST_F(MacroHostname, HostGroupMembers) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$HOSTGROUPMEMBERS:temphg$", out, 0);
   ASSERT_TRUE(out == "c,a" || out == "a,c");
 }
@@ -1396,7 +1396,7 @@ TEST_F(MacroHostname, LastHostProblemId) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_long_plugin_output("test_long_output");
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$LASTHOSTPROBLEMID:test_host$", out, 0);
@@ -1420,7 +1420,7 @@ TEST_F(MacroHostname, LastHostState) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_long_plugin_output("test_long_output");
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$LASTHOSTSTATE:test_host$", out, 0);
@@ -1444,7 +1444,7 @@ TEST_F(MacroHostname, LastHostStateID) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_long_plugin_output("test_long_output");
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$LASTHOSTSTATEID:test_host$", out, 0);
@@ -1468,7 +1468,7 @@ TEST_F(MacroHostname, HostParents) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_long_plugin_output("test_long_output");
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$HOSTPARENTS:test_host$", out, 0);
@@ -1518,7 +1518,7 @@ TEST_F(MacroHostname, HostChildren) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$HOSTCHILDREN:parent_host$", out, 0);
   ASSERT_EQ(out, "child_host");
 }
@@ -1540,7 +1540,7 @@ TEST_F(MacroHostname, HostID) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_long_plugin_output("test_long_output");
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$HOSTID:test_host$", out, 0);
@@ -1564,7 +1564,7 @@ TEST_F(MacroHostname, HostTimeZone) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   host::hosts["test_host"]->set_long_plugin_output("test_long_output");
   host::hosts["test_host"]->set_has_been_checked(true);
   process_macros_r(mac, "$HOSTTIMEZONE:test_host$", out, 0);

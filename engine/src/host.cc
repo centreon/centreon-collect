@@ -1584,7 +1584,7 @@ int host::handle_async_check_result_3x(
   if (queued_check_result.get_check_options() & CHECK_OPTION_CMA_RESULT) {
     // as check is passive and done by cma, we have to send command line to
     // broker
-    nagios_macros local_macros;
+    macro_context local_macros;
     std::string cmdline = get_check_command_line(&local_macros);
     if (!cmdline.empty()) {
       broker_host_check(NEBTYPE_HOSTCHECK_PROCESSED, this,
@@ -1811,8 +1811,8 @@ int host::run_async_check(int check_options,
   set_latency(latency);
 
   // Get current host macros.
-  nagios_macros local_macros;
-  nagios_macros* macros(&local_macros);
+  macro_context local_macros;
+  macro_context* macros(&local_macros);
 
   std::string processed_cmd = get_check_command_line(macros);
 
@@ -2593,12 +2593,12 @@ bool host::verify_check_viability(int check_options,
   return result;
 }
 
-void host::grab_macros_r(nagios_macros* mac) {
+void host::grab_macros_r(macro_context* mac) {
   grab_host_macros_r(mac, this);
 }
 
 /* notify a specific contact that an entire host is down or up */
-int host::notify_contact(nagios_macros* mac,
+int host::notify_contact(macro_context* mac,
                          contact* cntct,
                          notifier::reason_type type,
                          const std::string& not_author,
@@ -4104,7 +4104,7 @@ void host::set_check_command_ptr(
  *
  * @return std::string
  */
-std::string host::get_check_command_line(nagios_macros* macros) {
+std::string host::get_check_command_line(macro_context* macros) {
   auto cmd = get_check_command_ptr();
   if (cmd) {
     grab_host_macros_r(macros, this);
