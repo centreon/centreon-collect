@@ -386,7 +386,7 @@ static void _build_custom_macro_environment(std::string_view prefix,
   for (auto& [name, var] : vars) {
     if (!name.empty()) {
       std::string value(var.value());
-      strip_illegal_macro_chars(value);
+      macros::strip_illegal_macro_chars(value);
       env.add(fmt::format(MACRO_ENV_VAR_PREFIX "{}{}={}", prefix, name, value));
     }
   }
@@ -466,7 +466,8 @@ void raw::_build_macrosx_environment(macro_context& macros, environment& env) {
      * cached. */
     if (desc.fam != com::centreon::engine::macros::family::summary ||
         !use_large_installation_tweaks || macros.summary) {
-      value = grab_macrox_value(macros, desc, "", "").value_or(std::string());
+      value = macros::grab_macrox_value(macros, desc, "", "")
+                  .value_or(std::string());
     }
     env.add(fmt::format(MACRO_ENV_VAR_PREFIX "{}={}", desc.name, value));
   }

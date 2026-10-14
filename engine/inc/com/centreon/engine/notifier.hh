@@ -27,11 +27,11 @@
 #include "com/centreon/engine/dependency.hh"
 #include "common.hh"
 
-class macro_context;
 namespace com::centreon::engine {
 // Forward declarations
 class escalation;
 class contact;
+class macro_context;
 class timeperiod;
 class notification;
 
