@@ -20,7 +20,7 @@
 #include "com/centreon/engine/configuration/applier/state.hh"
 #include "com/centreon/engine/exceptions/error.hh"
 #include "com/centreon/engine/globals.hh"
-#include "com/centreon/engine/macros.hh"
+#include "engine/macros/macro_context.hh"
 #include "com/centreon/engine/string.hh"
 
 using namespace com::centreon::engine;

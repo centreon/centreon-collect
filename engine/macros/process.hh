@@ -1,6 +1,6 @@
 /*
 ** Copyright 1999-2010 Ethan Galstad
-** Copyright 2011-2019 Centreon
+** Copyright 2011-2013 Merethis
 **
 ** This file is part of Centreon Engine.
 **
@@ -18,11 +18,14 @@
 ** <http://www.gnu.org/licenses/>.
 */
 
-#ifndef CCE_MACROS_HH
-#define CCE_MACROS_HH
-#include "com/centreon/engine/macros/grab_value.hh"
-#include "com/centreon/engine/macros/process.hh"
+#ifndef CCE_MACROS_PROCESS_HH
+#define CCE_MACROS_PROCESS_HH
 
+#include "engine/macros/macro_context.hh"
+
+std::string process_macros(macro_context& mac,
+                           std::string_view input,
+                           int options);
 void strip_illegal_macro_chars(std::string& value);
 
-#endif  // !CCE_MACROS_HH
+#endif  // !CCE_MACROS_PROCESS_HH

@@ -25,7 +25,7 @@
 #include "com/centreon/engine/globals.hh"
 #include "com/centreon/engine/hostescalation.hh"
 #include "com/centreon/engine/logging/logger.hh"
-#include "com/centreon/engine/macros.hh"
+#include "engine/macros/macro_context.hh"
 #include "com/centreon/engine/neberrors.hh"
 #include "com/centreon/engine/notification.hh"
 #include "com/centreon/engine/timezone_locker.hh"

@@ -54,9 +54,6 @@
 #include "com/centreon/engine/configuration/applier/service.hh"
 #include "com/centreon/engine/configuration/applier/servicegroup.hh"
 #include "com/centreon/engine/configuration/applier/timeperiod.hh"
-#include "com/centreon/engine/macros.hh"
-#include "com/centreon/engine/macros/descriptors.hh"
-#include "com/centreon/engine/macros/process.hh"
 #include "com/centreon/engine/utils.hh"
 #include "common/engine_conf/command_helper.hh"
 #include "common/engine_conf/contact_helper.hh"
@@ -67,6 +64,8 @@
 #include "common/engine_conf/service_helper.hh"
 #include "common/engine_conf/servicegroup_helper.hh"
 #include "common/engine_conf/timeperiod_helper.hh"
+#include "engine/macros/descriptors.hh"
+#include "engine/macros/process.hh"
 #include "helper.hh"
 
 using namespace com::centreon::engine;

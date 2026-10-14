@@ -25,9 +25,9 @@
 #include "com/centreon/engine/host.hh"
 #include "com/centreon/engine/logging.hh"
 #include "com/centreon/engine/logging/logger.hh"
-#include "com/centreon/engine/macros.hh"
 #include "com/centreon/engine/neberrors.hh"
 #include "com/centreon/engine/string.hh"
+#include "engine/macros/macro_context.hh"
 
 using namespace com::centreon::engine;
 
