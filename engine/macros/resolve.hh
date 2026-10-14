@@ -18,13 +18,21 @@
 ** <http://www.gnu.org/licenses/>.
 */
 
-#ifndef CCE_MACROS_PROCESS_HH
-#define CCE_MACROS_PROCESS_HH
+#ifndef CCE_MACROS_RESOLVE_HH
+#define CCE_MACROS_RESOLVE_HH
 
-#include "com/centreon/engine/macros/defines.hh"
+#include <optional>
 
-std::string process_macros(macro_context& mac,
-                           std::string_view input,
-                           int options);
+#include "engine/macros/descriptors.hh"
+#include "engine/macros/macro_context.hh"
 
-#endif  // !CCE_MACROS_PROCESS_HH
+std::optional<std::string> grab_macro_value(macro_context& mac,
+                                            std::string_view macro_name,
+                                            bool strip_illegal);
+std::optional<std::string> grab_macrox_value(
+    macro_context& mac,
+    const com::centreon::engine::macros::descriptor& desc,
+    std::string_view arg1,
+    std::string_view arg2);
+
+#endif  // !CCE_MACROS_RESOLVE_HH
