@@ -30,7 +30,7 @@
 #include "com/centreon/engine/configuration/applier/macros.hh"
 #include "com/centreon/engine/configuration/applier/service.hh"
 #include "com/centreon/engine/configuration/applier/state.hh"
-#include "com/centreon/engine/macros.hh"
+#include "engine/macros/process.hh"
 #include "common/engine_conf/command_helper.hh"
 #include "helper.hh"
 

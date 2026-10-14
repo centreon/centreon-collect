@@ -23,8 +23,8 @@
 #include "com/centreon/engine/broker.hh"
 #include "com/centreon/engine/globals.hh"
 #include "com/centreon/engine/logging/logger.hh"
-#include "com/centreon/engine/macros.hh"
-#include "com/centreon/engine/macros/defines.hh"
+#include "engine/macros/macro_context.hh"
+#include "engine/macros/process.hh"
 #include "com/centreon/engine/neberrors.hh"
 #include "com/centreon/engine/notifier.hh"
 

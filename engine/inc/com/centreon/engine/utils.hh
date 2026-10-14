@@ -22,7 +22,7 @@
 #define CCE_UTILS_HH
 
 #include "com/centreon/common/perfdata.hh"
-#include "com/centreon/engine/macros/defines.hh"
+#include "engine/macros/macro_context.hh"
 
 #ifdef __cplusplus
 extern "C" {

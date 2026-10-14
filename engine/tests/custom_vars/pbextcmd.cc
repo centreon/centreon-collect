@@ -24,11 +24,11 @@
 #include "com/centreon/engine/configuration/applier/command.hh"
 #include "com/centreon/engine/configuration/applier/contact.hh"
 #include "com/centreon/engine/configuration/applier/host.hh"
-#include "com/centreon/engine/macros.hh"
 #include "common/engine_conf/command_helper.hh"
 #include "common/engine_conf/contact_helper.hh"
 #include "common/engine_conf/host_helper.hh"
 #include "common/engine_conf/message_helper.hh"
+#include "engine/macros/macro_context.hh"
 #include "helper.hh"
 
 using namespace com::centreon;
