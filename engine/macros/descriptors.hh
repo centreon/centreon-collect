@@ -28,7 +28,6 @@
 #include <string_view>
 #include <variant>
 
-class macro_context;
 
 namespace com::centreon::engine {
 class timeperiod;
@@ -36,6 +35,7 @@ class contact;
 class contactgroup;
 class host;
 class hostgroup;
+class macro_context;
 class service;
 class servicegroup;
 

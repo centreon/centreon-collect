@@ -27,10 +27,10 @@
 #include "com/centreon/engine/configuration/applier/service.hh"
 #include "com/centreon/engine/configuration/applier/state.hh"
 #include "com/centreon/engine/globals.hh"
-#include "engine/macros/process.hh"
 #include "common/engine_conf/command_helper.hh"
 #include "common/engine_conf/host_helper.hh"
 #include "common/engine_conf/service_helper.hh"
+#include "engine/macros/process.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
@@ -109,7 +109,7 @@ TEST_F(MacroCustomRecursive, HostCustomContainsHostStandard) {
   macro_context local_macros;
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
-  out = process_macros(*mac, "$_HOSTMYVAR$", 0);
+  out = macros::process_macros(*mac, "$_HOSTMYVAR$", 0);
   ASSERT_EQ(out, "host is test_host");
 }
 
@@ -122,7 +122,7 @@ TEST_F(MacroCustomRecursive, HostCustomContainsHostCustom) {
   macro_context local_macros;
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
-  out = process_macros(*mac, "$_HOSTOUTER$", 0);
+  out = macros::process_macros(*mac, "$_HOSTOUTER$", 0);
   ASSERT_EQ(out, "got inner_value");
 }
 
@@ -135,7 +135,7 @@ TEST_F(MacroCustomRecursive, HostCustomContainsHostAddress) {
   macro_context local_macros;
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
-  out = process_macros(*mac, "$_HOSTURL$", 0);
+  out = macros::process_macros(*mac, "$_HOSTURL$", 0);
   ASSERT_EQ(out, "http://10.0.0.1/status");
 }
 
@@ -147,7 +147,7 @@ TEST_F(MacroCustomRecursive, HostCustomNoRecursion) {
   macro_context local_macros;
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
-  out = process_macros(*mac, "$_HOSTSIMPLE$", 0);
+  out = macros::process_macros(*mac, "$_HOSTSIMPLE$", 0);
   ASSERT_EQ(out, "just_a_value");
 }
 
@@ -165,7 +165,7 @@ TEST_F(MacroCustomRecursive, ServiceCustomFullExample) {
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
-  out = process_macros(*mac, "$_SERVICECUSTOMURL$", 0);
+  out = macros::process_macros(*mac, "$_SERVICECUSTOMURL$", 0);
   ASSERT_EQ(out, "http://10.0.0.1:8080/api/status");
 }
 
@@ -180,7 +180,7 @@ TEST_F(MacroCustomRecursive, ServiceCustomFullExampleEndWithDollar) {
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
-  out = process_macros(*mac, "$_SERVICECUSTOMURL$", 0);
+  out = macros::process_macros(*mac, "$_SERVICECUSTOMURL$", 0);
   ASSERT_EQ(out, "http://10.0.0.1:8080/api/status/storage'^/$'");
 }
 
@@ -194,7 +194,7 @@ TEST_F(MacroCustomRecursive, ThreeDollarsWithCharsBetween) {
   macro_context local_macros;
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
-  out = process_macros(*mac, "$_HOSTVAL$", 0);
+  out = macros::process_macros(*mac, "$_HOSTVAL$", 0);
   ASSERT_EQ(out, "test_host_$");
 }
 
@@ -207,7 +207,7 @@ TEST_F(MacroCustomRecursive, UnknownTokensBetweenDollarsArePreserved) {
   macro_context local_macros;
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
-  out = process_macros(*mac, "$_HOSTVAL$", 0);
+  out = macros::process_macros(*mac, "$_HOSTVAL$", 0);
   ASSERT_EQ(out, "$UNKNOWN$_and_$MISSING$");
 }
 
@@ -221,7 +221,7 @@ TEST_F(MacroCustomRecursive, HybridRealMacroAndUnknownTokenPreserved) {
   macro_context local_macros;
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
-  out = process_macros(*mac, "$_HOSTVAL$", 0);
+  out = macros::process_macros(*mac, "$_HOSTVAL$", 0);
   ASSERT_EQ(out, "test_host_$UNDEFINED$");
 }
 
@@ -234,7 +234,7 @@ TEST_F(MacroCustomRecursive, ServiceCustomContainsServiceStandard) {
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
-  out = process_macros(*mac, "$_SERVICEINFO$", 0);
+  out = macros::process_macros(*mac, "$_SERVICEINFO$", 0);
   ASSERT_EQ(out, "svc=test_svc");
 }
 
@@ -247,7 +247,7 @@ TEST_F(MacroCustomRecursive, ServiceCustomContainsHostStandard) {
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
-  out = process_macros(*mac, "$_SERVICEHNAME$", 0);
+  out = macros::process_macros(*mac, "$_SERVICEHNAME$", 0);
   ASSERT_EQ(out, "host=test_host");
 }
 
@@ -262,7 +262,7 @@ TEST_F(MacroCustomRecursive, ServiceCustomContainsHostCustom) {
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
-  out = process_macros(*mac, "$_SERVICEDSN$", 0);
+  out = macros::process_macros(*mac, "$_SERVICEDSN$", 0);
   ASSERT_EQ(out, "mysql://10.0.0.1:3306/db");
 }
 
@@ -279,7 +279,7 @@ TEST_F(MacroCustomRecursive, ServiceCustomContainsUserMacro) {
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
-  out = process_macros(*mac, "$_SERVICECHECK$", 0);
+  out = macros::process_macros(*mac, "$_SERVICECHECK$", 0);
   ASSERT_EQ(out, "/usr/lib/nagios/plugins/check_http -H 10.0.0.1");
 
   macro_user[0].clear();
@@ -301,7 +301,7 @@ TEST_F(MacroCustomRecursive, RecursionLimitedToDepth2) {
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
 
-  out = process_macros(*mac, "$_HOSTTOP$", 0);
+  out = macros::process_macros(*mac, "$_HOSTTOP$", 0);
   ASSERT_EQ(out, "$HOSTNAME$");
 }
 
@@ -314,7 +314,7 @@ TEST_F(MacroCustomRecursive, TwoLevelChainResolvesCompletely) {
   macro_context local_macros;
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
-  out = process_macros(*mac, "$_HOSTOUTER$", 0);
+  out = macros::process_macros(*mac, "$_HOSTOUTER$", 0);
   ASSERT_EQ(out, "test_host");
 }
 
@@ -330,7 +330,7 @@ TEST_F(MacroCustomRecursive, UnknownSimpleMacroAtTopLevelBecomesEmpty) {
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
-  out = process_macros(*mac, "A$UNKNOWNMACRO$B", 0);
+  out = macros::process_macros(*mac, "A$UNKNOWNMACRO$B", 0);
   ASSERT_EQ(out, "AB");
 }
 
@@ -346,7 +346,7 @@ TEST_F(MacroCustomRecursive, UnknownSimpleMacroInsideCustomValueIsKeptAsIs) {
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
-  out = process_macros(*mac, "$_SERVICEFILTER$", 0);
+  out = macros::process_macros(*mac, "$_SERVICEFILTER$", 0);
   ASSERT_EQ(out, "name in ('MSSQL$SIG','MSSQL$RH')");
 }
 
@@ -358,7 +358,7 @@ TEST_F(MacroCustomRecursive, UnknownBraceMacroAtTopLevelBecomesEmpty) {
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
-  out = process_macros(*mac, "A{{$UNKNOWNMACRO$}}B", 0);
+  out = macros::process_macros(*mac, "A{{$UNKNOWNMACRO$}}B", 0);
   ASSERT_EQ(out, "AB");
 }
 
@@ -374,7 +374,7 @@ TEST_F(MacroCustomRecursive, UnknownBraceMacroInsideCustomValueBecomesEmpty) {
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->service_ptr = _svc.get();
-  out = process_macros(*mac, "{{$_SERVICEEXTRAOPTIONS$}}", 0);
+  out = macros::process_macros(*mac, "{{$_SERVICEEXTRAOPTIONS$}}", 0);
   ASSERT_EQ(out, "'perf-config=none'");
 }
 
@@ -387,7 +387,7 @@ TEST_F(MacroCustomRecursive, Arg0InvalidAtTopLevelBecomesEmpty) {
   std::string out;
   macro_context local_macros;
   macro_context* mac(&local_macros);
-  out = process_macros(*mac, "A$ARG0$B", 0);
+  out = macros::process_macros(*mac, "A$ARG0$B", 0);
   ASSERT_EQ(out, "AB");
 }
 
@@ -396,7 +396,7 @@ TEST_F(MacroCustomRecursive, Arg5NotSetAtTopLevelBecomesEmpty) {
   std::string out;
   macro_context local_macros;
   macro_context* mac(&local_macros);
-  out = process_macros(*mac, "A$ARG5$B", 0);
+  out = macros::process_macros(*mac, "A$ARG5$B", 0);
   ASSERT_EQ(out, "AB");
 }
 
@@ -409,7 +409,7 @@ TEST_F(MacroCustomRecursive, Arg0InvalidInsideCustomValueOldStyleKeptAsIs) {
   macro_context local_macros;
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
-  out = process_macros(*mac, "$_HOSTCMD$", 0);
+  out = macros::process_macros(*mac, "$_HOSTCMD$", 0);
   ASSERT_EQ(out, "check$ARG0$end");
 }
 
@@ -423,7 +423,7 @@ TEST_F(MacroCustomRecursive,
   macro_context local_macros;
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
-  out = process_macros(*mac, "$_HOSTCMD$", 0);
+  out = macros::process_macros(*mac, "$_HOSTCMD$", 0);
   ASSERT_EQ(out, "checkend");
 }
 
@@ -436,7 +436,7 @@ TEST_F(MacroCustomRecursive, Arg5NotSetInsideCustomValueBecomesEmpty) {
   macro_context local_macros;
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
-  out = process_macros(*mac, "$_HOSTCMD$", 0);
+  out = macros::process_macros(*mac, "$_HOSTCMD$", 0);
   ASSERT_EQ(out, "checkend");
 }
 
@@ -449,7 +449,7 @@ TEST_F(MacroCustomRecursive, User0InvalidAtTopLevelBecomesEmpty) {
   std::string out;
   macro_context local_macros;
   macro_context* mac(&local_macros);
-  out = process_macros(*mac, "A$USER0$B", 0);
+  out = macros::process_macros(*mac, "A$USER0$B", 0);
   ASSERT_EQ(out, "AB");
 }
 
@@ -458,7 +458,7 @@ TEST_F(MacroCustomRecursive, User1AndUser2NotSetAtTopLevelBecomeEmpty) {
   std::string out;
   macro_context local_macros;
   macro_context* mac(&local_macros);
-  out = process_macros(*mac, "A$USER1$$USER2$B", 0);
+  out = macros::process_macros(*mac, "A$USER1$$USER2$B", 0);
   ASSERT_EQ(out, "AB");
 }
 
@@ -470,7 +470,7 @@ TEST_F(MacroCustomRecursive, User1SetIsResolved) {
   std::string out;
   macro_context local_macros;
   macro_context* mac(&local_macros);
-  out = process_macros(*mac, "$USER1$/check_foo", 0);
+  out = macros::process_macros(*mac, "$USER1$/check_foo", 0);
   ASSERT_EQ(out, "/usr/lib/plugins/check_foo");
 
   macro_user[0].clear();
@@ -484,7 +484,7 @@ TEST_F(MacroCustomRecursive, User0InvalidInsideCustomValueOldStyleKeptAsIs) {
   macro_context local_macros;
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
-  out = process_macros(*mac, "$_HOSTVAL$", 0);
+  out = macros::process_macros(*mac, "$_HOSTVAL$", 0);
   ASSERT_EQ(out, "x$USER0$y");
 }
 
@@ -497,7 +497,7 @@ TEST_F(MacroCustomRecursive, User1NotSetInsideCustomValueBecomesEmpty) {
   macro_context local_macros;
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
-  out = process_macros(*mac, "$_HOSTVAL$", 0);
+  out = macros::process_macros(*mac, "$_HOSTVAL$", 0);
   ASSERT_EQ(out, "xy");
 }
 
@@ -510,7 +510,7 @@ TEST_F(MacroCustomRecursive, ContactAddress0InvalidAtTopLevelBecomesEmpty) {
   std::string out;
   macro_context local_macros;
   macro_context* mac(&local_macros);
-  out = process_macros(*mac, "A$CONTACTADDRESS0$B", 0);
+  out = macros::process_macros(*mac, "A$CONTACTADDRESS0$B", 0);
   ASSERT_EQ(out, "AB");
 }
 
@@ -520,7 +520,7 @@ TEST_F(MacroCustomRecursive, ContactAddress1NoContactAtTopLevelBecomesEmpty) {
   std::string out;
   macro_context local_macros;
   macro_context* mac(&local_macros);
-  out = process_macros(*mac, "A$CONTACTADDRESS1$B", 0);
+  out = macros::process_macros(*mac, "A$CONTACTADDRESS1$B", 0);
   ASSERT_EQ(out, "AB");
 }
 
@@ -532,7 +532,7 @@ TEST_F(MacroCustomRecursive, ContactAddress1InsideCustomValueOldStyleKeptAsIs) {
   macro_context local_macros;
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
-  out = process_macros(*mac, "$_HOSTINFO$", 0);
+  out = macros::process_macros(*mac, "$_HOSTINFO$", 0);
   ASSERT_EQ(out, "addr=$CONTACTADDRESS1$");
 }
 
@@ -546,7 +546,7 @@ TEST_F(MacroCustomRecursive,
   macro_context local_macros;
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
-  out = process_macros(*mac, "$_HOSTINFO$", 0);
+  out = macros::process_macros(*mac, "$_HOSTINFO$", 0);
   ASSERT_EQ(out, "addr=");
 }
 
@@ -561,7 +561,7 @@ TEST_F(MacroCustomRecursive, Arg1SetAtTopLevelIsResolved) {
   mac->argv[0] = "myhost";
 
   std::string out;
-  out = process_macros(*mac, "check -H $ARG1$", 0);
+  out = macros::process_macros(*mac, "check -H $ARG1$", 0);
   ASSERT_EQ(out, "check -H myhost");
 
   mac->argv[0].clear();
@@ -574,7 +574,7 @@ TEST_F(MacroCustomRecursive, Arg5SetAtTopLevelIsResolved) {
   mac->argv[4] = "5000";
 
   std::string out;
-  out = process_macros(*mac, "port=$ARG5$", 0);
+  out = macros::process_macros(*mac, "port=$ARG5$", 0);
   ASSERT_EQ(out, "port=5000");
 
   mac->argv[4].clear();
@@ -591,7 +591,7 @@ TEST_F(MacroCustomRecursive, Arg1SetInsideCustomValueIsResolved) {
   mac->argv[0] = "myhost";
 
   std::string out;
-  out = process_macros(*mac, "$_HOSTCMD$", 0);
+  out = macros::process_macros(*mac, "$_HOSTCMD$", 0);
   ASSERT_EQ(out, "check -H myhost");
 
   mac->argv[0].clear();
@@ -605,7 +605,7 @@ TEST_F(MacroCustomRecursive, User2SetAtTopLevelIsResolved) {
   std::string out;
   macro_context local_macros;
   macro_context* mac(&local_macros);
-  out = process_macros(*mac, "pass=$USER2$", 0);
+  out = macros::process_macros(*mac, "pass=$USER2$", 0);
   ASSERT_EQ(out, "pass=secretpass");
 
   macro_user[1].clear();
@@ -624,7 +624,7 @@ TEST_F(MacroCustomRecursive, ContactAddress1WithContactAtTopLevelIsResolved) {
   macro_context local_macros;
   macro_context* mac(&local_macros);
   mac->contact_ptr = ctct.get();
-  out = process_macros(*mac, "$CONTACTADDRESS1$", 0);
+  out = macros::process_macros(*mac, "$CONTACTADDRESS1$", 0);
   ASSERT_EQ(out, "192.168.1.1");
 }
 
@@ -644,6 +644,6 @@ TEST_F(MacroCustomRecursive,
   macro_context* mac(&local_macros);
   mac->host_ptr = _host.get();
   mac->contact_ptr = ctct.get();
-  out = process_macros(*mac, "$_HOSTINFO$", 0);
+  out = macros::process_macros(*mac, "$_HOSTINFO$", 0);
   ASSERT_EQ(out, "addr=192.168.1.1");
 }
