@@ -38,7 +38,6 @@ int process_macros_r(macro_context* mac,
   std::string cleaned_macro;
   int result = OK;
   int clean_options = 0;
-  int free_macro = false;
   int macro_options = 0;
 
   SPDLOG_LOGGER_TRACE(functions_logger, "process_macros_r()");
@@ -104,12 +103,11 @@ int process_macros_r(macro_context* mac,
     clean_options = 0;
 
     /* grab the macro value */
-    result = grab_macro_value_r(mac, token, token_resolved, &clean_options,
-                                &free_macro);
+    result = grab_macro_value_r(mac, token, token_resolved, &clean_options);
 
-    SPDLOG_LOGGER_TRACE(
-        macros_logger, "  Processed '{}', To '{}', Clean Options: {}, Free: {}",
-        token, token_resolved, clean_options, free_macro);
+    SPDLOG_LOGGER_TRACE(macros_logger,
+                        "  Processed '{}', To '{}', Clean Options: {}", token,
+                        token_resolved, clean_options);
 
     if (result == OK) {
       /* include any cleaning options passed back to us */
@@ -121,19 +119,16 @@ int process_macros_r(macro_context* mac,
           clean_options, macro_options);
 
       /* some macros are cleaned... */
-      if ((macro_options & STRIP_ILLEGAL_MACRO_CHARS) ||
-          (macro_options & ESCAPE_MACRO_CHARS)) {
+      if (macro_options & STRIP_ILLEGAL_MACRO_CHARS) {
         /* add the (cleaned) processed macro to the end of the already
          * processed buffer */
-        if (!token_resolved.empty()) {
-          cleaned_macro = clean_macro_chars(token_resolved, macro_options);
-          if (!cleaned_macro.empty()) {
-            output_buffer.append(cleaned_macro);
+        cleaned_macro = clean_macro_chars(token_resolved, macro_options);
+        if (!cleaned_macro.empty()) {
+          output_buffer.append(cleaned_macro);
 
-            SPDLOG_LOGGER_TRACE(macros_logger,
-                                "  Cleaned macro.  Running output ({}): '{}'",
-                                output_buffer.length(), output_buffer);
-          }
+          SPDLOG_LOGGER_TRACE(macros_logger,
+                              "  Cleaned macro.  Running output ({}): '{}'",
+                              output_buffer.length(), output_buffer);
         }
       } else {
         /* add the processed macro to the end of the already processed
