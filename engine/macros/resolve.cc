@@ -28,23 +28,20 @@
 #include "engine/macros/descriptors.hh"
 #include "engine/macros/process.hh"
 
-using namespace com::centreon::engine;
-using namespace com::centreon::engine::configuration::applier;
-using com::centreon::engine::macros::descriptor;
-using com::centreon::engine::macros::family;
-using com::centreon::engine::macros::find_descriptor;
-using com::centreon::engine::macros::macro_target;
+namespace com::centreon::engine::macros {
+
+namespace {
 
 /**
  *  The raw pointer of a map value.
  */
 template <typename T>
-static T* ptr_of(T* p) {
+T* ptr_of(T* p) {
   return p;
 }
 
 template <typename P>
-static auto* ptr_of(const P& p) {
+auto* ptr_of(const P& p) {
   return p.get();
 }
 
@@ -57,7 +54,7 @@ static auto* ptr_of(const P& p) {
  *  @return The object, nullptr if not found.
  */
 template <typename Map, typename Key>
-static auto find_object(const Map& map, const Key& key)
+auto find_object(const Map& map, const Key& key)
     -> decltype(ptr_of(map.begin()->second)) {
   auto it = map.find(key);
   if (it == map.end())
@@ -72,7 +69,7 @@ static auto find_object(const Map& map, const Key& key)
  *
  *  @return Its name ("host"...).
  */
-static std::string_view family_name(family fam) {
+std::string_view family_name(family fam) {
   switch (fam) {
     case family::host:
       return "host";
@@ -102,9 +99,9 @@ static std::string_view family_name(family fam) {
  *  @return The concatenated values.
  */
 template <typename Members, typename Value>
-static std::string concatenate(const Members& members,
-                               std::string_view separator,
-                               const Value& value) {
+std::string concatenate(const Members& members,
+                        std::string_view separator,
+                        const Value& value) {
   std::string retval;
   for (auto& [name, member] : members) {
     if (!member)
@@ -144,7 +141,7 @@ static std::string concatenate(const Members& members,
  *  @return The value of the macro, std::nullopt on failure.
  */
 template <typename Value>
-static std::optional<std::string> resolve(macro_context& mac,
+std::optional<std::string> resolve(macro_context& mac,
                                           std::string_view name,
                                           family fam,
                                           std::string_view arg1,
@@ -282,7 +279,7 @@ static std::optional<std::string> resolve(macro_context& mac,
  * Tracks depth to prevent infinite recursion, calls process_macros,
  * then restores the previous state.
  */
-static void resolve_custom_macro_value(macro_context& mac,
+void resolve_custom_macro_value(macro_context& mac,
                                        std::string& output) {
   if (output.find('$') == std::string::npos)
     return;
@@ -294,7 +291,7 @@ static void resolve_custom_macro_value(macro_context& mac,
   mac.custom_macro_recursion_depth--;
 }
 
-static std::optional<std::string> grab_custom_macro_value(
+std::optional<std::string> grab_custom_macro_value(
     macro_context& mac,
     std::string_view macro_name,
     std::string_view arg1,
@@ -361,7 +358,7 @@ static std::optional<std::string> grab_custom_macro_value(
  *
  *  @return The value of the macro, std::nullopt on failure.
  */
-static std::optional<std::string> grab_datetime_macro_value(
+std::optional<std::string> grab_datetime_macro_value(
     macro_context& mac,
     const descriptor& desc,
     std::string_view arg1,
@@ -400,7 +397,7 @@ static std::optional<std::string> grab_datetime_macro_value(
  *
  *  @return The value of the macro, std::nullopt on failure.
  */
-static std::optional<std::string> grab_other_macro_value(
+std::optional<std::string> grab_other_macro_value(
     macro_context& mac,
     std::string_view macro_name,
     std::string_view buf,
@@ -518,6 +515,8 @@ static void decrypt_macro_value(std::string_view macro_name,
   }
 }
 
+}  // namespace
+
 /**
  *  Get the value of a macro, given without its '$': its name and its
  *  arguments separated by ':'. The reason of a failure is logged.
@@ -617,3 +616,5 @@ std::optional<std::string> grab_macrox_value(macro_context& mac,
   }
   return std::nullopt;
 }
+
+}  // namespace com::centreon::engine::macros
