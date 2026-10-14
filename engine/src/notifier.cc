@@ -58,6 +58,7 @@ std::array<notifier::is_viable, 6> const notifier::_is_notification_viable{{
 }};
 
 uint64_t notifier::_next_notification_id{1L};
+uint64_t notifier::contacts_version = 1;
 
 notifier::notifier(notifier::notifier_type notifier_type,
                    const std::string& name,
@@ -167,6 +168,7 @@ notifier::notifier(notifier::notifier_type notifier_type,
 }
 
 notifier::~notifier() {
+  ++contacts_version;
   checks::checker::forget(this);
 }
 
@@ -1335,37 +1337,6 @@ const contactgroup_map& notifier::get_contactgroups() const noexcept {
 }
 
 /**
- *  Tests whether a contact is a contact for a particular notifier.
- *
- *  @param[in] notif Target notifier.
- *  @param[in] cntct Target contact.
- *
- *  @return true or false.
- */
-bool is_contact_for_notifier(com::centreon::engine::notifier* notif,
-                             contact* cntct) {
-  if (!notif || !cntct)
-    return false;
-
-  // Search all individual contacts of this host.
-  for (contact_map::const_iterator it = notif->contacts().begin(),
-                                   end = notif->contacts().end();
-       it != end; ++it)
-    if (it->second.get() == cntct)
-      return true;
-
-  for (contactgroup_map::const_iterator it = notif->get_contactgroups().begin(),
-                                        end = notif->get_contactgroups().end();
-       it != end; ++it) {
-    assert(it->second);
-    if (it->second->get_members().contains(cntct->get_name()))
-      return true;
-  }
-
-  return false;
-}
-
-/**
  *  This method resolves pointers involved in this notifier life. If a pointer
  *  cannot be resolved, an exception is thrown.
  *
@@ -1374,6 +1345,8 @@ bool is_contact_for_notifier(com::centreon::engine::notifier* notif,
  * error is rised.
  */
 void notifier::resolve(uint32_t& w, uint32_t& e) {
+  ++contacts_version;
+
   uint32_t warnings = 0, errors = 0;
 
   /* This list will be filled in {hostescalation,serviceescalation}::resolve */
