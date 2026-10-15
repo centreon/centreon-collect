@@ -20,8 +20,8 @@
 #include "com/centreon/engine/commands/environment.hh"
 #include "com/centreon/engine/contact.hh"
 #include "com/centreon/engine/globals.hh"
-#include "com/centreon/engine/logging/logger.hh"
 #include "com/centreon/engine/host.hh"
+#include "com/centreon/engine/logging/logger.hh"
 #include "com/centreon/exceptions/msg_fmt.hh"
 #include "engine/macros/process.hh"
 #include "engine/macros/resolve.hh"
@@ -156,8 +156,7 @@ static void _build_macrosx_environment(
      * cached. */
     if (desc.fam != com::centreon::engine::macros::family::summary ||
         !use_large_installation_tweaks || macros.summary) {
-      value = macros::grab_macrox_value(macros, desc, "", "")
-                  .value_or(std::string());
+      value = macros::table_value(macros, desc, "", "").value_or(std::string());
     }
     env.env_buffer.emplace_back(
         fmt::format(MACRO_ENV_VAR_PREFIX "{}={}", desc.name, value));
