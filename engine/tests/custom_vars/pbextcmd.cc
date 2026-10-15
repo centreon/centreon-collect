@@ -94,9 +94,8 @@ TEST_F(PbCustomVar, UpdateHostCustomVar) {
   configuration::error_cnt err;
   hst_aply.resolve_object(hst, err);
   ASSERT_EQ(hst_found->second->custom_variables.size(), 3);
-  macro_context local_macros;
-  macro_context* macros(&local_macros);
-  macros->set_host(hst_found->second.get());
+  macro_context macros;
+  macros.set_host(hst_found->second.get());
   std::string processed_cmd(
       hst_found->second->get_check_command_ptr()->process_cmd(macros));
   ASSERT_EQ(processed_cmd,
@@ -104,7 +103,7 @@ TEST_F(PbCustomVar, UpdateHostCustomVar) {
 
   char* msg = strdupa("hst_test;PACKETNUMBER;44");
   cmd_change_object_custom_var(CMD_CHANGE_CUSTOM_HOST_VAR, msg);
-  macros->set_host(hst_found->second.get());
+  macros.set_host(hst_found->second.get());
   std::string processed_cmd2(
       hst_found->second->get_check_command_ptr()->process_cmd(macros));
   ASSERT_EQ(processed_cmd2,

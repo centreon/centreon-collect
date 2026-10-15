@@ -69,16 +69,15 @@ int notification::execute(
   struct timeval start_time;
   gettimeofday(&start_time, nullptr);
 
-  macro_context local_macros;
-  macro_context* mac(&local_macros);
+  macro_context mac;
 
   /* The macros are about the resource; a service also brings its host. */
   if (_parent->get_notifier_type() == notifier::host_notification)
-    mac->set_host(static_cast<host*>(_parent));
+    mac.set_host(static_cast<host*>(_parent));
   else {
     service* svc = static_cast<service*>(_parent);
-    mac->set_host(svc->get_host_ptr().get());
-    mac->set_service(svc);
+    mac.set_host(svc->get_host_ptr().get());
+    mac.set_service(svc);
   }
 
   contact* author{nullptr};
@@ -96,7 +95,7 @@ int notification::execute(
     }
   }
 
-  notification_values& values = mac->notification.emplace();
+  notification_values& values = mac.notification.emplace();
   values.type = _type;
   values.number = _number;
   values.is_escalated = _escalated;
@@ -118,7 +117,7 @@ int notification::execute(
 
     /* grab the macro variables for this contact, the summary macros are
      * computed again for each of them */
-    mac->set_contact(ctc);
+    mac.set_contact(ctc);
 
     /* notify this contact */
     if (_parent->notify_contact(mac, ctc, _type, _author.c_str(),
