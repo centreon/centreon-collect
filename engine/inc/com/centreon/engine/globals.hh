@@ -22,6 +22,7 @@
 #define CCE_GLOBALS_HH
 
 #include "com/centreon/broker/neb/cbmod.hh"
+#include "com/centreon/engine/checks/stats.hh"
 #include "com/centreon/engine/circular_buffer.hh"
 #include "com/centreon/engine/events/sched_info.hh"
 #include "com/centreon/engine/events/timed_event.hh"
@@ -30,6 +31,10 @@
 #include "com/centreon/engine/utils.hh"
 #include "common/crypto/aes256.hh"
 #include "common/log_v2/log_v2.hh"
+
+namespace com::centreon::engine {
+class enginerpc;
+}
 
 /* Start/Restart statistics */
 extern com::centreon::engine::restart_stats restart_apply_stats;
