@@ -35,7 +35,6 @@
 #include "com/centreon/engine/configuration/applier/service.hh"
 #include "com/centreon/engine/configuration/applier/serviceescalation.hh"
 #include "com/centreon/engine/configuration/applier/servicegroup.hh"
-// #include "com/centreon/engine/configuration/applier/state.hh"
 #include "com/centreon/engine/configuration/applier/timeperiod.hh"
 #include "com/centreon/engine/globals.hh"
 #include "com/centreon/engine/hostescalation.hh"
@@ -50,6 +49,7 @@
 #include "common/engine_conf/servicegroup_helper.hh"
 #include "common/engine_conf/state.pb.h"
 #include "common/engine_conf/timeperiod_helper.hh"
+#include "com/centreon/engine/contact.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
