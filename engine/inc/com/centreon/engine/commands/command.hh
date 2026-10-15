@@ -19,10 +19,13 @@
 #ifndef CCE_COMMANDS_COMMAND_HH
 #define CCE_COMMANDS_COMMAND_HH
 
+#include <absl/container/flat_hash_map.h>
+
+#include "com/centreon/engine/check_result.hh"
 #include "com/centreon/engine/commands/command_listener.hh"
-#include "engine/macros/macro_context.hh"
 
 namespace com::centreon::engine {
+class macro_context;
 namespace commands {
 class command;
 }

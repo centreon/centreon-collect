@@ -30,6 +30,7 @@
 #include "common/engine_conf/connector_helper.hh"
 #include "common/engine_conf/contact_helper.hh"
 #include "common/engine_conf/host_helper.hh"
+#include "com/centreon/engine/host.hh"
 #include "helper.hh"
 
 using namespace com::centreon;

@@ -30,6 +30,7 @@
 #include "common/engine_conf/service_helper.hh"
 #include "common/engine_conf/servicegroup_helper.hh"
 #include "common/engine_conf/state.pb.h"
+#include "common/engine_conf/message_helper.hh"
 #include "helper.hh"
 
 using namespace com::centreon;

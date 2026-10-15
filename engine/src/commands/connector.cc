@@ -21,6 +21,8 @@
 #include "com/centreon/common/hex_dump.hh"
 #include "com/centreon/engine/commands/result.hh"
 #include "com/centreon/engine/globals.hh"
+#include "com/centreon/engine/my_lock.hh"
+#include "com/centreon/engine/service.hh"
 #include "com/centreon/engine/version.hh"
 #include "com/centreon/exceptions/msg_fmt.hh"
 

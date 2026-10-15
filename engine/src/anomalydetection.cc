@@ -18,6 +18,7 @@
 
 #include "com/centreon/engine/anomalydetection.hh"
 
+#include "com/centreon/common/perfdata.hh"
 #include "com/centreon/common/rapidjson_helper.hh"
 #include "com/centreon/engine/broker.hh"
 #include "com/centreon/engine/checks/checker.hh"

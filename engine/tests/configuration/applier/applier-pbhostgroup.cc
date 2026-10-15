@@ -25,6 +25,7 @@
 #include "com/centreon/engine/timezone_manager.hh"
 #include "common/engine_conf/host_helper.hh"
 #include "common/engine_conf/hostgroup_helper.hh"
+#include "com/centreon/engine/hostgroup.hh"
 #include "helper.hh"
 
 using namespace com::centreon;
