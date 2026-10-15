@@ -268,8 +268,7 @@ TEST_F(MacroCustomRecursive, ServiceCustomContainsHostCustom) {
 
 /* Service custom macro can resolve $USERn$ resource macros. */
 TEST_F(MacroCustomRecursive, ServiceCustomContainsUserMacro) {
-  extern std::string macro_user[MAX_USER_MACROS];
-  macro_user[0] = "/usr/lib/nagios/plugins";
+  (*pb_config.mutable_users())["USER1"] = "/usr/lib/nagios/plugins";
 
   _svc->custom_variables["CHECK"] =
       customvariable("$USER1$/check_http -H $HOSTADDRESS$");
@@ -282,7 +281,7 @@ TEST_F(MacroCustomRecursive, ServiceCustomContainsUserMacro) {
   out = macros::process_macros(*mac, "$_SERVICECHECK$", 0);
   ASSERT_EQ(out, "/usr/lib/nagios/plugins/check_http -H 10.0.0.1");
 
-  macro_user[0].clear();
+  pb_config.mutable_users()->erase("USER1");
 }
 
 /***********************************************************************
@@ -464,8 +463,7 @@ TEST_F(MacroCustomRecursive, User1AndUser2NotSetAtTopLevelBecomeEmpty) {
 
 /* USER1 set to a value is resolved correctly. */
 TEST_F(MacroCustomRecursive, User1SetIsResolved) {
-  extern std::string macro_user[MAX_USER_MACROS];
-  macro_user[0] = "/usr/lib/plugins";
+  (*pb_config.mutable_users())["USER1"] = "/usr/lib/plugins";
 
   std::string out;
   macro_context local_macros;
@@ -473,7 +471,7 @@ TEST_F(MacroCustomRecursive, User1SetIsResolved) {
   out = macros::process_macros(*mac, "$USER1$/check_foo", 0);
   ASSERT_EQ(out, "/usr/lib/plugins/check_foo");
 
-  macro_user[0].clear();
+  pb_config.mutable_users()->erase("USER1");
 }
 
 /* USER0 (ERROR) inside a custom macro value (old style) → kept as-is. */
@@ -599,8 +597,7 @@ TEST_F(MacroCustomRecursive, Arg1SetInsideCustomValueIsResolved) {
 
 /* USER2 set to a value is resolved at top level. */
 TEST_F(MacroCustomRecursive, User2SetAtTopLevelIsResolved) {
-  extern std::string macro_user[MAX_USER_MACROS];
-  macro_user[1] = "secretpass";
+  (*pb_config.mutable_users())["USER2"] = "secretpass";
 
   std::string out;
   macro_context local_macros;
@@ -608,7 +605,7 @@ TEST_F(MacroCustomRecursive, User2SetAtTopLevelIsResolved) {
   out = macros::process_macros(*mac, "pass=$USER2$", 0);
   ASSERT_EQ(out, "pass=secretpass");
 
-  macro_user[1].clear();
+  pb_config.mutable_users()->erase("USER2");
 }
 
 /* CONTACTADDRESS1 with a contact having address[0] set is resolved at top
