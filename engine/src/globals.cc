@@ -21,6 +21,9 @@
  */
 
 #include "com/centreon/engine/globals.hh"
+#include "com/centreon/engine/common.hh"
+#include "com/centreon/engine/enginerpc.hh"
+#include "engine/macros/defines.hh"
 
 #include "com/centreon/engine/logging/logger.hh"
 #include "common/log_v2/log_v2.hh"

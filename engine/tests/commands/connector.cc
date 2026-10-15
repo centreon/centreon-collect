@@ -17,12 +17,13 @@
  *
  */
 
-#include "com/centreon/engine/commands/connector.hh"
 #include <gtest/gtest.h>
 #include <signal.h>
 
 #include "../timeperiod/utils.hh"
 #include "com/centreon/engine/commands/forward.hh"
+#include "com/centreon/process_manager.hh"
+#include "engine/macros/macro_context.hh"
 #include "helper.hh"
 
 extern std::shared_ptr<asio::io_context> g_io_context;
