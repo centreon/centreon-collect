@@ -22,11 +22,13 @@
 
 #include "com/centreon/engine/broker.hh"
 #include "com/centreon/engine/globals.hh"
+#include "com/centreon/engine/host.hh"
 #include "com/centreon/engine/logging/logger.hh"
 #include "engine/macros/macro_context.hh"
 #include "engine/macros/process.hh"
 #include "com/centreon/engine/neberrors.hh"
 #include "com/centreon/engine/notifier.hh"
+#include "com/centreon/engine/service.hh"
 
 using namespace com::centreon::engine;
 using namespace com::centreon::engine::logging;
@@ -70,8 +72,14 @@ int notification::execute(
   macro_context local_macros;
   macro_context* mac(&local_macros);
 
-  /* Grab the macro variables */
-  _parent->grab_macros_r(mac);
+  /* The macros are about the resource; a service also brings its host. */
+  if (_parent->get_notifier_type() == notifier::host_notification)
+    mac->set_host(static_cast<host*>(_parent));
+  else {
+    service* svc = static_cast<service*>(_parent);
+    mac->set_host(svc->get_host_ptr().get());
+    mac->set_service(svc);
+  }
 
   contact* author{nullptr};
   contact_map::const_iterator it{contact::contacts.find(_author)};
