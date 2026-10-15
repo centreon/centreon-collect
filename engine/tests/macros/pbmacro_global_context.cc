@@ -29,8 +29,8 @@
 #include "com/centreon/engine/configuration/applier/host.hh"
 #include "com/centreon/engine/configuration/applier/service.hh"
 #include "com/centreon/engine/configuration/applier/state.hh"
-#include "engine/macros/process.hh"
 #include "common/engine_conf/command_helper.hh"
+#include "engine/macros/process.hh"
 #include "helper.hh"
 
 using namespace com::centreon;
@@ -151,7 +151,6 @@ class GlobalMacrosContext : public TestEngine {
     ASSERT_TRUE(engine::service::services.empty());
     _host = engine::host::hosts.begin()->second;
   }
-
 
   /* Execute an active check of the host and return its output. */
   std::string run_host_check() {
