@@ -3225,14 +3225,6 @@ bool service::verify_check_viability(int check_options,
   return perform_check;
 }
 
-void service::grab_macros_r(macro_context* mac) {
-  auto hst = get_host_ptr();
-  if (hst) {
-    mac->set_host(hst.get());
-  }
-  mac->set_service(this);
-}
-
 /* notify a specific contact about a service problem or recovery */
 int service::notify_contact(macro_context* mac,
                             contact* cntct,
