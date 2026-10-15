@@ -27,6 +27,7 @@
 #include "com/centreon/engine/globals.hh"
 #include "com/centreon/engine/notifier.hh"
 #include "com/centreon/engine/logging/logger.hh"
+#include "com/centreon/engine/contact.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;

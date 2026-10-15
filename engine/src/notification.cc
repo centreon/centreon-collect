@@ -21,6 +21,7 @@
 #include <absl/strings/str_join.h>
 
 #include "com/centreon/engine/broker.hh"
+#include "com/centreon/engine/contact.hh"
 #include "com/centreon/engine/globals.hh"
 #include "com/centreon/engine/host.hh"
 #include "com/centreon/engine/logging/logger.hh"
