@@ -101,11 +101,11 @@ std::string process_macros(macro_context& mac,
       continue;
     }
 
-    const std::optional<std::string> value =
-        grab_macro_value(mac, token, strip_illegal);
-    if (value) {
-      macros_logger->trace("  Processed '{}', To '{}'", token, *value);
-      retval.append(*value);
+    const std::optional<std::string> token_value =
+        value(mac, token, strip_illegal);
+    if (token_value) {
+      macros_logger->trace("  Processed '{}', To '{}'", token, *token_value);
+      retval.append(*token_value);
     } else {
       macros_logger->trace("  '{}' cannot be resolved", token);
       if (!braces && mac.custom_macro_recursion_depth > 0)
