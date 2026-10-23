@@ -1,6 +1,6 @@
 #!/bin/bash
 # Minimal centreon database for the gorgone nodes module, and the centreon user.
-# Run by the MariaDB image on the first start only (docker compose down -v to run it again).
+# Run by the MariaDB or MySQL image on the first start only (docker compose down -v to run it again).
 set -e
 
 require=""
@@ -8,7 +8,9 @@ if [ "${DB_TLS_REQUIRED:-ON}" = "ON" ]; then
     require="REQUIRE SSL"
 fi
 
-mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" <<EOF
+# MariaDB images ship "mariadb" (TLS required by default, even on the local socket), MySQL images "mysql"
+if command -v mariadb >/dev/null; then cli=(mariadb --skip-ssl); else cli=(mysql); fi
+"${cli[@]}" -uroot -p"$MYSQL_ROOT_PASSWORD" <<EOF
 CREATE DATABASE centreon CHARACTER SET utf8mb4;
 CREATE USER 'centreon'@'%' IDENTIFIED BY 'centreon' $require;
 GRANT ALL PRIVILEGES ON centreon.* TO 'centreon'@'%';

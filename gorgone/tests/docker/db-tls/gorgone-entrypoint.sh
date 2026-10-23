@@ -34,5 +34,5 @@ configuration:
 EOF
 
 echo "DSN: ${GORGONE_DSN}"
-perl -MDBD::mysql -MDBD::MariaDB -e 'printf("DBD::mysql %s, DBD::MariaDB %s\n", $DBD::mysql::VERSION, $DBD::MariaDB::VERSION)'
+perl -e 'for my $d (qw(mysql MariaDB)) { printf("DBD::%s %s\n", $d, eval("require DBD::$d; \$DBD::${d}::VERSION") // "not installed") }'
 exec perl /usr/src/gorgone/gorgoned --config=/tmp/gorgone/config.yaml --severity=info --logfile=/dev/stdout --flushoutput
