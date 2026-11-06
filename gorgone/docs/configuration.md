@@ -36,14 +36,43 @@ configuration:
         password: centreon
 ```
 
-To use an SSL connection to Centreon databases, the following options can be added to the DSN:
+To use a TLS connection to Centreon databases, the following options can be added to the DSN:
 
-| Options         | Description                                  |
-| :-------------- | :------------------------------------------- |
-| mysql_ssl       | Must be set to 1 to enable SSL               |
-| mysql_ssl_ca    | Path to the Certificate Authority (CA) file  |
-| mysql_ssl_cert  | Path to the client certificate               |
-| mysql_ssl_key   | Path to the client's private key             |
+| Options                      | Description                                                      |
+| :--------------------------- | :--------------------------------------------------------------- |
+| mysql_ssl                    | Must be set to 1 to enable TLS                                   |
+| mysql_ssl_ca_file            | Path to the Certificate Authority (CA) file                      |
+| mysql_ssl_verify_server_cert | Set to 1 to also check that the server certificate matches the host |
+| mysql_ssl_client_cert        | Path to the client certificate                                   |
+| mysql_ssl_client_key         | Path to the client's private key                                 |
+
+Three connection modes are available on all supported operating systems:
+
+| Mode                     | DSN options                                                        | Behavior |
+| :----------------------- | :----------------------------------------------------------------- | :------- |
+| No TLS                   | none                                                               | Clear connection |
+| TLS without verification | `mysql_ssl=1`                                                      | Encrypted connection, the server certificate is not verified |
+| TLS with verification    | `mysql_ssl=1;mysql_ssl_ca_file=...;mysql_ssl_verify_server_cert=1` | Encrypted connection, the server certificate must be signed by the CA and match the host |
+
+When TLS is enabled, the connection is refused if the database server does not offer TLS, before any credential is
+sent. Do not use `mysql_ssl_optional=1`: it accepts a clear connection when the server, or a man in the middle, does
+not offer TLS.
+
+TLS without verification only protects against passive listening: anyone able to intercept the connection can
+present their own certificate. Use it only when the certificate cannot be verified.
+
+On Debian (DBD::mysql built against MariaDB Connector/C), in this mode, for a TCP connection:
+
+- before each connection, gorgone reads the fingerprint of the server certificate and pins it for the connection
+  (MariaDB Connector/C `tls-fp` option). Each connection therefore counts one more `Aborted_connects` on the
+  database server;
+- `mysql_read_default_file` cannot be used;
+- `mysql_ssl_ca_file` is not used without `mysql_ssl_verify_server_cert=1`. On EL, DBD::mysql is built against
+  libmysqlclient, which enforces TLS by itself, and checks the certificate against `mysql_ssl_ca_file` when it is set.
+
+On Debian, TLS with verification requires DBD::mysql 4.055 or later, provided by the Centreon repository:
+DBD::mysql 4.053 (Debian 13) fails with `SSL connection error: Enforcing SSL encryption is not supported`
+(Debian bug #1032074).
 
 #### Example
 
@@ -52,7 +81,11 @@ configuration:
   centreon:
     database:
       db_configuration:
-        dsn: "mysql:host=localhost;dbname=centreon;mysql_ssl=1;mysql_ssl_ca=ca.pem;mysql_ssl_cert=client-cert.pem;mysql_ssl_key=client-key.pem"
+        dsn: "mysql:host=db.example.com;port=3306;dbname=centreon;mysql_ssl=1;mysql_ssl_ca_file=/etc/centreon/ca.pem;mysql_ssl_verify_server_cert=1"
+        username: centreon
+        password: centreon
+      db_realtime:
+        dsn: "mysql:host=db.example.com;port=3306;dbname=centreon_storage;mysql_ssl=1;mysql_ssl_ca_file=/etc/centreon/ca.pem;mysql_ssl_verify_server_cert=1"
         username: centreon
         password: centreon
 ```
