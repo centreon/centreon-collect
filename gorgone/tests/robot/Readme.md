@@ -54,6 +54,22 @@ Launch robot tests with parameters to connect to the db and use the local gorgon
 robot --loglevel TRACE -v 'gorgone_binary:/centreon-collect/gorgone/gorgoned' -v 'DBHOST:mariadb' -v 'DBNAME:centreon' -v 'DBNAME_STORAGE:centreon-storage' -v 'DBUSER:centreon' /centreon-collect/gorgone/tests/robot/tests/
 ```
 
+### Database TLS
+
+Every gorgone started by the tests connects to the database in the mode given by the `DB_TLS_MODE` robot variable
+(or environment variable): `none` (default), `tls-no-verify` or `tls-verify`. The database server must offer TLS,
+and for `tls-verify` its certificate must be signed by `DB_TLS_CA_FILE` and valid for `DBHOST`.
+
+`.github/docker/docker-compose.db-tls.yml` sets this up: it creates the certificates, enables TLS on the database
+server, and makes gorgone use a user that requires TLS, so a clear connection fails the tests:
+```
+DB_TLS_MODE=tls-verify GORGONE_IMAGE=docker.centreon.com/centreon/gorgone-testing-alma9:develop \
+FEATURE=gorgone/tests/robot/tests/core/push.robot \
+docker compose -f .github/docker/docker-compose.yml -f .github/docker/docker-compose.db-tls.yml up --exit-code-from gorgone
+docker compose -f .github/docker/docker-compose.yml -f .github/docker/docker-compose.db-tls.yml down -v
+```
+On Debian, `tls-verify` needs DBD::mysql 4.055 or later.
+
 ### Filter tests by tags
 
 You can use tag to run only some test with, for exemple running only the test that are considered to long to be executed on each PR :  `--include long_tests`
