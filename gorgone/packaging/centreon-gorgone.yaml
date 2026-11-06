@@ -186,6 +186,7 @@ overrides:
       - perl(Digest::MD5::File)
       - perl(Net::Curl::Easy)
       - perl(HTTP::Daemon::SSL)
+      - perl(IO::Socket::SSL)
       - perl(NetAddr::IP)
       - perl(Hash::Merge)
       - perl(Clone)
@@ -216,10 +217,11 @@ overrides:
       - libyaml-libyaml-perl
       - libdbi-perl
       - libdbd-sqlite3-perl
-      - libdbd-mysql-perl
+      - libdbd-mysql-perl (>= 4.055) # TLS with certificate verification, see libdbd-mysql-perl.yml workflow
       - libdbd-mariadb-perl
       - libhttp-daemon-perl
       - libhttp-daemon-ssl-perl
+      - libio-socket-ssl-perl
       - libnetaddr-ip-perl
       - libschedule-cron-perl
       - libhash-merge-perl
