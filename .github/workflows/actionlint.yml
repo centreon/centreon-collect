@@ -17,6 +17,7 @@ on:
     paths:
       - ".github/**"
       - "**/packaging/*.ya?ml"
+      - "packaging/**/*.ya?ml"
 
 jobs:
   action-lint:
@@ -46,3 +47,6 @@ jobs:
         uses: centreon/github-actions/lint/yaml@lint/v1
         with:
           paths: ./.github/actions/ ./.github/workflows/ ./**/packaging/
+
+      - name: Check package descriptions
+        uses: centreon/github-actions/packaging/check-descriptions@packaging/v1
