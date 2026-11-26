@@ -271,10 +271,20 @@ static bool add_command_to_agent_conf(
     serv->set_dst_active(tmv.tm_isdst > 0);
   }
   if (!global_event_handler.empty()) {
-    serv->set_global_event_handler(global_event_handler);
+    if (encrypt_credentials && credentials_decrypt) {
+      serv->set_global_event_handler(
+          "encrypt::" + credentials_decrypt->encrypt(global_event_handler));
+    } else {
+      serv->set_global_event_handler(global_event_handler);
+    }
   }
   if (!event_handler.empty()) {
-    serv->set_event_handler(event_handler);
+    if (encrypt_credentials && credentials_decrypt) {
+      serv->set_event_handler("encrypt::" +
+                              credentials_decrypt->encrypt(event_handler));
+    } else {
+      serv->set_event_handler(event_handler);
+    }
   }
 
   return true;

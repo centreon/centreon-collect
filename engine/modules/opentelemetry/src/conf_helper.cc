@@ -74,6 +74,7 @@ static bool _fill_service_event_handler(
     const std::string& event_handler_command,
     nagios_macros* macros,
     service& serv,
+    bool global,
     whitelist_cache& whitelist_cache,
     const std::shared_ptr<spdlog::logger>& logger,
     std::string& cmdline) {
@@ -81,6 +82,13 @@ static bool _fill_service_event_handler(
   if (event_handler_command.empty()) {
     return false;
   }
+  auto cmd =
+      global ? global_service_event_handler_ptr : serv.get_event_handler_ptr();
+
+  if (!cmd) {
+    return false;
+  }
+
   std::shared_ptr<host> host = serv.get_host_ptr();
   if (host) {
     grab_host_macros_r(macros, host.get());
@@ -89,14 +97,8 @@ static bool _fill_service_event_handler(
 
   macros->kept_macros.insert(
       {"SERVICESTATE", "SERVICESTATETYPE", "SERVICEATTEMPT"});
-  auto cmd = commands::command::commands.find(event_handler_command);
-  if (cmd == commands::command::commands.end()) {
-    SPDLOG_LOGGER_ERROR(logger, "unknown event handler command {}",
-                        event_handler_command);
-    return false;
-  }
   std::string raw_cmdline;
-  get_raw_command_line_r(macros, cmd->second.get(), "", raw_cmdline, 0);
+  get_raw_command_line_r(macros, cmd, event_handler_command, raw_cmdline, 0);
   process_macros_r(macros, raw_cmdline, cmdline,
                    STRIP_ILLEGAL_MACRO_CHARS | ESCAPE_MACRO_CHARS);
   if (!allowed_by_white_list(cmdline, host ? host->name() : "",
@@ -107,9 +109,9 @@ static bool _fill_service_event_handler(
         "security restrictions on the poller. A whitelist has "
         "been defined, and it does not include this command.",
         serv.name());
-    SPDLOG_LOGGER_DEBUG(
-        logger, "service {}: event handler {} not allowed by whitelist",
-        serv.name(), event_handler_command);
+    SPDLOG_LOGGER_DEBUG(logger,
+                        "service {}: event handler {} not allowed by whitelist",
+                        serv.name(), event_handler_command);
     cmdline.clear();
     return false;
   }
@@ -136,6 +138,7 @@ static bool _fill_host_event_handler(
     const std::string& event_handler_command,
     nagios_macros* macros,
     host& host,
+    bool global,
     whitelist_cache& whitelist_cache,
     const std::shared_ptr<spdlog::logger>& logger,
     std::string& cmdline) {
@@ -143,16 +146,16 @@ static bool _fill_host_event_handler(
   if (event_handler_command.empty()) {
     return false;
   }
-  grab_host_macros_r(macros, &host);
-  macros->kept_macros.insert({"HOSTSTATE", "HOSTSTATETYPE", "HOSTATTEMPT"});
-  auto cmd = commands::command::commands.find(event_handler_command);
-  if (cmd == commands::command::commands.end()) {
-    SPDLOG_LOGGER_ERROR(logger, "unknown event handler command {}",
-                        event_handler_command);
+  auto cmd =
+      global ? global_host_event_handler_ptr : host.get_event_handler_ptr();
+  if (!cmd) {
     return false;
   }
+
+  grab_host_macros_r(macros, &host);
+  macros->kept_macros.insert({"HOSTSTATE", "HOSTSTATETYPE", "HOSTATTEMPT"});
   std::string raw_cmdline;
-  get_raw_command_line_r(macros, cmd->second.get(), "", raw_cmdline, 0);
+  get_raw_command_line_r(macros, cmd, event_handler_command, raw_cmdline, 0);
   process_macros_r(macros, raw_cmdline, cmdline,
                    STRIP_ILLEGAL_MACRO_CHARS | ESCAPE_MACRO_CHARS);
   if (!allowed_by_white_list(cmdline, host.name(), whitelist_cache)) {
@@ -222,16 +225,17 @@ e_get_otel_commands_ret get_otel_commands(
   if (is_otl_command(hst->get_check_command_ptr())) {
     cmd_line = hst->get_check_command_line(macros);
 
-    if (pb_config.enable_event_handlers() &&
-        !pb_config.global_host_event_handler().empty()) {
-      _fill_host_event_handler(pb_config.global_host_event_handler(), macros,
-                               *hst, whitelist_cache, logger,
-                               global_event_handler);
-    }
+    if (pb_config.enable_event_handlers() && hst->event_handler_enabled()) {
+      if (!pb_config.global_host_event_handler().empty()) {
+        _fill_host_event_handler(pb_config.global_host_event_handler(), macros,
+                                 *hst, true, whitelist_cache, logger,
+                                 global_event_handler);
+      }
 
-    if (hst->event_handler_enabled() && !hst->event_handler().empty()) {
-      _fill_host_event_handler(hst->event_handler(), macros, *hst,
-                               whitelist_cache, logger, event_handler);
+      if (!hst->event_handler().empty()) {
+        _fill_host_event_handler(hst->event_handler(), macros, *hst, false,
+                                 whitelist_cache, logger, event_handler);
+      }
     }
     clear_volatile_macros_r(macros);
 
@@ -267,22 +271,21 @@ e_get_otel_commands_ret get_otel_commands(
     if (is_otl_command(serv->get_check_command_ptr())) {
       cmd_line = serv->get_check_command_line(macros);
 
-      if (pb_config.enable_event_handlers() &&
-          !pb_config.global_service_event_handler().empty()) {
-        _fill_service_event_handler(pb_config.global_service_event_handler(),
-                                    macros, *serv, whitelist_cache, logger,
-                                    global_event_handler);
-      } else {
-        global_event_handler.clear();
-      }
+      global_event_handler.clear();
+      event_handler.clear();
+      if (pb_config.enable_event_handlers() && serv->event_handler_enabled()) {
+        if (!pb_config.global_service_event_handler().empty()) {
+          _fill_service_event_handler(pb_config.global_service_event_handler(),
+                                      macros, *serv, true, whitelist_cache,
+                                      logger, global_event_handler);
+        }
 
-      if (serv->event_handler_enabled() && !serv->event_handler().empty()) {
-        _fill_service_event_handler(serv->event_handler(), macros, *serv,
-                                    whitelist_cache, logger, event_handler);
-      } else {
-        event_handler.clear();
+        if (!serv->event_handler().empty()) {
+          _fill_service_event_handler(serv->event_handler(), macros, *serv,
+                                      false, whitelist_cache, logger,
+                                      event_handler);
+        }
       }
-
       clear_volatile_macros_r(macros);
 
       if (allowed_by_white_list(cmd_line, hst->name(), whitelist_cache)) {

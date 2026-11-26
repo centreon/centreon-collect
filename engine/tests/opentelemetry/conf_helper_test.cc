@@ -93,7 +93,8 @@ class conf_helper_test : public TestEngine {
    * - otel connector "agent" (fake opentelemetry connector)
    * - host "test_host" (id 1) checked through the "agent" connector (hcmd1)
    * - service "test_svc" (host 1, service 2) checked through "agent" (cmd2!12)
-   * - service "test_svc_2" (host 1, service 3) checked through "agent" (cmd3!13)
+   * - service "test_svc_2" (host 1, service 3) checked through "agent"
+   * (cmd3!13)
    * - service "test_svc_no_otel" (host 1, service 4) checked with a plain
    *   command (cmd4)
    * - host "plain_host" (id 5) checked with a plain command (hcmd)
@@ -156,8 +157,8 @@ class conf_helper_test : public TestEngine {
     svc_aply.add_object(svc_no_otel);
     svc_aply.resolve_object(svc_no_otel, err);
 
-    configuration::Host plain_hst = new_pb_configuration_host("plain_host",
-                                                              "admin", 5);
+    configuration::Host plain_hst =
+        new_pb_configuration_host("plain_host", "admin", 5);
     hst_aply.add_object(plain_hst);
     hst_aply.resolve_object(plain_hst, err);
 
@@ -167,7 +168,41 @@ class conf_helper_test : public TestEngine {
     svc_aply.resolve_object(plain_svc, err);
   }
 
-  void TearDown() override { deinit_config_state(); }
+  void TearDown() override {
+    global_host_event_handler_ptr = nullptr;
+    global_service_event_handler_ptr = nullptr;
+    deinit_config_state();
+  }
+
+  /**
+   * @brief find the command of an event handler (name!arg1!arg2...)
+   */
+  static commands::command* find_event_handler_command(
+      const std::string& event_handler) {
+    auto found = commands::command::commands.find(
+        event_handler.substr(0, event_handler.find('!')));
+    return found == commands::command::commands.end() ? nullptr
+                                                      : found->second.get();
+  }
+
+  /**
+   * @brief set the event handler command pointers as the appliers do when
+   * they resolve the configuration
+   */
+  static void resolve_event_handlers() {
+    global_host_event_handler_ptr =
+        find_event_handler_command(pb_config.global_host_event_handler());
+    global_service_event_handler_ptr =
+        find_event_handler_command(pb_config.global_service_event_handler());
+    for (auto& [_, hst] : host::hosts) {
+      hst->set_event_handler_ptr(
+          find_event_handler_command(hst->event_handler()));
+    }
+    for (auto& [_, svc] : service::services) {
+      svc->set_event_handler_ptr(
+          find_event_handler_command(svc->event_handler()));
+    }
+  }
 
   /**
    * @brief register a raw command by its name and command line
@@ -192,8 +227,7 @@ TEST_F(conf_helper_test, unknown_host) {
   whitelist_cache cache;
 
   e_get_otel_commands_ret ret = get_otel_commands(
-      "nonexistent_host", std::move(recorder), cache,
-      spdlog::default_logger());
+      "nonexistent_host", std::move(recorder), cache, spdlog::default_logger());
 
   ASSERT_EQ(ret, e_get_otel_commands_ret::unknown_host);
   ASSERT_TRUE(recorder.records.empty());
@@ -223,9 +257,8 @@ TEST_F(conf_helper_test, host_and_otl_services_reported) {
   handler_recorder recorder;
   whitelist_cache cache;
 
-  e_get_otel_commands_ret ret =
-      get_otel_commands("test_host", std::move(recorder), cache,
-                        spdlog::default_logger());
+  e_get_otel_commands_ret ret = get_otel_commands(
+      "test_host", std::move(recorder), cache, spdlog::default_logger());
 
   ASSERT_EQ(ret, e_get_otel_commands_ret::success);
   ASSERT_EQ(recorder.records.size(), 3U);
@@ -389,8 +422,8 @@ TEST_F(conf_helper_test, whitelist_cache_cleared_on_instance_change) {
 
 /**
  * @brief check that global and per host/service event handler command lines
- * are expanded and given to the handler, and that a disabled service event
- * handler is reported empty
+ * are expanded and given to the handler, and that, as in engine, a service
+ * with event handlers disabled gets neither its own nor the global one
  */
 TEST_F(conf_helper_test, event_handlers) {
   pb_config.set_enable_event_handlers(true);
@@ -419,6 +452,8 @@ TEST_F(conf_helper_test, event_handlers) {
   handler_recorder recorder;
   whitelist_cache cache;
 
+  resolve_event_handlers();
+
   e_get_otel_commands_ret ret = get_otel_commands(
       "test_host", std::move(recorder), cache, spdlog::default_logger());
 
@@ -433,17 +468,19 @@ TEST_F(conf_helper_test, event_handlers) {
   ASSERT_EQ(recorder.records[1].global_event_handler, "echo GS");
   ASSERT_EQ(recorder.records[1].event_handler, "echo SVCEH");
 
-  // service with disabled event handler: only the global one is filled
-  ASSERT_EQ(recorder.records[2].global_event_handler, "echo GS");
+  // service with disabled event handler: none is filled
+  ASSERT_TRUE(recorder.records[2].global_event_handler.empty());
   ASSERT_TRUE(recorder.records[2].event_handler.empty());
 }
 
 /**
- * @brief check that when event handlers are disabled in the global
- * configuration, the global handler is not reported, but per host event
- * handlers are still extracted (they don't depend on the global switch)
+ * @brief check that, as in engine, when event handlers are disabled in the
+ * global configuration, neither the global nor the per host event handler is
+ * reported
  */
 TEST_F(conf_helper_test, event_handlers_disabled_globally) {
+  pb_config.set_enable_event_handlers(false);
+  pb_config.set_global_host_event_handler("gehcmd");
   add_raw_command("gehcmd", "echo GH");
   add_raw_command("ehcmd", "echo HSTEH");
 
@@ -451,11 +488,11 @@ TEST_F(conf_helper_test, event_handlers_disabled_globally) {
   ASSERT_TRUE(hst);
   hst->set_event_handler("ehcmd");
   hst->set_event_handler_enabled(true);
-  // pb_config.enable_event_handlers() defaults to false, and the global
-  // event handler is not set: no global handler is filled
 
   handler_recorder recorder;
   whitelist_cache cache;
+
+  resolve_event_handlers();
 
   e_get_otel_commands_ret ret = get_otel_commands(
       "test_host", std::move(recorder), cache, spdlog::default_logger());
@@ -465,8 +502,45 @@ TEST_F(conf_helper_test, event_handlers_disabled_globally) {
   for (const handler_recorder::record& rec : recorder.records) {
     ASSERT_TRUE(rec.global_event_handler.empty());
   }
-  // the per host event handler is extracted regardless
-  ASSERT_EQ(recorder.records[0].event_handler, "echo HSTEH");
+  ASSERT_TRUE(recorder.records[0].event_handler.empty());
+}
+
+/**
+ * @brief check that the arguments given after the event handler command name
+ * (name!arg1!arg2) fill its $ARGn$ macros, for global and per object handlers
+ */
+TEST_F(conf_helper_test, event_handler_with_arguments) {
+  pb_config.set_enable_event_handlers(true);
+  pb_config.set_global_host_event_handler("gehcmd!g1");
+  pb_config.set_global_service_event_handler("gehsvc!s1!s2");
+  add_raw_command("gehcmd", "echo GH $ARG1$");
+  add_raw_command("gehsvc", "echo GS $ARG1$ $ARG2$");
+  add_raw_command("ehcmd", "echo HSTEH $ARG1$");
+  add_raw_command("ehsvc", "echo SVCEH $ARG1$ $ARG2$");
+
+  std::shared_ptr<host> hst = host::hosts["test_host"];
+  std::shared_ptr<service> svc = service::services_by_id[{1, 2}];
+  ASSERT_TRUE(hst);
+  ASSERT_TRUE(svc);
+  hst->set_event_handler("ehcmd!h1");
+  hst->set_event_handler_enabled(true);
+  svc->set_event_handler("ehsvc!a!b");
+  svc->set_event_handler_enabled(true);
+
+  handler_recorder recorder;
+  whitelist_cache cache;
+
+  resolve_event_handlers();
+
+  e_get_otel_commands_ret ret = get_otel_commands(
+      "test_host", std::move(recorder), cache, spdlog::default_logger());
+
+  ASSERT_EQ(ret, e_get_otel_commands_ret::success);
+  ASSERT_EQ(recorder.records.size(), 3U);
+  ASSERT_EQ(recorder.records[0].global_event_handler, "echo GH g1");
+  ASSERT_EQ(recorder.records[0].event_handler, "echo HSTEH h1");
+  ASSERT_EQ(recorder.records[1].global_event_handler, "echo GS s1 s2");
+  ASSERT_EQ(recorder.records[1].event_handler, "echo SVCEH a b");
 }
 
 /**
@@ -481,8 +555,7 @@ TEST_F(conf_helper_test, event_handler_state_macros_are_kept) {
   pb_config.set_global_host_event_handler("gehcmd");
   pb_config.set_global_service_event_handler("gehsvc");
 
-  add_raw_command(
-      "gehcmd", "echo $HOSTSTATE$ $HOSTSTATETYPE$ $HOSTATTEMPT$");
+  add_raw_command("gehcmd", "echo $HOSTSTATE$ $HOSTSTATETYPE$ $HOSTATTEMPT$");
   add_raw_command("gehsvc",
                   "echo $SERVICESTATE$ $SERVICESTATETYPE$ $SERVICEATTEMPT$");
   add_raw_command("ehcmd", "echo $HOSTSTATE$-$HOSTATTEMPT$");
@@ -513,6 +586,8 @@ TEST_F(conf_helper_test, event_handler_state_macros_are_kept) {
 
   handler_recorder recorder;
   whitelist_cache cache;
+
+  resolve_event_handlers();
 
   e_get_otel_commands_ret ret = get_otel_commands(
       "test_host", std::move(recorder), cache, spdlog::default_logger());
@@ -553,6 +628,8 @@ TEST_F(conf_helper_test, event_handler_unknown_command) {
   handler_recorder recorder;
   whitelist_cache cache;
 
+  resolve_event_handlers();
+
   e_get_otel_commands_ret ret = get_otel_commands(
       "test_host", std::move(recorder), cache, spdlog::default_logger());
 
@@ -579,6 +656,8 @@ TEST_F(conf_helper_test, host_event_handler_disabled) {
   handler_recorder recorder;
   whitelist_cache cache;
 
+  resolve_event_handlers();
+
   get_otel_commands("test_host", std::move(recorder), cache,
                     spdlog::default_logger());
 
@@ -600,6 +679,8 @@ TEST_F(conf_helper_test, global_event_handlers_set_but_disabled) {
   handler_recorder recorder;
   whitelist_cache cache;
 
+  resolve_event_handlers();
+
   get_otel_commands("test_host", std::move(recorder), cache,
                     spdlog::default_logger());
 
@@ -620,6 +701,8 @@ TEST_F(conf_helper_test, global_host_event_handler_not_given_to_services) {
 
   handler_recorder recorder;
   whitelist_cache cache;
+
+  resolve_event_handlers();
 
   get_otel_commands("test_host", std::move(recorder), cache,
                     spdlog::default_logger());
@@ -644,6 +727,8 @@ TEST_F(conf_helper_test, host_event_handler_not_given_to_services) {
 
   handler_recorder recorder;
   whitelist_cache cache;
+
+  resolve_event_handlers();
 
   get_otel_commands("test_host", std::move(recorder), cache,
                     spdlog::default_logger());
@@ -676,6 +761,8 @@ TEST_F(conf_helper_test, event_handler_rejected_by_whitelist) {
   cache.data.emplace("echo HSTEH", false);
   cache.data.emplace("echo GS", false);
 
+  resolve_event_handlers();
+
   e_get_otel_commands_ret ret = get_otel_commands(
       "test_host", std::move(recorder), cache, spdlog::default_logger());
 
@@ -697,6 +784,8 @@ TEST_F(conf_helper_test, service_check_rejected_by_whitelist) {
   cache.whitelist_instance_id =
       configuration::whitelist::instance().instance_id();
   cache.data.emplace("echo 'output| metric=12;50;75'", false);
+
+  resolve_event_handlers();
 
   e_get_otel_commands_ret ret = get_otel_commands(
       "test_host", std::move(recorder), cache, spdlog::default_logger());
@@ -724,6 +813,8 @@ TEST_F(conf_helper_test, event_handler_other_macros_expanded) {
 
   handler_recorder recorder;
   whitelist_cache cache;
+
+  resolve_event_handlers();
 
   get_otel_commands("test_host", std::move(recorder), cache,
                     spdlog::default_logger());
@@ -753,6 +844,8 @@ TEST_F(conf_helper_test, whitelist_cache_contains_event_handlers) {
 
   handler_recorder recorder;
   whitelist_cache cache;
+
+  resolve_event_handlers();
 
   get_otel_commands("test_host", std::move(recorder), cache,
                     spdlog::default_logger());

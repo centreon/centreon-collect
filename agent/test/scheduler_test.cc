@@ -1770,6 +1770,22 @@ TEST_F(scheduler_test, builder_uses_event_handler_cmd_line) {
   EXPECT_EQ(created->get_process_args()->get_args()[0], "hello");
 }
 
+#ifndef _WIN32
+// a command line with an unbalanced quote gives a check_dummy instead of an
+// exception, for a service check as for an event handler
+// (windows command line parser accepts unbalanced quotes)
+TEST_F(scheduler_test, builder_bad_cmd_line_gives_dummy) {
+  Service serv = create_event_handler_service();
+
+  EXPECT_TRUE(std::dynamic_pointer_cast<check_dummy>(build_with_event_handler(
+      serv, nullptr, "/usr/bin/echo \"unterminated", {})));
+
+  serv.set_command_line("/usr/bin/echo 'unterminated");
+  EXPECT_TRUE(std::dynamic_pointer_cast<check_dummy>(
+      build_with_event_handler(serv, nullptr, "", {})));
+}
+#endif
+
 // an encrypted event handler command line is decrypted by the builder
 TEST_F(scheduler_test, builder_decrypts_event_handler_cmd_line) {
   auto crypto = std::make_shared<com::centreon::common::crypto::aes256>(

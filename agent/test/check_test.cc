@@ -402,7 +402,7 @@ TEST_F(check_test, event_handler_host_state_macros) {
         executed.push_back(cmd_line);
       });
 
-  // first check non-OK from OK: soft down, attempt 1
+  // first check warning from OK: soft down, attempt 1
   checker->calcul_status_confirmation(1);
 
   ASSERT_EQ(executed.size(), 1U);
@@ -511,7 +511,7 @@ TEST_F(check_test, event_handler_raised_on_soft_recovery) {
   EXPECT_EQ(executed.lines, expected);
 }
 
-// a host check uses the host macros: UP when the status is OK, DOWN otherwise
+// a host check uses the host macros: a recovery is UP
 TEST_F(check_test, event_handler_host_recovery_is_up) {
   serv.set_service_id(0);
   serv.set_event_handler("hnd $HOSTSTATE$");
@@ -676,9 +676,10 @@ TEST_F(check_test, event_handler_raised_on_hard_state_change) {
   EXPECT_TRUE(checker->get_status_confirmed());
 }
 
-// as in engine, a host status is used as is: 1 is DOWN, 2 is UNREACHABLE, and
-// a change between them raises the event handler
-TEST_F(check_test, event_handler_host_down_unreachable) {
+// engine uses the code of a passive host result as the host state: 1 is DOWN,
+// 2 is UNREACHABLE; 3 has no host state and is reported DOWN. A change between
+// them raises the event handler
+TEST_F(check_test, event_handler_host_status_mapping) {
   serv.set_service_id(0);
   serv.set_max_attempts(1);
   serv.set_event_handler("hnd $HOSTSTATE$ $HOSTSTATETYPE$");
@@ -691,10 +692,40 @@ TEST_F(check_test, event_handler_host_down_unreachable) {
   checker->calcul_status_confirmation(1);  // DOWN HARD
   checker->calcul_status_confirmation(2);  // UNREACHABLE HARD
   checker->calcul_status_confirmation(2);  // still UNREACHABLE HARD
-  checker->calcul_status_confirmation(1);  // DOWN HARD
+  checker->calcul_status_confirmation(3);  // DOWN HARD
   checker->calcul_status_confirmation(0);  // UP HARD
 
   std::vector<std::string> expected{"hnd DOWN HARD", "hnd UNREACHABLE HARD",
                                     "hnd DOWN HARD", "hnd UP HARD"};
+  EXPECT_EQ(executed.lines, expected);
+}
+
+// engine encrypts both event handlers when credentials encryption is active:
+// each raise decrypts them and replaces the state macros of that raise
+TEST_F(check_test, encrypted_host_event_handlers_on_state_transitions) {
+  std::shared_ptr<aes256> crypto = create_test_crypto();
+  serv.set_service_id(0);
+  serv.set_global_event_handler(
+      "encrypt::" + crypto->encrypt("/bin/ghnd -p secret $HOSTSTATE$ "
+                                    "$HOSTSTATETYPE$ $HOSTATTEMPT$"));
+  serv.set_event_handler("encrypt::" +
+                         crypto->encrypt("/bin/hnd -p secret $HOSTSTATE$ "
+                                         "$HOSTSTATETYPE$ $HOSTATTEMPT$"));
+
+  executed_commands executed;
+  auto checker =
+      std::make_shared<crypto_check>(serv, crypto, executed.executor());
+
+  checker->calcul_status_confirmation(1);  // SOFT 1
+  checker->calcul_status_confirmation(1);  // SOFT 2
+  checker->calcul_status_confirmation(1);  // HARD 3
+  checker->calcul_status_confirmation(1);  // still HARD: nothing raised
+  checker->calcul_status_confirmation(0);  // HARD recovery
+
+  std::vector<std::string> expected{
+      "/bin/ghnd -p secret DOWN SOFT 1", "/bin/hnd -p secret DOWN SOFT 1",
+      "/bin/ghnd -p secret DOWN SOFT 2", "/bin/hnd -p secret DOWN SOFT 2",
+      "/bin/ghnd -p secret DOWN HARD 3", "/bin/hnd -p secret DOWN HARD 3",
+      "/bin/ghnd -p secret UP HARD 1",   "/bin/hnd -p secret UP HARD 1"};
   EXPECT_EQ(executed.lines, expected);
 }

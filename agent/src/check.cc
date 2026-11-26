@@ -234,9 +234,12 @@ void check::_timeout_timer_handler(const boost::system::error_code& err,
   if (err) {
     return;
   }
+  std::string_view event_handler =
+      _event_handler_checker ? "event handler " : "";
   if (start_check_index == _running_check_index) {
-    SPDLOG_LOGGER_ERROR(_logger, "check timeout for service {} cmd: {}",
-                        _service.service_description(), get_command_name());
+    SPDLOG_LOGGER_ERROR(_logger, "check timeout {}for service {} cmd: {}",
+                        event_handler, _service.service_description(),
+                        get_command_name());
     this->_on_timeout();
     on_completion(start_check_index, 3 /*unknown*/,
                   std::list<com::centreon::common::perfdata>(),
@@ -482,10 +485,11 @@ void check::_run_command(const std::string& raw_cmd) {
   std::string_view status;
   if (!_service.service_id()) {
     switch (_last_status) {
-      case 0:
+      // engine uses the code of a passive host result as its state
+      case e_status::ok:
         status = "UP";
         break;
-      case 2:
+      case e_status::critical:
         status = "UNREACHABLE";
         break;
       default:
@@ -502,9 +506,9 @@ void check::_run_command(const std::string& raw_cmd) {
   try {
     decrypt_command_line(command_line, _credentials_decrypt);
   } catch (const std::exception& e) {
-    SPDLOG_LOGGER_ERROR(_logger,
-                        "Fail to decrypt event handler command for service {}",
-                        _service.service_description());
+    SPDLOG_LOGGER_ERROR(
+        _logger, "Fail to decrypt event handler command for service {}: {}",
+        _service.service_description(), e.what());
     return;
   }
 
