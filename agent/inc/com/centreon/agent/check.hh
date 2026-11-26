@@ -200,6 +200,7 @@ class check : public std::enable_shared_from_this<check> {
   bool _last_confirmed = true;
 
   command_executor _command_executor;
+  bool _event_handler_checker = false;
 
  protected:
   std::shared_ptr<asio::io_context> _io_context;
@@ -357,6 +358,9 @@ class check : public std::enable_shared_from_this<check> {
   static void decrypt_command_line(
       std::string& command_line,
       const std::shared_ptr<common::crypto::aes256>& credentials_decrypt);
+
+  void set_event_handler_checker(bool value) { _event_handler_checker = value; }
+  bool get_event_handler_checker() const { return _event_handler_checker; }
 };
 
 }  // namespace com::centreon::agent

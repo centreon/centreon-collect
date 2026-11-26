@@ -555,7 +555,8 @@ void scheduler::force_check(const engine_to_agent_request_ptr& request) {
          to_check != _waiting_check_queue.end();
          ++to_check) {
       if (to_check->second->get_service_id() == force.serv_id() &&
-          to_check->second->get_host_id() == force.host_id()) {
+          to_check->second->get_host_id() == force.host_id() &&
+          !to_check->second->get_event_handler_checker()) {
         SPDLOG_LOGGER_INFO(_logger, "force check of service {} {}@{}",
                            to_check->second->get_service_description(),
                            to_check->second->get_service_id(),
@@ -1112,10 +1113,25 @@ std::shared_ptr<check> scheduler::default_check_builder(
                                std::move(event_handler_executor));
     }
   } catch (const std::exception&) {
+  }
+
+  // not a json native check: a plugin command line
+  try {
     return check_exec::load(io_context, logger, first_start_expected, service,
                             command_line, conf, std::move(handler), stat,
                             credentials_decrypt,
                             std::move(event_handler_executor));
+  } catch (const std::exception& e) {
+    // a malformed command line (unbalanced quote...) must not escape the
+    // builder: it is also called for event handlers, inside a completion
+    // handler run by io_context
+    SPDLOG_LOGGER_ERROR(logger, "service {} command {}: bad command line: {}",
+                        service.service_description(), service.command_name(),
+                        e.what());
+    return check_dummy::load(
+        io_context, logger, first_start_expected, service,
+        fmt::format("bad command line: {}", e.what()), conf, std::move(handler),
+        stat, credentials_decrypt, std::move(event_handler_executor));
   }
 }
 
@@ -1139,21 +1155,33 @@ std::shared_ptr<check> scheduler::default_check_builder(
  */
 void scheduler::_run_event_handler(const std::string& command_line,
                                    const std::shared_ptr<check>& service) {
+  if (service->get_conf() != _conf) {
+    return;
+  }
   time_step next_slot(_check_time_step);
   next_slot.increment_to_after_now();
 
-  auto event_handler_check = _check_builder(
-      _io_context, _logger, next_slot.value(), service->get_service(),
-      service->get_conf(),
-      [me = weak_from_this()](const check::pointer&, unsigned,
-                              const std::list<com::centreon::common::perfdata>&,
-                              const std::list<std::string>&) {
-        auto sched = me.lock();
-        if (sched && sched->_active_check) {
-          --sched->_active_check;
-        }
-      },
-      std::make_shared<checks_statistics>(), _credentials_decrypt, command_line,
-      [](const std::string&, const std::shared_ptr<check>&) {});
-  _insert_in_queue(event_handler_check);
+  // called from a check completion handler: no exception may reach io_context
+  try {
+    auto event_handler_check = _check_builder(
+        _io_context, _logger, next_slot.value(), service->get_service(),
+        service->get_conf(),
+        [me = weak_from_this()](
+            const check::pointer& checker, unsigned,
+            const std::list<com::centreon::common::perfdata>&,
+            const std::list<std::string>&) {
+          auto sched = me.lock();
+          if (sched && sched->_conf == checker->get_conf() &&
+              sched->_active_check > 0)
+            --sched->_active_check;
+        },
+        std::make_shared<checks_statistics>(), _credentials_decrypt,
+        command_line, [](const std::string&, const std::shared_ptr<check>&) {});
+    event_handler_check->set_event_handler_checker(true);
+    _insert_in_queue(event_handler_check);
+  } catch (const std::exception& e) {
+    SPDLOG_LOGGER_ERROR(_logger,
+                        "service {}: event handler won't be executed: {}",
+                        service->get_service_description(), e.what());
+  }
 }

@@ -576,6 +576,8 @@ std::ostream& operator<<(std::ostream& os,
      << "\n  host_ptr:                             "
      << (hst ? hst->name() : "\"nullptr\"")
      << "\n  event_handler_ptr:                    " << evt_str
+     << "\n  event_handler_args:                   "
+     << obj.get_event_handler_args()
      << "\n  check_command_ptr:                    " << cmd_str
      << "\n  check_command_args:                   "
      << obj.get_check_command_args()
@@ -1053,6 +1055,24 @@ void service::set_description(const std::string& desc) {
  */
 const std::string& service::description() const {
   return name();
+}
+
+/**
+ * @brief set the event handler arguments
+ *
+ *  @param[in] event_hdl_args the event handler arguments
+ */
+void service::set_event_handler_args(const std::string& event_hdl_args) {
+  _event_handler_args = event_hdl_args;
+}
+
+/**
+ * @brief Get the event handler arguments of the service.
+ *
+ * @return A string reference to the event handler arguments.
+ */
+const std::string& service::get_event_handler_args() const {
+  return _event_handler_args;
 }
 
 /**
