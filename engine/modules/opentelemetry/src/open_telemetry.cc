@@ -561,3 +561,13 @@ open_telemetry::get_otel_service_certificate_info() {
 
   return ret;
 }
+
+/**
+ * @brief enable or disable event handlers on every connected agent and in the
+ * next configurations sent to agents
+ *
+ * @param enable true to enable event handlers, false to disable them
+ */
+void open_telemetry::enable_event_handler(bool enable) {
+  centreon_agent::agent_impl_base::enable_event_handler(enable);
+}

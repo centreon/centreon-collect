@@ -357,6 +357,8 @@ void scheduler::on_engine_request(const engine_to_agent_request_ptr& request) {
     update(request);
   } else if (request->has_force_check()) {
     force_check(request);
+  } else if (request->has_enable_event_handler()) {
+    _global_event_handler_enabled = request->enable_event_handler().enable();
   }
 }
 
@@ -523,6 +525,7 @@ void scheduler::update(const engine_to_agent_request_ptr& conf) {
   }
 
   _conf = conf;
+  _global_event_handler_enabled = conf->config().event_handler_enabled();
 
   _timeperiods.clear();
   for (const auto& tp : conf->config().timeperiods()) {
@@ -1155,6 +1158,9 @@ std::shared_ptr<check> scheduler::default_check_builder(
  */
 void scheduler::_run_event_handler(const std::string& command_line,
                                    const std::shared_ptr<check>& service) {
+  if (!_global_event_handler_enabled) {
+    return;
+  }
   if (service->get_conf() != _conf) {
     return;
   }

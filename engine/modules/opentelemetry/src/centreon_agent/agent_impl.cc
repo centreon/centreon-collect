@@ -46,6 +46,7 @@ agent_impl_base::instance_container* agent_impl_base::_configured_instance =
 absl::btree_set<std::shared_ptr<agent_impl_base>>*
     agent_impl_base::_no_configured_instance =
         new absl::btree_set<std::shared_ptr<agent_impl_base>>;
+std::optional<bool> agent_impl_base::_event_handler_enabled;
 
 absl::Mutex* agent_impl_base::_instances_m = new absl::Mutex;
 
@@ -108,6 +109,27 @@ void agent_impl_base::force_check(uint64_t host_id, uint64_t serv_id) {
         host_id);
   }
   search->connection->_force_check(host_id, serv_id);
+}
+
+/**
+ * @brief store the event handler state forced by an external command, so that
+ * the next configurations sent to agents take it into account, and send it to
+ * every configured agent
+ *
+ * @param enable true to enable event handlers, false to disable them
+ */
+void agent_impl_base::enable_event_handler(bool enable) {
+  absl::MutexLock l(*_instances_m);
+  _event_handler_enabled = enable;
+  // index 1 is sorted by connection and holds one element per host/service
+  // checked by the connection: send the message once per connection
+  pointer last = nullptr;
+  for (const auto& cma : _configured_instance->get<1>()) {
+    if (cma.connection != last) {
+      cma.connection->_enable_event_handler(enable);
+      last = cma.connection;
+    }
+  }
 }
 
 /**
@@ -399,6 +421,13 @@ void agent_impl<bireactor_class>::_calc_and_send_config_if_needed() {
     }
     _serialize_timeperiods(cnf);
 
+    // an ENABLE/DISABLE_EVENT_HANDLERS external command overrides the
+    // configuration until the next one
+    auto is_event_handler_enabled = _is_event_handler_enabled();
+    cnf->set_event_handler_enabled(is_event_handler_enabled
+                                       ? *is_event_handler_enabled
+                                       : pb_config.enable_event_handlers());
+
     if (!_last_sent_config ||
         !::google::protobuf::util::MessageDifferencer::Equals(
             *cnf, _last_sent_config->config())) {
@@ -667,6 +696,23 @@ void agent_impl<bireactor_class>::_force_check(uint64_t host_id,
   auto force = to_agent->mutable_force_check();
   force->set_host_id(host_id);
   force->set_serv_id(serv_id);
+  _write(to_agent);
+}
+
+/**
+ * @brief send an EnableEventHandler message to the agent
+ *
+ * @tparam bireactor_class
+ * @param enable true to enable event handlers on the agent, false to disable
+ * them
+ */
+template <class bireactor_class>
+void agent_impl<bireactor_class>::_enable_event_handler(bool enable) {
+  std::shared_ptr<agent::MessageToAgent> to_agent =
+      std::make_shared<agent::MessageToAgent>();
+
+  auto mess = to_agent->mutable_enable_event_handler();
+  mess->set_enable(enable);
   _write(to_agent);
 }
 
