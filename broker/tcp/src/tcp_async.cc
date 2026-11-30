@@ -116,6 +116,11 @@ void tcp_async::stop_timer() {
     }
     if (_timer)
       _timer.reset();
+    _acceptors_to_retry.clear();
+    if (_accept_retry_timer) {
+      _accept_retry_timer->cancel();
+      _accept_retry_timer.reset();
+    }
   }
 }
 
@@ -240,17 +245,24 @@ void tcp_async::_clear_available_con(boost::system::error_code ec) {
 }
 
 /**
- * @brief Starts the acceptor given in parameter. To accept the acceptor needs
- * the IO Context to be running. A timer is started/restarted so that in 10s
- * not used connections will be erased.
+ * @brief Starts an asynchronous accept on the acceptor, unless stop_acceptor()
+ * has already closed it. The IO context must be running. Also (re)arms the
+ * timer that erases the connections not used within 10s.
  *
- * @param acceptor The acceptor that you want it to accept.
+ * @param acceptor The acceptor to start.
+ * @param conf The configuration of the acceptor.
  */
 void tcp_async::start_acceptor(
     const std::shared_ptr<asio::ip::tcp::acceptor>& acceptor,
     const tcp_config::pointer& conf) {
   _logger->trace("Start acceptor");
   std::lock_guard<std::mutex> l(_acceptor_available_con_m);
+  /* stop_acceptor() closes the acceptor under the same mutex. */
+  if (!acceptor->is_open()) {
+    SPDLOG_LOGGER_DEBUG(_logger, "TCP acceptor {}:{} closed, not restarted",
+                        conf->get_host(), conf->get_port());
+    return;
+  }
   if (!_timer)
     _timer = std::make_unique<asio::steady_timer>(
         com::centreon::common::pool::instance().io_context());
@@ -260,19 +272,106 @@ void tcp_async::start_acceptor(
 
   _logger->debug("Reschedule available connections cleaning in 10s");
   _timer->expires_after(std::chrono::seconds(10));
-  _timer->async_wait([me = _instance](const boost::system::error_code& err) {
-    me->_clear_available_con(err);
-  });
+  _timer->async_wait(
+      [me = shared_from_this()](const boost::system::error_code& err) {
+        me->_clear_available_con(err);
+      });
 
   tcp_connection::pointer new_connection = std::make_shared<tcp_connection>(
       com::centreon::common::pool::io_context(), _logger);
 
+  /* The accept operation fills the peer endpoint itself: once accepted, the
+   * socket may already be closed by the peer and remote_endpoint() would fail.
+   */
+  auto peer = std::make_shared<asio::ip::tcp::endpoint>();
+
   _logger->debug("Waiting for a connection");
-  acceptor->async_accept(new_connection->socket(),
-                         [this, acceptor, new_connection,
-                          conf](const boost::system::error_code& ec) {
-                           handle_accept(acceptor, new_connection, ec, conf);
+  acceptor->async_accept(new_connection->socket(), *peer,
+                         [me = shared_from_this(), acceptor, new_connection,
+                          peer, conf](const boost::system::error_code& ec) {
+                           try {
+                             me->handle_accept(acceptor, new_connection, *peer,
+                                               ec, conf);
+                           } catch (const std::exception& e) {
+                             me->_retry_after_exception(acceptor, conf, e);
+                           }
                          });
+}
+
+/**
+ * @brief Handler of _accept_retry_timer: restarts the acceptors whose last
+ * accept failed.
+ *
+ * @param ec An error code, set when the timer is cancelled by stop_timer().
+ */
+void tcp_async::_retry_accept(const boost::system::error_code& ec) {
+  if (ec)
+    return;
+  std::vector<
+      std::pair<std::shared_ptr<asio::ip::tcp::acceptor>, tcp_config::pointer>>
+      acceptors;
+  {
+    std::lock_guard<std::mutex> l(_acceptor_available_con_m);
+    acceptors.swap(_acceptors_to_retry);
+  }
+  /* Outside the lock: start_acceptor() takes the (non-recursive) mutex. */
+  for (auto& [acceptor, conf] : acceptors) {
+    try {
+      start_acceptor(acceptor, conf);
+    } catch (const std::exception& e) {
+      _retry_after_exception(acceptor, conf, e);
+    }
+  }
+}
+
+/**
+ * @brief Restarts the acceptor in 1s. Errors such as EMFILE last a while:
+ * restarting it at once would spin on the acceptor.
+ *
+ * @param acceptor The acceptor to restart.
+ * @param conf The configuration of the acceptor.
+ */
+void tcp_async::_retry_later(
+    const std::shared_ptr<asio::ip::tcp::acceptor>& acceptor,
+    const tcp_config::pointer& conf) {
+  std::lock_guard<std::mutex> l(_acceptor_available_con_m);
+  _acceptors_to_retry.emplace_back(acceptor, conf);
+  if (!_accept_retry_timer)
+    _accept_retry_timer = std::make_unique<asio::steady_timer>(
+        com::centreon::common::pool::io_context());
+  /* Armed by the first failing acceptor only: rearming it would cancel the
+   * wait of the acceptors already in the list. */
+  if (_acceptors_to_retry.size() == 1) {
+    _accept_retry_timer->expires_after(std::chrono::seconds(1));
+    _accept_retry_timer->async_wait(
+        [me = shared_from_this()](const boost::system::error_code& err) {
+          me->_retry_accept(err);
+        });
+  }
+}
+
+/**
+ * @brief Called when an accept handler throws. An exception escaping an asio
+ * handler would end its pool thread and leave the acceptor without a pending
+ * accept: it is logged and the acceptor restarted in 1s.
+ *
+ * @param acceptor The acceptor whose handler threw.
+ * @param conf The configuration of the acceptor.
+ * @param e The exception.
+ */
+void tcp_async::_retry_after_exception(
+    const std::shared_ptr<asio::ip::tcp::acceptor>& acceptor,
+    const tcp_config::pointer& conf,
+    const std::exception& e) {
+  SPDLOG_LOGGER_ERROR(_logger, "TCP acceptor {}:{}: {}, retrying in 1s",
+                      conf->get_host(), conf->get_port(), e.what());
+  try {
+    _retry_later(acceptor, conf);
+  } catch (const std::exception& e2) {
+    SPDLOG_LOGGER_CRITICAL(_logger,
+                           "TCP acceptor {}:{} cannot be restarted: {}",
+                           conf->get_host(), conf->get_port(), e2.what());
+  }
 }
 
 /**
@@ -297,37 +396,54 @@ void tcp_async::stop_acceptor(
 /**
  * @brief The handler called after an async_accept.
  *
+ * An error never stops the acceptor: until stop_acceptor() closes it, a new
+ * accept is started at once after a success, and after 1s after an error.
+ *
  * @param acceptor The acceptor accepting a connection.
- * @param new_connection The established connection.
- * @param ec An error code if any.
+ * @param new_connection The connection the accept fills.
+ * @param peer The peer endpoint filled by the accept operation.
+ * @param ec The error of the accept operation, if any.
+ * @param conf The configuration of the acceptor.
  */
 void tcp_async::handle_accept(std::shared_ptr<asio::ip::tcp::acceptor> acceptor,
                               tcp_connection::pointer new_connection,
+                              const asio::ip::tcp::endpoint& peer,
                               const boost::system::error_code& ec,
                               const tcp_config::pointer& conf) {
-  /* If we got a connection, we store it */
-  auto logger = log_v2::instance().get(log_v2::TCP);
-  if (!ec) {
-    boost::system::error_code ecc;
-    new_connection->update_peer(ecc);
-    if (ecc)
-      logger->error(
-          "tcp acceptor handling connection: unable to get peer endpoint: {}",
-          ecc.message());
-    else {
-      std::time_t now = std::time(nullptr);
-      asio::ip::tcp::socket& sock = new_connection->socket();
-      _set_sock_opt(sock, conf, _logger);
-      {
-        std::lock_guard<std::mutex> l(_acceptor_available_con_m);
-        _acceptor_available_con.insert(std::make_pair(
-            acceptor.get(), std::make_pair(new_connection, now)));
-      }
-      _acceptor_available_con_cv.notify_all();
-      start_acceptor(acceptor, conf);
+  if (ec) {
+    bool stopped = ec == asio::error::operation_aborted;
+    if (!stopped) {
+      /* stop_acceptor() closes the acceptor under this mutex. One closed after
+       * this check is not restarted by start_acceptor(). */
+      std::lock_guard<std::mutex> l(_acceptor_available_con_m);
+      stopped = !acceptor->is_open();
     }
-  } else
-    logger->info("TCP acceptor interrupted: {}", ec.message());
+    if (stopped) {
+      SPDLOG_LOGGER_INFO(_logger, "TCP acceptor {}:{} interrupted: {}",
+                         conf->get_host(), conf->get_port(), ec.message());
+      return;
+    }
+    SPDLOG_LOGGER_ERROR(_logger,
+                        "TCP acceptor {}:{}: failed to accept a connection: "
+                        "{}, retrying in 1s",
+                        conf->get_host(), conf->get_port(), ec.message());
+    _retry_later(acceptor, conf);
+    return;
+  }
+
+  new_connection->set_peer(peer);
+  SPDLOG_LOGGER_DEBUG(
+      _logger, "TCP acceptor {}:{}: connection accepted from {}",
+      conf->get_host(), conf->get_port(), new_connection->peer());
+  std::time_t now = std::time(nullptr);
+  _set_sock_opt(new_connection->socket(), conf, _logger);
+  {
+    std::lock_guard<std::mutex> l(_acceptor_available_con_m);
+    _acceptor_available_con.insert(
+        std::make_pair(acceptor.get(), std::make_pair(new_connection, now)));
+  }
+  _acceptor_available_con_cv.notify_all();
+  start_acceptor(acceptor, conf);
 }
 
 /**
