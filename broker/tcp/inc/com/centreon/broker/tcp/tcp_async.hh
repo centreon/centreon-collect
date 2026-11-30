@@ -72,12 +72,26 @@ class tcp_async : public std::enable_shared_from_this<tcp_async> {
   std::unique_ptr<asio::steady_timer> _timer;
   std::atomic_bool _clear_available_con_running;
 
+  /* Acceptors whose last accept failed, restarted together when
+   * _accept_retry_timer expires. Both guarded by _acceptor_available_con_m. */
+  std::vector<
+      std::pair<std::shared_ptr<asio::ip::tcp::acceptor>, tcp_config::pointer>>
+      _acceptors_to_retry;
+  std::unique_ptr<asio::steady_timer> _accept_retry_timer;
+
   std::shared_ptr<spdlog::logger> _logger;
   std::shared_ptr<asio::io_context> _io_context;
 
   tcp_async();
 
   void _clear_available_con(boost::system::error_code ec);
+  void _retry_accept(const boost::system::error_code& ec);
+  void _retry_later(const std::shared_ptr<asio::ip::tcp::acceptor>& acceptor,
+                    const tcp_config::pointer& conf);
+  void _retry_after_exception(
+      const std::shared_ptr<asio::ip::tcp::acceptor>& acceptor,
+      const tcp_config::pointer& conf,
+      const std::exception& e);
 
   static void _set_sock_opt(asio::ip::tcp::socket& sock,
                             const tcp_config::pointer& conf,
@@ -102,6 +116,7 @@ class tcp_async : public std::enable_shared_from_this<tcp_async> {
   void remove_acceptor(std::shared_ptr<asio::ip::tcp::acceptor> acceptor);
   void handle_accept(std::shared_ptr<asio::ip::tcp::acceptor> acceptor,
                      tcp_connection::pointer new_connection,
+                     const asio::ip::tcp::endpoint& peer,
                      const boost::system::error_code& error,
                      const tcp_config::pointer& conf);
   tcp_connection::pointer get_connection(

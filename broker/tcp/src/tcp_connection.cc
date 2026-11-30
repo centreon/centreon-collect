@@ -417,18 +417,13 @@ const std::string tcp_connection::peer() const {
 }
 
 /**
- * @brief When connection is initialized on the acceptor side, address and port
- * are respectively "" and 0. So once the initialization done, this method is
- * called to set the good values.
+ * @brief Sets the address and port ("" and 0 until then) of a connection
+ * accepted by an acceptor, from the endpoint filled by the accept operation.
+ * The socket is not queried: the peer may already have closed it.
  *
- * @param ec In case of error this param is filled with the error message.
+ * @param peer The peer endpoint returned by the accept operation.
  */
-void tcp_connection::update_peer(boost::system::error_code& ec) {
-  if (_socket.is_open()) {
-    auto re{_socket.remote_endpoint(ec)};
-    if (!ec) {
-      _address = re.address().to_string();
-      _port = re.port();
-    }
-  }
+void tcp_connection::set_peer(const asio::ip::tcp::endpoint& peer) {
+  _address = peer.address().to_string();
+  _port = peer.port();
 }
