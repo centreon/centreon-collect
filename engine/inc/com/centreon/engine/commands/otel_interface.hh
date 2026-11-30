@@ -170,6 +170,15 @@ class open_telemetry_base
 
   virtual void force_check(uint64_t host_id, uint64_t serv_id) = 0;
 
+  /**
+   * @brief propagate an ENABLE_EVENT_HANDLERS or DISABLE_EVENT_HANDLERS
+   * external command to the agents: they run the event handlers of CMA hosts
+   * and services themselves
+   *
+   * @param enable true to enable event handlers, false to disable them
+   */
+  virtual void enable_event_handler(bool enable) = 0;
+
   struct certificate_info {
     std::string sha;
     std::string cn;

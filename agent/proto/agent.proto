@@ -46,6 +46,7 @@ message MessageToAgent {
     opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceResponse
         otel_response = 2;
     ForceCheck force_check = 3;
+    EnableEventHandler enable_event_handler = 4;
   }
 }
 
@@ -104,6 +105,7 @@ message AgentConfiguration {
   string salt = 10;
   // timeperiod definitions referenced by services' check_period_name
   repeated com.centreon.engine.configuration.Timeperiod timeperiods = 11;
+  bool event_handler_enabled = 12;
 }
 
 // Service (poller configuration definition)
@@ -129,6 +131,10 @@ message Service {
 message ForceCheck {
   uint64 host_id = 1;
   uint64 serv_id = 2;
+}
+
+message EnableEventHandler {
+  bool enable = 1;
 }
 
 // Request to get CA root certificate from engine

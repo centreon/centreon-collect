@@ -1950,6 +1950,107 @@ BEOTEL_CENTREON_AGENT_EVENT_HANDLER
     ${result}    Ctn Wait For Lines In File    ${event_handler_file}    ${expected}    60
     Should Be True    ${result}    the event handler should have been run on the OK HARD 1 recovery
 
+BEOTEL_CENTREON_AGENT_EVENT_HANDLERS_GLOBAL_SWITCH
+    [Documentation]    Scenario: the agent follows the global event handler switch of engine
+    ...    Given an agent that checks service_1 with max_check_attempts 2 and an event handler
+    ...    And enable_event_handlers is 0 in the engine configuration
+    ...    When service_1 goes CRITICAL HARD
+    ...    Then the agent does not run the event handler
+    ...    When the ENABLE_EVENT_HANDLERS external command is sent and service_1 recovers
+    ...    Then the agent runs the event handler on OK HARD 1
+    ...    When the DISABLE_EVENT_HANDLERS external command is sent and service_1 goes CRITICAL HARD
+    ...    Then the agent does not run the event handler
+    [Tags]    broker    engine    agent    opentelemetry    MON-198462
+    Ctn Config Engine    ${1}    ${2}    ${2}
+    Ctn Add Otl ServerModule
+    ...    0
+    ...    {"otel_server":{"host": "0.0.0.0","port": 4317},"max_length_grpc_log":0,"centreon_agent":{"export_period":5}}
+    Ctn Config Add Otl Connector
+    ...    0
+    ...    OTEL connector
+    ...    opentelemetry --processor=centreon_agent --extractor=attributes --host_path=resource_metrics.resource.attributes.host.name --service_path=resource_metrics.resource.attributes.service.name
+    Ctn Engine Config Replace Value In Services    ${0}    service_1    check_command    otel_check
+    Ctn Set Services Passive    0    service_1
+    Ctn Engine Config Set Value    0    interval_length    5
+    Ctn Engine Config Set Value    0    enable_event_handlers    0
+    Ctn Engine Config Replace Value In Services    ${0}    service_1    check_interval    1
+    Ctn Engine Config Replace Value In Services    ${0}    service_1    retry_interval    1
+    Ctn Engine Config Replace Value In Services    ${0}    service_1    max_check_attempts    2
+
+    ${check_cmd}    Ctn Check Pl Command    --id 456
+    Ctn Engine Config Add Command    ${0}    otel_check    ${check_cmd}    OTEL connector
+
+    ${event_handler_cmd}    Ctn Event Handler Command    $SERVICESTATE$ $SERVICESTATETYPE$ $SERVICEATTEMPT$
+    Ctn Engine Config Add Command    ${0}    event_handler_cmd    ${event_handler_cmd}
+    Ctn Engine Config Set Value In Services    ${0}    service_1    event_handler    event_handler_cmd
+    Ctn Engine Config Set Value In Services    ${0}    service_1    event_handler_enabled    1
+    Ctn Engine Config Set Value    0    log_level_checks    trace
+    Ctn Engine Config Set Value    0    log_level_external_command    trace
+
+    ${event_handler_file}    Ctn Event Handler Output File
+    Remove File    ${event_handler_file}
+
+    # service_1 check fails CRITICAL
+    Ctn Set Command Status    456    ${2}
+
+    Ctn Config Broker    central
+    Ctn Config Broker    module
+    Ctn Config Broker    rrd
+    Ctn Config Centreon Agent
+
+    Ctn Config BBDO3    1
+    Ctn Clear Retention
+    Ctn Clear Db    resources
+
+    ${start}    Ctn Get Round Current Date
+    Ctn Start Broker
+    Ctn Start Engine
+    Ctn Start Agent
+
+    # Let's wait for the otel server start
+    Ctn Wait For Otel Server To Be Ready    ${start}
+
+    # the agent runs an event handler when it computes the check result, before
+    # exporting it: once engine has the HARD state, it would already be there
+    ${result}    Ctn Check Service Resource Status With Timeout    host_1    service_1    2    120    HARD
+    Should Be True    ${result}    service_1 should be CRITICAL HARD
+    File Should Not Exist
+    ...    ${event_handler_file}
+    ...    event handlers are disabled in the configuration, the agent should not run them
+
+    ${start}    Ctn Get Round Current Date
+    Ctn Enable Event Handlers
+    ${content}    Create List    EXTERNAL COMMAND: ENABLE_EVENT_HANDLERS
+    ${result}    Ctn Find In Log With Timeout    ${engineLog0}    ${start}    ${content}    60
+    Should Be True    ${result}    engine should have received ENABLE_EVENT_HANDLERS
+
+    # service_1 check recovers
+    Ctn Set Command Status    456    ${0}
+
+    ${result}    Ctn Check Service Resource Status With Timeout    host_1    service_1    0    120    HARD
+    Should Be True    ${result}    service_1 should be OK HARD
+
+    ${expected}    Create List    OK HARD 1
+    ${result}    Ctn Wait For Lines In File    ${event_handler_file}    ${expected}    60
+    Should Be True    ${result}    ENABLE_EVENT_HANDLERS: the event handler should have been run on OK HARD 1
+
+    ${start}    Ctn Get Round Current Date
+    Ctn Disable Event Handlers
+    ${content}    Create List    EXTERNAL COMMAND: DISABLE_EVENT_HANDLERS
+    ${result}    Ctn Find In Log With Timeout    ${engineLog0}    ${start}    ${content}    60
+    Should Be True    ${result}    engine should have received DISABLE_EVENT_HANDLERS
+
+    Remove File    ${event_handler_file}
+
+    # service_1 check fails again
+    Ctn Set Command Status    456    ${2}
+
+    ${result}    Ctn Check Service Resource Status With Timeout    host_1    service_1    2    120    HARD
+    Should Be True    ${result}    service_1 should be CRITICAL HARD again
+
+    ${result}    Ctn Wait For Lines In File    ${event_handler_file}    ${expected}    60
+    Should Not Be True    ${result}    DISABLE_EVENT_HANDLERS: the agent should not run the event handler
+
 
 *** Keywords ***
 Ctn Create Cert And Init

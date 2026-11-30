@@ -474,14 +474,17 @@ TEST_F(conf_helper_test, event_handlers) {
 }
 
 /**
- * @brief check that, as in engine, when event handlers are disabled in the
- * global configuration, neither the global nor the per host event handler is
- * reported
+ * @brief check that event handlers are reported even when they are disabled
+ * in the global configuration: enable_event_handlers (and the
+ * ENABLE/DISABLE_EVENT_HANDLERS external commands) is sent to the agent
+ * apart, the agent decides whether it runs them
  */
-TEST_F(conf_helper_test, event_handlers_disabled_globally) {
+TEST_F(conf_helper_test, event_handlers_reported_when_disabled_globally) {
   pb_config.set_enable_event_handlers(false);
   pb_config.set_global_host_event_handler("gehcmd");
+  pb_config.set_global_service_event_handler("gehsvc");
   add_raw_command("gehcmd", "echo GH");
+  add_raw_command("gehsvc", "echo GS");
   add_raw_command("ehcmd", "echo HSTEH");
 
   std::shared_ptr<host> hst = host::hosts["test_host"];
@@ -499,10 +502,10 @@ TEST_F(conf_helper_test, event_handlers_disabled_globally) {
 
   ASSERT_EQ(ret, e_get_otel_commands_ret::success);
   ASSERT_EQ(recorder.records.size(), 3U);
-  for (const handler_recorder::record& rec : recorder.records) {
-    ASSERT_TRUE(rec.global_event_handler.empty());
-  }
-  ASSERT_TRUE(recorder.records[0].event_handler.empty());
+  ASSERT_EQ(recorder.records[0].global_event_handler, "echo GH");
+  ASSERT_EQ(recorder.records[0].event_handler, "echo HSTEH");
+  ASSERT_EQ(recorder.records[1].global_event_handler, "echo GS");
+  ASSERT_EQ(recorder.records[2].global_event_handler, "echo GS");
 }
 
 /**
@@ -663,31 +666,6 @@ TEST_F(conf_helper_test, host_event_handler_disabled) {
 
   ASSERT_EQ(recorder.records.size(), 3U);
   ASSERT_TRUE(recorder.records[0].event_handler.empty());
-}
-
-/**
- * @brief check that global event handlers are ignored when event handlers are
- * disabled in the global configuration, even if they are set
- */
-TEST_F(conf_helper_test, global_event_handlers_set_but_disabled) {
-  pb_config.set_enable_event_handlers(false);
-  pb_config.set_global_host_event_handler("gehcmd");
-  pb_config.set_global_service_event_handler("gehsvc");
-  add_raw_command("gehcmd", "echo GH");
-  add_raw_command("gehsvc", "echo GS");
-
-  handler_recorder recorder;
-  whitelist_cache cache;
-
-  resolve_event_handlers();
-
-  get_otel_commands("test_host", std::move(recorder), cache,
-                    spdlog::default_logger());
-
-  ASSERT_EQ(recorder.records.size(), 3U);
-  for (const handler_recorder::record& rec : recorder.records) {
-    ASSERT_TRUE(rec.global_event_handler.empty()) << rec.cmd_name;
-  }
 }
 
 /**

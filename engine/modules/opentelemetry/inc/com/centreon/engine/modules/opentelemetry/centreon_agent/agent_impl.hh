@@ -64,6 +64,10 @@ class agent_impl_base : public std::enable_shared_from_this<agent_impl_base> {
       ABSL_GUARDED_BY(*_instances_m);
   static absl::btree_set<std::shared_ptr<agent_impl_base>>*
       _no_configured_instance ABSL_GUARDED_BY(*_instances_m);
+  // event handler state forced by an external command, empty until the first
+  // ENABLE_EVENT_HANDLERS / DISABLE_EVENT_HANDLERS
+  static std::optional<bool> _event_handler_enabled
+      ABSL_GUARDED_BY(*_instances_m);
   static absl::Mutex* _instances_m;
 
  protected:
@@ -72,6 +76,28 @@ class agent_impl_base : public std::enable_shared_from_this<agent_impl_base> {
   void _on_done();
 
   virtual void _force_check(uint64_t host_id, uint64_t serv_id) = 0;
+
+  /**
+   * @brief send an EnableEventHandler message to the agent of this connection
+   *
+   * @param enable true to enable event handlers on the agent, false to
+   * disable them
+   */
+  virtual void _enable_event_handler(bool enable) = 0;
+
+  /**
+   * @brief get the event handler state set by the last
+   * ENABLE_EVENT_HANDLERS / DISABLE_EVENT_HANDLERS external command
+   * Must not be called with _instances_m held
+   *
+   * @return std::optional<bool> empty if no such command was received since
+   * engine start, so the enable_event_handlers of the configuration applies
+   */
+  static std::optional<bool> _is_event_handler_enabled()
+      ABSL_LOCKS_EXCLUDED(*_instances_m) {
+    absl::MutexLock l(*_instances_m);
+    return _event_handler_enabled;
+  }
 
   template <typename applier>
   static void _apply_to_all(applier&& apply);
@@ -84,6 +110,9 @@ class agent_impl_base : public std::enable_shared_from_this<agent_impl_base> {
   virtual void shutdown() = 0;
 
   static void force_check(uint64_t host_id, uint64_t serv_id);
+
+  static void enable_event_handler(bool enable)
+      ABSL_LOCKS_EXCLUDED(*_instances_m);
 
   static void all_agent_calc_and_send_config_if_needed(
       const agent_config::pointer& new_conf);
@@ -167,6 +196,8 @@ class agent_impl : public bireactor_class, public agent_impl_base {
   mutable absl::Mutex _protect;
 
   void _force_check(uint64_t host_id, uint64_t serv_id) override;
+
+  void _enable_event_handler(bool enable) override;
 
  public:
   agent_impl(const std::shared_ptr<boost::asio::io_context>& io_context,

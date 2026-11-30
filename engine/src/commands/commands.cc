@@ -25,6 +25,7 @@
 #include <sys/time.h>
 #include "com/centreon/engine/broker.hh"
 #include "com/centreon/engine/checks/checker.hh"
+#include "com/centreon/engine/commands/otel_interface.hh"
 #include "com/centreon/engine/commands/processing.hh"
 #include "com/centreon/engine/common.hh"
 #include "com/centreon/engine/downtimes/downtime_finder.hh"
@@ -2848,6 +2849,12 @@ void start_using_event_handlers(void) {
 
   /* update the status log with the program info */
   update_program_status(false);
+
+  /* propagate to the monitoring agents, if the otel module is loaded */
+  std::shared_ptr<commands::otel::open_telemetry_base> otel_instance =
+      commands::otel::open_telemetry_base::instance();
+  if (otel_instance)
+    otel_instance->enable_event_handler(true);
 }
 
 /* disables event handlers on a program-wide basis */
@@ -2869,6 +2876,12 @@ void stop_using_event_handlers(void) {
 
   /* update the status log with the program info */
   update_program_status(false);
+
+  /* propagate to the monitoring agents, if the otel module is loaded */
+  std::shared_ptr<commands::otel::open_telemetry_base> otel_instance =
+      commands::otel::open_telemetry_base::instance();
+  if (otel_instance)
+    otel_instance->enable_event_handler(false);
 }
 
 /* enables the event handler for a particular service */

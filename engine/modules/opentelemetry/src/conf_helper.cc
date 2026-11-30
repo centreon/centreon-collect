@@ -60,9 +60,14 @@ static bool allowed_by_white_list(const std::string& cmd_line,
  * event handler command is expanded into cmdline
  * the result is rejected if not allowed by the whitelist
  *
- * @param event_handler_command name of the event handler command
+ * $SERVICESTATE$, $SERVICESTATETYPE$ and $SERVICEATTEMPT$ are kept as is, the
+ * agent resolves them when it runs the event handler
+ *
+ * @param event_handler_command event handler (command name!arg1!arg2...)
  * @param macros global macros
  * @param serv the service concerned by the event handler
+ * @param global true for the global service event handler, false for the
+ * event handler of the service
  * @param whitelist_cache cache of previous whitelist approvals
  * @param logger logger
  * @param cmdline output: the expanded event handler command line,
@@ -124,9 +129,14 @@ static bool _fill_service_event_handler(
  * command is expanded into cmdline
  * the result is rejected if not allowed by the whitelist
  *
- * @param event_handler_command name of the event handler command
+ * $HOSTSTATE$, $HOSTSTATETYPE$ and $HOSTATTEMPT$ are kept as is, the agent
+ * resolves them when it runs the event handler
+ *
+ * @param event_handler_command event handler (command name!arg1!arg2...)
  * @param macros global macros
  * @param host the host concerned by the event handler
+ * @param global true for the global host event handler, false for the event
+ * handler of the host
  * @param whitelist_cache cache of previous whitelist approvals
  * @param logger logger
  * @param cmdline output: the expanded event handler command line,
@@ -177,6 +187,12 @@ static bool _fill_host_event_handler(
  * @brief extract opentelemetry commands from an host list
  * This function must be called from engine main thread, not grpc ones
  *
+ * For each command, the global and the host/service event handler command
+ * lines are also given to handler when event handlers are enabled on the
+ * object; they are empty otherwise. The global enable_event_handlers is not
+ * checked here: it is sent to the agent apart. Their state macros
+ * ($SERVICESTATE$, $HOSTSTATE$...) are left unresolved for the agent.
+ *
  * @param host_name name of the host supervised by the agent or telegraf
  * @param handler callback called on every opentelemetry command found
  * @param whitelist_cache cache of previous whitelist approvals
@@ -225,7 +241,7 @@ e_get_otel_commands_ret get_otel_commands(
   if (is_otl_command(hst->get_check_command_ptr())) {
     cmd_line = hst->get_check_command_line(macros);
 
-    if (pb_config.enable_event_handlers() && hst->event_handler_enabled()) {
+    if (hst->event_handler_enabled()) {
       if (!pb_config.global_host_event_handler().empty()) {
         _fill_host_event_handler(pb_config.global_host_event_handler(), macros,
                                  *hst, true, whitelist_cache, logger,
@@ -273,7 +289,7 @@ e_get_otel_commands_ret get_otel_commands(
 
       global_event_handler.clear();
       event_handler.clear();
-      if (pb_config.enable_event_handlers() && serv->event_handler_enabled()) {
+      if (serv->event_handler_enabled()) {
         if (!pb_config.global_service_event_handler().empty()) {
           _fill_service_event_handler(pb_config.global_service_event_handler(),
                                       macros, *serv, true, whitelist_cache,

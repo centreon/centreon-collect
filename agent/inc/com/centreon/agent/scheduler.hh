@@ -95,6 +95,7 @@ class scheduler : public std::enable_shared_from_this<scheduler> {
   // last received configuration
   engine_to_agent_request_ptr _conf;
 
+  bool _global_event_handler_enabled;
   // As protobuf message calculation can be expensive, we measure size of first
   // protobuf message of ten metrics for example, then we devide it by the
   // number of metrics and we store it in this variable For the next frames, we
@@ -246,6 +247,7 @@ scheduler::scheduler(
       _check_timer(*io_context),
       _check_builder(builder),
       _conf(config),
+      _global_event_handler_enabled(false),
       _average_metric_length(0) {}
 
 /**

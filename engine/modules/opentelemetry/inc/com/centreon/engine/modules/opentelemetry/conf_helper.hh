@@ -39,6 +39,11 @@ struct whitelist_cache {
 
 enum class e_get_otel_commands_ret { success, unknown_host, no_cma_service };
 
+/**
+ * @brief callback called by get_otel_commands for each opentelemetry command
+ * found; it returns true if the command was accepted
+ * The event handler command lines are empty when event handlers are disabled
+ */
 using command_cb =
     absl::FunctionRef<bool(const std::string& /* command name */,
                            const std::string& /* command line */,
@@ -54,6 +59,11 @@ using command_cb =
                            const std::string& /* event handler */,
                            const std::shared_ptr<spdlog::logger>&)>;
 
+/**
+ * @brief extract opentelemetry commands of an host and its services
+ * This function must be called from engine main thread, not grpc ones
+ * (see conf_helper.cc)
+ */
 e_get_otel_commands_ret get_otel_commands(
     const std::string& host_name,
     command_cb&& handler,

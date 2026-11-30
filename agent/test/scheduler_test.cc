@@ -1641,6 +1641,7 @@ TEST_F(scheduler_test, event_handler_runs_as_pseudo_check) {
   cnf->set_max_concurrent_checks(1);
   cnf->set_check_timeout(5);
   cnf->set_use_exemplar(true);
+  cnf->set_event_handler_enabled(true);
   auto* serv = cnf->add_services();
   serv->set_service_description("svc_event_handler");
   serv->set_command_name("cmd");
@@ -1725,6 +1726,124 @@ TEST_F(scheduler_test, event_handler_runs_as_pseudo_check) {
     }
   }
   EXPECT_TRUE(check_exported);
+}
+
+/**
+ * @brief run a CRITICAL service with an event handler (max_attempts = 2) until
+ * it has been checked 4 times, and return the event handler command lines
+ * built by the scheduler
+ *
+ * @param conf_enabled AgentConfiguration.event_handler_enabled
+ * @param enable_message if set, an EnableEventHandler message with this value
+ * is sent to the scheduler just after the configuration, before the first
+ * check
+ */
+static std::vector<std::string> run_event_handler_scenario(
+    bool conf_enabled,
+    std::optional<bool> enable_message) {
+  {
+    std::lock_guard l(event_handler_test_check::starts_m);
+    event_handler_test_check::starts.clear();
+  }
+
+  auto conf = std::make_shared<com::centreon::agent::MessageToAgent>();
+  auto cnf = conf->mutable_config();
+  cnf->set_export_period(1);
+  cnf->set_max_concurrent_checks(1);
+  cnf->set_check_timeout(5);
+  cnf->set_use_exemplar(true);
+  cnf->set_event_handler_enabled(conf_enabled);
+  auto* serv = cnf->add_services();
+  serv->set_service_description("svc_event_handler");
+  serv->set_command_name("cmd");
+  serv->set_command_line("cmdline");
+  serv->set_check_interval(1);
+  serv->set_retry_interval(1);
+  serv->set_max_attempts(2);
+  serv->set_host_id(1);
+  serv->set_service_id(1);
+  serv->set_event_handler("hnd $SERVICESTATE$ $SERVICESTATETYPE$");
+
+  std::mutex m;
+  std::vector<std::string> built_event_handlers;
+
+  // the builder captures locals by reference: they must outlive the scheduler
+  auto builder =
+      [&](const std::shared_ptr<asio::io_context>& io_context,
+          const std::shared_ptr<spdlog::logger>& logger,
+          time_point start_expected, const Service& service,
+          const engine_to_agent_request_ptr& req,
+          check::completion_handler&& handler,
+          const checks_statistics::pointer& stat,
+          const std::shared_ptr<
+              com::centreon::common::crypto::aes256>& /*credentials*/,
+          const std::string& event_handler_cmd_line,
+          check::command_executor&& executor) -> std::shared_ptr<check> {
+    if (!event_handler_cmd_line.empty()) {
+      std::lock_guard l(m);
+      built_event_handlers.push_back(event_handler_cmd_line);
+    }
+    return std::make_shared<event_handler_test_check>(
+        io_context, logger, start_expected, service, req, std::move(handler),
+        stat, std::move(executor), e_status::critical,
+        event_handler_cmd_line.empty() ? "check" : event_handler_cmd_line);
+  };
+
+  std::shared_ptr<scheduler> sched = scheduler::load(
+      g_io_context, spdlog::default_logger(), "my_host", conf,
+      [](const std::shared_ptr<MessageFromAgent>&) {}, builder);
+
+  scheduler_closer closer(sched);
+
+  // the first check starts 1 s after the configuration: the message is
+  // handled before it
+  if (enable_message) {
+    auto request = std::make_shared<com::centreon::agent::MessageToAgent>();
+    request->mutable_enable_event_handler()->set_enable(*enable_message);
+    asio::post(*g_io_context,
+               [sched, request]() { sched->on_engine_request(request); });
+  }
+
+  auto starts_of = [](const std::string& label) {
+    std::lock_guard l(event_handler_test_check::starts_m);
+    return std::count(event_handler_test_check::starts.begin(),
+                      event_handler_test_check::starts.end(), label);
+  };
+
+  // SOFT 1, HARD 2, then 2 more checks in HARD state
+  EXPECT_TRUE(wait_until([&] { return starts_of("check") >= 4; },
+                         std::chrono::seconds(10)));
+
+  std::lock_guard l(m);
+  return built_event_handlers;
+}
+
+/**
+ * When the configuration disables event handlers, the checks go on but no
+ * event handler is run.
+ */
+TEST_F(scheduler_test, event_handler_not_run_when_disabled_in_conf) {
+  std::vector<std::string> built = run_event_handler_scenario(false, {});
+  EXPECT_TRUE(built.empty());
+}
+
+/**
+ * An EnableEventHandler message (ENABLE_EVENT_HANDLERS external command)
+ * enables event handlers disabled in the configuration.
+ */
+TEST_F(scheduler_test, event_handler_enabled_by_message) {
+  std::vector<std::string> built = run_event_handler_scenario(false, true);
+  std::vector<std::string> expected{"hnd CRITICAL SOFT", "hnd CRITICAL HARD"};
+  EXPECT_EQ(built, expected);
+}
+
+/**
+ * An EnableEventHandler message set to false (DISABLE_EVENT_HANDLERS external
+ * command) disables event handlers enabled in the configuration.
+ */
+TEST_F(scheduler_test, event_handler_disabled_by_message) {
+  std::vector<std::string> built = run_event_handler_scenario(true, false);
+  EXPECT_TRUE(built.empty());
 }
 
 /**
