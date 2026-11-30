@@ -34,6 +34,7 @@ import random
 import shutil
 import string
 import socket
+import struct
 from dateutil import parser
 from datetime import datetime, timedelta
 import pymysql.cursors
@@ -167,6 +168,32 @@ def ctn_wait_for_connections(port: int, nb: int, timeout: int = 60):
         logger.console(f"Currently {estab_port} connections")
         time.sleep(2)
     return False
+
+
+def ctn_reset_tcp_connections(port: int, count: int, timeout: int = 30):
+    """Open count TCP connections to localhost on the given port and reset each
+    one right after connecting (SO_LINGER 0), as a peer that closes before the
+    server handles the connection. Connections are retried until the port
+    accepts them.
+
+    Args:
+        port: The port to connect to.
+        count: The number of connections to open and reset.
+        timeout: A timeout in seconds.
+    Returns:
+        True if the count connections were opened and reset before the timeout.
+    """
+    limit = time.time() + timeout
+    done = 0
+    while done < int(count) and time.time() < limit:
+        try:
+            with socket.create_connection(("127.0.0.1", int(port)), timeout=5) as s:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
+                             struct.pack("ii", 1, 0))
+            done += 1
+        except OSError:
+            time.sleep(0.5)
+    return done == int(count)
 
 
 def ctn_wait_for_listen_on_range(port1: int, port2: int, prog: str, timeout: int = 30):
