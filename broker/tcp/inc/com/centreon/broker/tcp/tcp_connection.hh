@@ -76,7 +76,7 @@ class tcp_connection : public std::enable_shared_from_this<tcp_connection> {
   void close();
 
   bool is_closed() const;
-  void update_peer(boost::system::error_code& ec);
+  void set_peer(const asio::ip::tcp::endpoint& peer);
   const std::string peer() const;
   const std::string& address() const;
   uint16_t port() const;
