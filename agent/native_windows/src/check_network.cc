@@ -17,8 +17,6 @@
  */
 
 #include "check_network.hh"
-#include <memory>
-#include "spdlog/spdlog.h"
 #include "windows_util.hh"
 
 #include "com/centreon/common/utf8.hh"
@@ -259,14 +257,18 @@ check_network::check_network(
     const rapidjson::Value& args,
     const engine_to_agent_request_ptr& cnf,
     check::completion_handler&& handler,
-    const checks_statistics::pointer& stat)
+    const checks_statistics::pointer& stat,
+    const std::shared_ptr<common::crypto::aes256>& credentials_decrypt,
+    command_executor&& cmd_executor)
     : check(io_context,
             logger,
             first_start_expected,
             serv,
             cnf,
             std::move(handler),
-            stat),
+            stat,
+            credentials_decrypt,
+            std::move(cmd_executor)),
       _measure_timer(*io_context) {
   if (!args.IsObject()) {
     return;

@@ -172,7 +172,8 @@ class check_network_test : public testing::Test {
     }
     return std::make_shared<check_network>(
         g_io_context, spdlog::default_logger(), time_point{}, serv, args,
-        nullptr, std::move(handler), std::make_shared<checks_statistics>());
+        nullptr, std::move(handler), std::make_shared<checks_statistics>(),
+        nullptr, check::command_executor{});
   }
 };
 
@@ -566,7 +567,8 @@ TEST_F(check_network_test, start_check_completes_after_second_measure) {
           R"({"warning-traffic-in": "1000"})");
   auto checker = std::make_shared<check_network_mock>(
       g_io_context, spdlog::default_logger(), time_point{}, serv, args, nullptr,
-      result.handler(), std::make_shared<checks_statistics>());
+      result.handler(), std::make_shared<checks_statistics>(), nullptr,
+      check::command_executor{});
 
   checker->measure_impl = [this](const interface_filter& filter,
                                  unsigned call_index) {
@@ -593,7 +595,8 @@ TEST_F(check_network_test, measure_failure_is_unknown) {
       com::centreon::common::rapidjson_helper::read_from_string("{}");
   auto checker = std::make_shared<check_network_mock>(
       g_io_context, spdlog::default_logger(), time_point{}, serv, args, nullptr,
-      result.handler(), std::make_shared<checks_statistics>());
+      result.handler(), std::make_shared<checks_statistics>(), nullptr,
+      check::command_executor{});
 
   checker->measure_impl = [](const interface_filter&,
                              unsigned) -> std::unique_ptr<network_snapshot> {
