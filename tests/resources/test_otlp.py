@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+import grpc_no_fork  # noqa: F401
 import grpc
 from opentelemetry.proto.collector.metrics.v1 import metrics_service_pb2
 from opentelemetry.proto.collector.metrics.v1 import metrics_service_pb2_grpc

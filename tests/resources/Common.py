@@ -384,6 +384,17 @@ def ctn_get_hostname():
 
 
 def ctn_create_key_and_certificate(host: str, key: str, cert: str, with_san: bool = False):
+    """Create a self-signed certificate for host, and its private key.
+
+    Args:
+        host: common name of the certificate.
+        key: path of the key file; empty to keep only the certificate.
+        cert: path of the certificate file.
+        with_san: add host and 127.0.0.1 as subject alternative names.
+
+    Raises:
+        RuntimeError: openssl failed or did not create the files.
+    """
     if len(key) > 0:
         os.makedirs(os.path.dirname(key), mode=0o777, exist_ok=True)
     if len(cert) > 0:

@@ -19,6 +19,7 @@
 # This script is a little tcp server working on port 5669. It can simulate
 # a cbd instance. It is useful to test the validity of BBDO packets sent by
 # centengine.
+import grpc_no_fork  # noqa: F401
 import Common
 import grpc
 import math

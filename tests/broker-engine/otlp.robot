@@ -387,6 +387,20 @@ OTLP_MAPPING_RELOAD
     Ctn Wait For Otlp Point    robot-host    robot.cpu.percent    27
     Ctn Log OTLP Step    check    robot_cpu=27% still exported as robot.cpu.percent=27
 
+OTLP_ROBOT_STARTS_PROCESSES
+    [Documentation]    Scenario: Robot still starts processes while it hosts the collector
+    ...    Given the collector listens in the Robot process
+    ...    When Robot starts 100 processes, restarting the collector before each one
+    ...    Then every process executes its command and exits with code 0
+    [Tags]    MON-217065
+    FOR    ${i}    IN RANGE    100
+        Ctn Start Otlp Collector    ${BROKER_LOG}/otlp.jsonl
+        ${result}    Run Process    /bin/true
+        Should Be Equal As Integers    ${result.rc}    0
+        ...    Process ${i} should execute /bin/true, it ended with code ${result.rc}: ${result.stderr}
+    END
+    Ctn Log OTLP Step    check    100 processes started by Robot executed their command
+
 OTLP_TLS_EXPORT
     [Documentation]    Scenario: The OTLP output reads its CA certificate from the path in its configuration
     ...    Given the collector only accepts TLS, with a self-signed certificate for 127.0.0.1
