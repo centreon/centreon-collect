@@ -387,6 +387,23 @@ OTLP_MAPPING_RELOAD
     Ctn Wait For Otlp Point    robot-host    robot.cpu.percent    27
     Ctn Log OTLP Step    check    robot_cpu=27% still exported as robot.cpu.percent=27
 
+OTLP_TLS_DEBUG_OPENSSL
+    [Documentation]    Debug only, not to be merged.
+    ...    Given the collector is restarted in the Robot process, as the setup of each scenario does
+    ...    When openssl creates the key and the certificate of the collector, 300 times
+    ...    Then every run creates both files
+    [Tags]    MON-217065
+    ${cert}    Set Variable    ${EtcRoot}/centreon-broker/otlp-collector.crt
+    ${key}    Set Variable    ${EtcRoot}/centreon-broker/otlp-collector.key
+    ${failures}    Set Variable    ${0}
+    FOR    ${i}    IN RANGE    300
+        Ctn Start Otlp Collector    ${BROKER_LOG}/otlp.jsonl
+        ${failed}    Ctn Debug Openssl    ${key}    ${cert}    ${i}
+        ${failures}    Evaluate    ${failures} + ${failed}
+    END
+    Ctn Log OTLP Step    check    openssl failed ${failures} times out of 300
+    Should Be Equal As Integers    ${failures}    0    openssl should create the key and the certificate at every run.
+
 OTLP_TLS_EXPORT
     [Documentation]    Scenario: The OTLP output reads its CA certificate from the path in its configuration
     ...    Given the collector only accepts TLS, with a self-signed certificate for 127.0.0.1

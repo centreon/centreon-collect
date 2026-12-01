@@ -406,6 +406,38 @@ def ctn_create_key_and_certificate(host: str, key: str, cert: str, with_san: boo
         f"openssl could not create {' and '.join(expected)} after {attempts} attempts")
 
 
+def ctn_debug_openssl(key: str, cert: str, iteration: int):
+    """Debug only, not to be merged: create a key and a certificate once and
+    report why openssl failed.
+
+    Even iterations use the shell command line the keyword had before, odd
+    ones the argument list. A negative code is the signal that killed the
+    child, in shell mode 128 + signal is the one that killed openssl.
+
+    Returns:
+        int: 1 when the key or the certificate is missing, 0 otherwise.
+    """
+    for f in (key, cert):
+        if os.path.exists(f):
+            os.remove(f)
+    san = "subjectAltName=DNS:localhost,IP:127.0.0.1"
+    if iteration % 2 == 0:
+        mode = "shell"
+        result = run(
+            f"openssl req -new -newkey rsa:2048 -days 365 -nodes -x509 -keyout {key} -out {cert} -subj '/CN=localhost' -addext \"{san}\"",
+            shell=True, stdout=PIPE, stderr=STDOUT, text=True)
+    else:
+        mode = "exec"
+        result = run(["openssl", "req", "-new", "-newkey", "rsa:2048", "-days", "365", "-nodes", "-x509",
+                      "-keyout", key, "-out", cert, "-subj", "/CN=localhost", "-addext", san],
+                     stdin=DEVNULL, stdout=PIPE, stderr=STDOUT, text=True)
+    if result.returncode == 0 and os.path.isfile(key) and os.path.isfile(cert):
+        return 0
+    logger.warn(
+        f"openssl debug iteration {iteration} ({mode}): code={result.returncode} key={os.path.isfile(key)} cert={os.path.isfile(cert)} output={result.stdout!r}")
+    return 1
+
+
 def ctn_create_certificate(host: str, cert: str):
     ctn_create_key_and_certificate(host, "", cert)
 
