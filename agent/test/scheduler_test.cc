@@ -1570,21 +1570,24 @@ class event_handler_test_check : public check {
   asio::system_timer _completion_timer;
   unsigned _status;
   std::string _label;
+  std::chrono::milliseconds _duration;
 
  public:
   static std::mutex starts_m;
   static std::vector<std::string> starts;
 
-  event_handler_test_check(const std::shared_ptr<asio::io_context>& io_context,
-                           const std::shared_ptr<spdlog::logger>& logger,
-                           time_point exp,
-                           const Service& serv,
-                           const engine_to_agent_request_ptr& cnf,
-                           check::completion_handler&& handler,
-                           const checks_statistics::pointer& stat,
-                           check::command_executor&& executor,
-                           unsigned status,
-                           const std::string& label)
+  event_handler_test_check(
+      const std::shared_ptr<asio::io_context>& io_context,
+      const std::shared_ptr<spdlog::logger>& logger,
+      time_point exp,
+      const Service& serv,
+      const engine_to_agent_request_ptr& cnf,
+      check::completion_handler&& handler,
+      const checks_statistics::pointer& stat,
+      check::command_executor&& executor,
+      unsigned status,
+      const std::string& label,
+      std::chrono::milliseconds duration = std::chrono::milliseconds(10))
       : check(io_context,
               logger,
               exp,
@@ -1596,7 +1599,8 @@ class event_handler_test_check : public check {
               std::move(executor)),
         _completion_timer(*io_context),
         _status(status),
-        _label(label) {}
+        _label(label),
+        _duration(duration) {}
 
   void start_check(const duration& timeout) override {
     if (!_start_check(timeout)) {
@@ -1606,7 +1610,7 @@ class event_handler_test_check : public check {
       std::lock_guard l(starts_m);
       starts.push_back(_label);
     }
-    _completion_timer.expires_after(std::chrono::milliseconds(10));
+    _completion_timer.expires_after(_duration);
     _completion_timer.async_wait([me = shared_from_this(), this,
                                   running_index = _get_running_check_index()](
                                      const boost::system::error_code& err) {
@@ -1908,6 +1912,228 @@ TEST_F(scheduler_test, other_service_event_handler_disabled_by_message) {
       run_event_handler_scenario(true, false, true, 1, 2);
   std::vector<std::string> expected{"hnd CRITICAL SOFT", "hnd CRITICAL HARD"};
   EXPECT_EQ(built, expected);
+}
+
+/**
+ * @brief configuration with one CRITICAL service (host 1, service 1,
+ * max_attempts 2) whose event handler is "hnd $SERVICESTATE$
+ * $SERVICESTATETYPE$"
+ */
+static std::shared_ptr<com::centreon::agent::MessageToAgent>
+create_event_handler_conf(bool conf_enabled,
+                          uint32_t check_interval = 1,
+                          const std::string& description = "check") {
+  auto conf = std::make_shared<com::centreon::agent::MessageToAgent>();
+  auto cnf = conf->mutable_config();
+  cnf->set_export_period(1);
+  cnf->set_max_concurrent_checks(1);
+  cnf->set_check_timeout(5);
+  cnf->set_use_exemplar(true);
+  cnf->set_event_handler_enabled(conf_enabled);
+  auto* serv = cnf->add_services();
+  serv->set_service_description(description);
+  serv->set_command_name("cmd");
+  serv->set_command_line("cmdline");
+  serv->set_check_interval(check_interval);
+  serv->set_retry_interval(check_interval);
+  serv->set_max_attempts(2);
+  serv->set_host_id(1);
+  serv->set_service_id(1);
+  serv->set_event_handler("hnd $SERVICESTATE$ $SERVICESTATETYPE$");
+  serv->set_event_handler_enabled(true);
+  return conf;
+}
+
+static long event_handler_test_starts_of(const std::string& label) {
+  std::lock_guard l(event_handler_test_check::starts_m);
+  return std::count(event_handler_test_check::starts.begin(),
+                    event_handler_test_check::starts.end(), label);
+}
+
+static void event_handler_test_clear_starts() {
+  std::lock_guard l(event_handler_test_check::starts_m);
+  event_handler_test_check::starts.clear();
+}
+
+/**
+ * A new configuration received while an event handler runs releases its
+ * concurrency slot: with max_concurrent_checks = 1, the checks of the new
+ * configuration start although the old event handler is still running, and
+ * the end of that event handler does not release the slot of another check.
+ */
+TEST_F(scheduler_test, event_handler_running_across_new_configuration) {
+  event_handler_test_clear_starts();
+
+  // the builder captures nothing by reference
+  auto builder =
+      [](const std::shared_ptr<asio::io_context>& io_context,
+         const std::shared_ptr<spdlog::logger>& logger,
+         time_point start_expected, const Service& service,
+         const engine_to_agent_request_ptr& req,
+         check::completion_handler&& handler,
+         const checks_statistics::pointer& stat,
+         const std::shared_ptr<com::centreon::common::crypto::aes256>&,
+         const std::string& event_handler_cmd_line,
+         check::command_executor&& executor) -> std::shared_ptr<check> {
+    if (!event_handler_cmd_line.empty()) {
+      return std::make_shared<event_handler_test_check>(
+          io_context, logger, start_expected, service, req, std::move(handler),
+          stat, std::move(executor), e_status::critical, "handler",
+          std::chrono::seconds(4));
+    }
+    return std::make_shared<event_handler_test_check>(
+        io_context, logger, start_expected, service, req, std::move(handler),
+        stat, std::move(executor), e_status::critical,
+        service.service_description());
+  };
+
+  std::shared_ptr<scheduler> sched = scheduler::load(
+      g_io_context, spdlog::default_logger(), "my_host",
+      create_event_handler_conf(true),
+      [](const std::shared_ptr<MessageFromAgent>&) {}, builder);
+  scheduler_closer closer(sched);
+
+  ASSERT_TRUE(wait_until([] { return event_handler_test_starts_of("handler"); },
+                         std::chrono::seconds(5)));
+
+  auto new_conf = create_event_handler_conf(false, 1, "check after");
+  asio::post(*g_io_context,
+             [sched, new_conf]() { sched->on_engine_request(new_conf); });
+
+  // the old event handler still runs for about 4 s
+  ASSERT_TRUE(wait_until(
+      [] { return event_handler_test_starts_of("check after") >= 2; },
+      std::chrono::milliseconds(3500)));
+  long old_checks = event_handler_test_starts_of("check");
+
+  // after its end, still one check at a time and no more old check
+  EXPECT_TRUE(wait_until(
+      [] { return event_handler_test_starts_of("check after") >= 5; },
+      std::chrono::seconds(5)));
+  EXPECT_EQ(event_handler_test_starts_of("check"), old_checks);
+}
+
+/**
+ * An EnableEventHandler message lasts until the next configuration: a
+ * configuration that enables event handlers drops a previous disable message.
+ */
+TEST_F(scheduler_test, event_handler_override_dropped_by_new_configuration) {
+  event_handler_test_clear_starts();
+
+  std::mutex m;
+  std::vector<std::string> built_event_handlers;
+
+  // the builder captures locals by reference: they must outlive the scheduler
+  auto builder =
+      [&](const std::shared_ptr<asio::io_context>& io_context,
+          const std::shared_ptr<spdlog::logger>& logger,
+          time_point start_expected, const Service& service,
+          const engine_to_agent_request_ptr& req,
+          check::completion_handler&& handler,
+          const checks_statistics::pointer& stat,
+          const std::shared_ptr<com::centreon::common::crypto::aes256>&,
+          const std::string& event_handler_cmd_line,
+          check::command_executor&& executor) -> std::shared_ptr<check> {
+    if (!event_handler_cmd_line.empty()) {
+      std::lock_guard l(m);
+      built_event_handlers.push_back(event_handler_cmd_line);
+    }
+    return std::make_shared<event_handler_test_check>(
+        io_context, logger, start_expected, service, req, std::move(handler),
+        stat, std::move(executor), e_status::critical,
+        event_handler_cmd_line.empty() ? "check" : event_handler_cmd_line);
+  };
+
+  std::shared_ptr<scheduler> sched = scheduler::load(
+      g_io_context, spdlog::default_logger(), "my_host",
+      create_event_handler_conf(true),
+      [](const std::shared_ptr<MessageFromAgent>&) {}, builder);
+  scheduler_closer closer(sched);
+
+  // the first check starts 1 s after a configuration: the message and the new
+  // configuration are handled before it
+  auto disable = std::make_shared<com::centreon::agent::MessageToAgent>();
+  disable->mutable_enable_event_handler()->set_enable(false);
+  auto new_conf = create_event_handler_conf(true);
+  asio::post(*g_io_context, [sched, disable, new_conf]() {
+    sched->on_engine_request(disable);
+    sched->on_engine_request(new_conf);
+  });
+
+  // SOFT 1, HARD 2, then 2 more checks in HARD state
+  ASSERT_TRUE(
+      wait_until([] { return event_handler_test_starts_of("check") >= 4; },
+                 std::chrono::seconds(10)));
+
+  std::lock_guard l(m);
+  std::vector<std::string> expected{"hnd CRITICAL SOFT", "hnd CRITICAL HARD"};
+  EXPECT_EQ(built_event_handlers, expected);
+}
+
+/**
+ * A FORCE_CHECK of a service whose event handler waits in the queue starts the
+ * service check, never the event handler pseudo check.
+ */
+TEST_F(scheduler_test, force_check_skips_event_handler) {
+  event_handler_test_clear_starts();
+
+  std::mutex m;
+  std::weak_ptr<scheduler> weak_sched;
+  bool forced = false;
+
+  // the builder captures locals by reference: they must outlive the scheduler
+  auto builder =
+      [&](const std::shared_ptr<asio::io_context>& io_context,
+          const std::shared_ptr<spdlog::logger>& logger,
+          time_point start_expected, const Service& service,
+          const engine_to_agent_request_ptr& req,
+          check::completion_handler&& handler,
+          const checks_statistics::pointer& stat,
+          const std::shared_ptr<com::centreon::common::crypto::aes256>&,
+          const std::string& event_handler_cmd_line,
+          check::command_executor&& executor) -> std::shared_ptr<check> {
+    if (event_handler_cmd_line.empty()) {
+      return std::make_shared<event_handler_test_check>(
+          io_context, logger, start_expected, service, req, std::move(handler),
+          stat, std::move(executor), e_status::critical, "check");
+    }
+    // posted now, run once the pseudo check and the next service check are
+    // both in the queue
+    std::shared_ptr<scheduler> sched;
+    {
+      std::lock_guard l(m);
+      if (!forced) {
+        forced = true;
+        sched = weak_sched.lock();
+      }
+    }
+    if (sched) {
+      auto force = force_check(1, 1);
+      asio::post(*io_context,
+                 [sched, force]() { sched->on_engine_request(force); });
+    }
+    return std::make_shared<event_handler_test_check>(
+        io_context, logger, start_expected, service, req, std::move(handler),
+        stat, std::move(executor), e_status::critical, "handler");
+  };
+
+  // with a 60 s interval, time slots last about 20 s: the pseudo check waits
+  // in the queue, and a second service check can only come from FORCE_CHECK
+  std::shared_ptr<scheduler> sched = scheduler::load(
+      g_io_context, spdlog::default_logger(), "my_host",
+      create_event_handler_conf(true, 60),
+      [](const std::shared_ptr<MessageFromAgent>&) {}, builder);
+  {
+    std::lock_guard l(m);
+    weak_sched = sched;
+  }
+  scheduler_closer closer(sched);
+
+  ASSERT_TRUE(
+      wait_until([] { return event_handler_test_starts_of("check") == 2; },
+                 std::chrono::seconds(5)));
+  // FORCE_CHECK started the service check, the pseudo check still waits
+  EXPECT_EQ(event_handler_test_starts_of("handler"), 0);
 }
 
 /**

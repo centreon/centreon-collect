@@ -25,6 +25,7 @@
 #include "com/centreon/engine/configuration/applier/host.hh"
 #include "com/centreon/engine/configuration/applier/service.hh"
 #include "com/centreon/engine/configuration/whitelist.hh"
+#include "com/centreon/engine/macros.hh"
 
 #include "com/centreon/engine/modules/opentelemetry/conf_helper.hh"
 
@@ -844,4 +845,41 @@ TEST_F(conf_helper_test, whitelist_cache_contains_event_handlers) {
   ASSERT_EQ(cache.data.size(), 5U);
   ASSERT_TRUE(cache.data.contains("echo HSTEH"));
   ASSERT_TRUE(cache.data.contains("echo GS"));
+}
+
+/**
+ * @brief the state macros kept for the agent stay kept only while the event
+ * handlers of an agent are built: once done, Engine expands them again in its
+ * own commands
+ */
+TEST_F(conf_helper_test, state_macros_kept_for_agent_only) {
+  pb_config.set_enable_event_handlers(true);
+  add_raw_command("ehcmd", "echo $HOSTSTATE$");
+  add_raw_command("ehsvc", "echo $SERVICESTATE$");
+
+  std::shared_ptr<host> hst = host::hosts["test_host"];
+  std::shared_ptr<service> svc = service::services_by_id[{1, 2}];
+  ASSERT_TRUE(hst);
+  ASSERT_TRUE(svc);
+  hst->set_event_handler("ehcmd");
+  hst->set_event_handler_enabled(true);
+  svc->set_event_handler("ehsvc");
+  svc->set_event_handler_enabled(true);
+  resolve_event_handlers();
+
+  handler_recorder recorder;
+  whitelist_cache cache;
+  get_otel_commands("test_host", std::move(recorder), cache,
+                    spdlog::default_logger());
+
+  nagios_macros* mac = get_global_macros();
+  EXPECT_TRUE(mac->kept_macros.empty());
+
+  svc->set_current_state(service::state_critical);
+  grab_host_macros_r(mac, hst.get());
+  grab_service_macros_r(mac, svc.get());
+  std::string expanded;
+  process_macros_r(mac, "$SERVICESTATE$", expanded, 0);
+  clear_volatile_macros_r(mac);
+  EXPECT_EQ(expanded, "CRITICAL");
 }

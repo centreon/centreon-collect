@@ -255,24 +255,24 @@ void agent_impl<bireactor_class>::calc_and_send_config_if_needed(
   command_manager::instance().enqueue(std::move(to_call));
 }
 
-static bool add_command_to_agent_conf(
-    const std::string& cmd_name,
-    const std::string& cmd_line,
-    const std::string& service,
-    uint64_t host_id,
-    uint64_t service_id,
-    uint32_t check_interval,
-    uint32_t retry_interval,
-    uint32_t max_attempts,
-    const std::string& check_period_name,
-    const std::string& timezone,
-    const std::string& global_event_handler,
-    const std::string& event_handler,
-    bool event_handler_enable,
-    com::centreon::agent::AgentConfiguration* cnf,
-    const std::shared_ptr<spdlog::logger>& logger,
-    const std::string& peer,
-    bool encrypt_credentials) {
+bool com::centreon::engine::modules::opentelemetry::centreon_agent::detail::
+    add_command_to_agent_conf(const std::string& cmd_name,
+                              const std::string& cmd_line,
+                              const std::string& service,
+                              uint64_t host_id,
+                              uint64_t service_id,
+                              uint32_t check_interval,
+                              uint32_t retry_interval,
+                              uint32_t max_attempts,
+                              const std::string& check_period_name,
+                              const std::string& timezone,
+                              const std::string& global_event_handler,
+                              const std::string& event_handler,
+                              bool event_handler_enable,
+                              com::centreon::agent::AgentConfiguration* cnf,
+                              const std::shared_ptr<spdlog::logger>& logger,
+                              const std::string& peer,
+                              bool encrypt_credentials) {
   std::string plugins_cmdline = boost::trim_copy(cmd_line);
 
   if (plugins_cmdline.empty()) {
@@ -427,7 +427,7 @@ void agent_impl<bireactor_class>::_calc_and_send_config_if_needed() {
                                                 ? *is_event_handler_enabled
                                                 : event_handler_enabled);
 
-            return add_command_to_agent_conf(
+            return detail::add_command_to_agent_conf(
                 cmd_name, cmd_line, service, host_id, service_id,
                 check_interval, retry_interval, max_attempts, check_period_name,
                 timezone, global_event_handler, event_handler,
