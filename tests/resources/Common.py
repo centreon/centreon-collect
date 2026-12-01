@@ -23,7 +23,8 @@
 import grpc_no_fork  # noqa: F401
 import jwt
 from robot.api import logger
-from subprocess import getoutput, run, Popen, DEVNULL, PIPE, STDOUT
+import subprocess
+from subprocess import getoutput, Popen, DEVNULL
 import re
 import os
 from pwd import getpwnam
@@ -395,7 +396,10 @@ def ctn_create_key_and_certificate(host: str, key: str, cert: str, with_san: boo
     if len(key) > 0 and with_san:
         cmd += ["-addext", f"subjectAltName=DNS:{host},IP:127.0.0.1"]
     expected = [f for f in (key, cert) if len(f) > 0]
-    result = run(cmd, stdin=DEVNULL, stdout=PIPE, stderr=STDOUT, text=True)
+    # subprocess.run is not imported by name: Robot would expose it as a keyword
+    # shadowing "Run" of the OperatingSystem library.
+    result = subprocess.run(cmd, stdin=DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True)
     if result.returncode != 0 or not all(os.path.isfile(f) for f in expected):
         raise RuntimeError(
             f"openssl could not create {' and '.join(expected)}, code {result.returncode}: {result.stdout}")
