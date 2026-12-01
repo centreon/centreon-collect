@@ -110,6 +110,19 @@ class scheduler_closer {
   }
 };
 
+/**
+ * @brief wait until the io_context has run every handler posted before this
+ * call, such as the first update() posted by scheduler::load
+ * @return false if the io_context did not get there within timeout
+ */
+static bool wait_for_posted_handlers(
+    std::chrono::milliseconds timeout = std::chrono::seconds(5)) {
+  auto done = std::make_shared<std::promise<void>>();
+  std::future<void> done_future = done->get_future();
+  asio::post(*g_io_context, [done]() { done->set_value(); });
+  return done_future.wait_for(timeout) == std::future_status::ready;
+}
+
 class scheduler_test : public ::testing::Test {
  public:
   static void SetUpTestSuite() {
@@ -191,6 +204,7 @@ TEST_F(scheduler_test, no_config) {
   // scheduler must be owned by asio
   ASSERT_TRUE(weak_shed.lock());
 
+  ASSERT_TRUE(wait_for_posted_handlers());
   weak_shed.lock()->stop();
   std::this_thread::sleep_for(std::chrono::milliseconds(1000));
 
@@ -867,6 +881,7 @@ TEST_F(scheduler_test, can_not_decrypt) {
 
   scheduler_closer closer(sched);
 
+  ASSERT_TRUE(wait_for_posted_handlers());
   auto check_created = std::dynamic_pointer_cast<check_dummy>(created);
   ASSERT_TRUE(check_created);
   EXPECT_EQ(
@@ -922,6 +937,7 @@ TEST_F(scheduler_test, can_decrypt) {
 
   scheduler_closer closer(sched);
 
+  ASSERT_TRUE(wait_for_posted_handlers());
   auto check_created = std::dynamic_pointer_cast<check_exec>(created);
   ASSERT_TRUE(check_created);
   check_created->get_process_args()->decrypt_args(*credentials_decrypt);
@@ -1495,6 +1511,7 @@ TEST_F(scheduler_test, custom_checks_file_update_reloads_commands) {
   scheduler_closer closer(sched);
 
   // initial build of the two services
+  ASSERT_TRUE(wait_for_posted_handlers());
   ASSERT_EQ(*build_count, 2);
 
   // the configuration is reloaded in the io_context thread, so we also read
