@@ -515,16 +515,15 @@ void check::_run_event_handler() {
  * executor
  *
  * The command line, possibly encrypt::-prefixed, is first decrypted with
- * the credentials given at construction: on decryption failure the execution
- * is silently aborted (an error is logged). Then the state macros resolved
+ * the credentials given at construction: on decryption failure an error is
+ * logged and nothing is executed. Then the state macros resolved
  * by the CMA are substituted: HOSTSTATE, HOSTSTATETYPE and HOSTATTEMPT for
  * a host, SERVICESTATE, SERVICESTATETYPE and SERVICEATTEMPT for a service
  * (they are not expanded earlier by engine so that the values reported here
  * are the ones of the state transition that raised the handler).
- * Finally the command executor injected at construction is invoked (nothing
- * is executed when it is empty) with this check as second argument, so that
- * the scheduler can schedule the handler execution as a pseudo check
- * (see scheduler::_run_event_handler).
+ * Finally the command executor injected at construction is invoked with this
+ * check as second argument, so that the scheduler can schedule the handler
+ * execution as a pseudo check (see scheduler::_run_event_handler).
  *
  * @param raw_cmd event handler command line as configured in engine
  */

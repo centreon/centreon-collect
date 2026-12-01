@@ -247,6 +247,10 @@ network_snapshot::network_snapshot(
  * @param cnf engine configuration received object
  * @param handler called at measure completion
  * @param stat statistics shared by checks
+ * @param credentials_decrypt key used to decrypt the encrypted event handler
+ * command lines, null when command lines are not encrypted
+ * @param cmd_executor function called to run the expanded event handler
+ * command lines
  * @throw exceptions::msg_fmt on an invalid argument
  */
 check_network::check_network(

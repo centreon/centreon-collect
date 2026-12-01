@@ -100,46 +100,59 @@ void agent_impl_base::all_agent_calc_and_send_config_if_needed(
  * @param serv_id
  */
 void agent_impl_base::force_check(uint64_t host_id, uint64_t serv_id) {
-  absl::MutexLock l(*_instances_m);
-  auto& host_serv_index = _configured_instance->get<0>();
-  auto search = host_serv_index.find(std::make_pair(host_id, serv_id));
-  if (search == host_serv_index.end()) {
-    throw exceptions::msg_fmt(
-        "No agent that checks service {} of host {} connected", serv_id,
-        host_id);
+  std::shared_ptr<agent_impl_base> to_force;
+  {
+    absl::MutexLock l(*_instances_m);
+    auto& host_serv_index = _configured_instance->get<0>();
+    auto search = host_serv_index.find(std::make_pair(host_id, serv_id));
+    if (search == host_serv_index.end()) {
+      throw exceptions::msg_fmt(
+          "No agent that checks service {} of host {} connected", serv_id,
+          host_id);
+    }
+    to_force = search->connection;
   }
-  search->connection->_force_check(host_id, serv_id);
+  to_force->_force_check(host_id, serv_id);
 }
 
 /**
  * @brief store the event handler state forced by an external command, so that
  * the next configurations sent to agents take it into account, and send it to
- * every configured agent
+ * every configured agent (global switch) or to the agent that checks the host
+ * or service
  *
+ * @param host_id host of the object, 0 with service_id 0 for the global switch
+ * @param service_id service of the object, 0 for a host
  * @param enable true to enable event handlers, false to disable them
  */
 void agent_impl_base::enable_event_handler(uint64_t host_id,
                                            uint64_t service_id,
                                            bool enable) {
-  absl::MutexLock l(*_instances_m);
-  // index 1 is sorted by connection and holds one element per host/service
-  // checked by the connection: send the message once per connection
-  if (!host_id && !service_id) {
-    _event_handler_enabled = enable;
-    pointer last = nullptr;
-    for (const auto& cma : _configured_instance->get<1>()) {
-      if (cma.connection != last) {
-        cma.connection->_enable_event_handler(0, 0, enable);
-        last = cma.connection;
+  std::set<std::shared_ptr<agent_impl_base>> to_update;
+  {
+    absl::MutexLock l(*_instances_m);
+    // index 1 is sorted by connection and holds one element per host/service
+    // checked by the connection: send the message once per connection
+    if (!host_id && !service_id) {
+      _event_handler_enabled = enable;
+      pointer last = nullptr;
+      for (const auto& cma : _configured_instance->get<1>()) {
+        if (cma.connection != last) {
+          to_update.insert(cma.connection);
+          last = cma.connection;
+        }
+      }
+    } else {
+      _serv_event_enabled[{host_id, service_id}] = enable;
+      auto& host_serv_index = _configured_instance->get<0>();
+      auto search = host_serv_index.find(std::make_pair(host_id, service_id));
+      if (search != host_serv_index.end()) {
+        to_update.insert(search->connection);
       }
     }
-  } else {
-    _serv_event_enabled[{host_id, service_id}] = enable;
-    auto& host_serv_index = _configured_instance->get<0>();
-    auto search = host_serv_index.find(std::make_pair(host_id, service_id));
-    if (search != host_serv_index.end()) {
-      search->connection->_enable_event_handler(host_id, service_id, enable);
-    }
+  }
+  for (auto& agent : to_update) {
+    agent->_enable_event_handler(host_id, service_id, enable);
   }
 }
 
@@ -721,11 +734,14 @@ void agent_impl<bireactor_class>::_force_check(uint64_t host_id,
 }
 
 /**
- * @brief send an EnableEventHandler message to the agent
+ * @brief send an EnableEventHandler message to the agent and update the last
+ * sent configuration, so that the next configuration computation does not
+ * send it again
  *
  * @tparam bireactor_class
- * @param enable true to enable event handlers on the agent, false to disable
- * them
+ * @param host_id host of the object, 0 with service_id 0 for the global switch
+ * @param service_id service of the object, 0 for a host
+ * @param enable true to enable event handlers, false to disable them
  */
 template <class bireactor_class>
 void agent_impl<bireactor_class>::_enable_event_handler(uint64_t host_id,

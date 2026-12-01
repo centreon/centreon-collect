@@ -565,9 +565,11 @@ open_telemetry::get_otel_service_certificate_info() {
 }
 
 /**
- * @brief enable or disable event handlers on every connected agent and in the
- * next configurations sent to agents
+ * @brief enable or disable event handlers, globally or of one host or service,
+ * on the connected agents and in the next configurations sent to agents
  *
+ * @param host_id host of the object, 0 with service_id 0 for the global switch
+ * @param service_id service of the object, 0 for a host
  * @param enable true to enable event handlers, false to disable them
  */
 void open_telemetry::enable_event_handler(uint64_t host_id,

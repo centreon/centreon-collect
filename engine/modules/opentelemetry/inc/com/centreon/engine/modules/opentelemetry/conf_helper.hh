@@ -42,7 +42,7 @@ enum class e_get_otel_commands_ret { success, unknown_host, no_cma_service };
 /**
  * @brief callback called by get_otel_commands for each opentelemetry command
  * found; it returns true if the command was accepted
- * The event handler command lines are empty when event handlers are disabled
+ * The event handler command lines are empty when not configured
  */
 using command_cb =
     absl::FunctionRef<bool(const std::string& /* command name */,

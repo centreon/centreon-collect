@@ -154,8 +154,8 @@ class time_step {
  * commands (forwarded as EnableEventHandler messages) take effect without
  * rebuilding the checks.
  *
- * The state is process-wide (a singleton) because the scheduler may be
- * rebuilt on each engine configuration while the decision must survive.
+ * The state is process-wide (a singleton) so that the checks, rebuilt on each
+ * engine configuration, read it without holding a pointer to the scheduler.
  */
 class event_handler_enable {
   static event_handler_enable _instance;

@@ -648,7 +648,7 @@ void scheduler::_check_handler(
  * are one _check_time_step long, so at most one check starts per slot.
  * When the scheduler is stopped, the check is simply dropped.
  *
- * @param check check to schedule (re-scheduled if it was already queued)
+ * @param check check to schedule, not in the queue
  */
 void scheduler::_insert_in_queue(const check::pointer& check) {
   if (_alive) {
@@ -981,7 +981,7 @@ void scheduler::_add_exemplar(
  * @param event_handler_cmd_line event handler command line to build the check
  * from, empty to build a regular check from the service command line
  * @param event_handler_executor callback the check calls to execute its own
- * event handlers, empty for check without event handler command
+ * event handlers; a no-op for an event handler pseudo check
  * @return std::shared_ptr<check>
  */
 std::shared_ptr<check> scheduler::default_check_builder(
@@ -1158,7 +1158,7 @@ std::shared_ptr<check> scheduler::default_check_builder(
  * counts against max_concurrent_checks.
  * Its completion handler only releases that concurrency slot, status, outputs
  * and perfdata of an event handler are dropped, and the pseudo check is given
- * an empty command executor so that it cannot trigger nested event handlers.
+ * a no-op command executor so that it cannot trigger nested event handlers.
  *
  * @param command_line event handler command line to execute
  * @param service the check that raised the event
