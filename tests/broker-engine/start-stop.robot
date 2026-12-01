@@ -774,3 +774,31 @@ HUGE_CONF
     Should Not Be True    ${result[0]}    Some cache error in logs
 
     [teardown]    Ctn Stop Engine Broker And Save Logs
+
+BESS_PEER_RESET
+    [Documentation]    Given a central Broker with a TCP input listening on port 5669
+    ...    When peers reset their connection on this port before the Broker accepts it
+    ...    Then the central Broker keeps accepting connections and Engine connects to it
+    [Tags]    broker    engine    start-stop    tcp    MON-215251
+    ${test_direct_grpc}    Ctn Is Using Direct Grpc
+    IF    ${test_direct_grpc}
+        Pass Execution    Test passes, skipping on direct grpc tests
+    END
+    Ctn Config Engine    ${1}
+    Ctn Config Broker    central
+    Ctn Config Broker    module
+    Ctn Config Broker    rrd
+    Ctn Start Broker
+    # Waits for the input to listen before suspending the central Broker.
+    ${result}    Ctn Reset Tcp Connections    5669    ${1}    30
+    Should Be True    ${result}    The central Broker does not listen on port 5669
+    # Suspended, the central Broker leaves the connections in the backlog: they
+    # are all reset before it accepts them, as on a loaded central.
+    Send Signal To Process    SIGSTOP    b1
+    ${result}    Ctn Reset Tcp Connections    5669    ${20}    30
+    Send Signal To Process    SIGCONT    b1
+    Should Be True    ${result}    The connections to the central Broker could not be opened and reset
+    Ctn Start Engine
+    ${result}    Ctn Check Connections
+    Should Be True    ${result}    Engine did not connect to the central Broker after the peer resets
+    [Teardown]    Ctn Stop Engine Broker And Save Logs
