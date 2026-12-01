@@ -136,23 +136,22 @@ jobs:
         shell: bash
 
       - name: Package
-        uses: ./.github/actions/package
+        uses: centreon/github-actions/packaging/nfpm@packaging/v1
         with:
           nfpm_file_pattern: "lua-curl/packaging/lua-curl.yaml"
-          module_name: "lua-curl"
           distrib: ${{ matrix.distrib }}
-          package_extension: ${{ matrix.package_extension }}
           major_version: ${{ env.major_version }}
           minor_version: ${{ env.minor_version }}
           release: ${{ env.release }}
           arch: ${{ matrix.arch }}
           commit_hash: ${{ github.sha }}
+          deb_copyright: "true"
           cache_key: ${{ github.sha }}-${{ github.run_id }}-${{ matrix.package_extension }}-lua-curl-${{ matrix.distrib }}-${{ matrix.arch }}
           rpm_gpg_key: ${{ secrets.RPM_GPG_SIGNING_KEY }}
           rpm_gpg_signing_key_id: ${{ secrets.RPM_GPG_SIGNING_KEY_ID }}
           rpm_gpg_signing_passphrase: ${{ secrets.RPM_GPG_SIGNING_PASSPHRASE }}
-          stability: ${{ needs.get-environment.outputs.stability }}
           upload_artifacts: ${{ needs.get-environment.outputs.is_nightly == 'true' || contains(needs.get-environment.outputs.labels, 'upload-artifacts') && 'true' || 'false' }}
+          artifact_name: lua-curl-packages-${{ matrix.distrib }}-${{ matrix.arch }}-${{ needs.get-environment.outputs.stability }}
 
   deliver-rpm-pulp:
     if: |
