@@ -1096,3 +1096,140 @@ TEST_F(TcpAcceptor, MultipleBigSend) {
 
   t.join();
 }
+
+/* Stops the acceptor when the test ends, even on a failed assertion: a pending
+ * accept would keep its port bound for the next tests. */
+class acceptor_guard {
+  std::shared_ptr<asio::ip::tcp::acceptor> _acceptor;
+
+ public:
+  explicit acceptor_guard(std::shared_ptr<asio::ip::tcp::acceptor> acceptor)
+      : _acceptor(std::move(acceptor)) {}
+  ~acceptor_guard() { tcp::tcp_async::instance().stop_acceptor(_acceptor); }
+};
+
+static const boost::system::error_code too_many_files_open =
+    boost::system::errc::make_error_code(
+        boost::system::errc::too_many_files_open);
+
+/**
+ * A peer that resets its connection before Broker accepts it must not stop the
+ * acceptor: the reset connection is delivered with its peer endpoint, as any
+ * accepted connection, and the next connections are still accepted.
+ */
+TEST_F(TcpAcceptor, PeerResetBeforeAccept) {
+  constexpr uint16_t port = 4160;
+  tcp::tcp_config::pointer conf(
+      std::make_shared<tcp::tcp_config>(test_addr, port));
+  tcp::tcp_async& async = tcp::tcp_async::instance();
+  std::shared_ptr<asio::ip::tcp::acceptor> acceptor =
+      async.create_acceptor(conf);
+  acceptor_guard guard(acceptor);
+  asio::ip::tcp::endpoint server(asio::ip::make_address(test_addr), port);
+
+  /* The acceptor listens but does not accept yet: the reset connection waits
+   * in the backlog, as when the peer closes before Broker handles it. */
+  asio::io_context ctx;
+  asio::ip::tcp::socket reset_client(ctx);
+  reset_client.connect(server);
+  uint16_t reset_port = reset_client.local_endpoint().port();
+  reset_client.set_option(asio::socket_base::linger(true, 0));
+  reset_client.close();
+
+  async.start_acceptor(acceptor, conf);
+
+  asio::ip::tcp::socket client(ctx);
+  client.connect(server);
+  uint16_t client_port = client.local_endpoint().port();
+
+  tcp::tcp_connection::pointer reset_conn = async.get_connection(acceptor, 5);
+  ASSERT_TRUE(reset_conn) << "the reset connection should be accepted";
+  ASSERT_EQ(reset_conn->port(), reset_port);
+
+  tcp::tcp_connection::pointer conn = async.get_connection(acceptor, 5);
+  ASSERT_TRUE(conn) << "the acceptor should still accept connections after a "
+                       "peer reset";
+  ASSERT_EQ(conn->port(), client_port);
+}
+
+/**
+ * After an accept error, the acceptor accepts connections again once the retry
+ * delay is over. Before the error, no accept is pending: only the retry can
+ * accept the connection.
+ */
+TEST_F(TcpAcceptor, AcceptErrorRetried) {
+  constexpr uint16_t port = 4161;
+  tcp::tcp_config::pointer conf(
+      std::make_shared<tcp::tcp_config>(test_addr, port));
+  tcp::tcp_async& async = tcp::tcp_async::instance();
+  std::shared_ptr<asio::ip::tcp::acceptor> acceptor =
+      async.create_acceptor(conf);
+  acceptor_guard guard(acceptor);
+
+  async.handle_accept(acceptor, nullptr, {}, too_many_files_open, conf);
+
+  asio::io_context ctx;
+  asio::ip::tcp::socket client(ctx);
+  client.connect(
+      asio::ip::tcp::endpoint(asio::ip::make_address(test_addr), port));
+
+  tcp::tcp_connection::pointer conn = async.get_connection(acceptor, 5);
+  ASSERT_TRUE(conn) << "the acceptor should accept again after an accept error";
+  ASSERT_EQ(conn->port(), client.local_endpoint().port());
+}
+
+/**
+ * Two acceptors failing within the same retry delay share the retry timer:
+ * both accept connections again.
+ */
+TEST_F(TcpAcceptor, AcceptErrorsOfTwoAcceptorsRetried) {
+  constexpr uint16_t port1 = 4162;
+  constexpr uint16_t port2 = 4163;
+  tcp::tcp_config::pointer conf1(
+      std::make_shared<tcp::tcp_config>(test_addr, port1));
+  tcp::tcp_config::pointer conf2(
+      std::make_shared<tcp::tcp_config>(test_addr, port2));
+  tcp::tcp_async& async = tcp::tcp_async::instance();
+  std::shared_ptr<asio::ip::tcp::acceptor> acceptor1 =
+      async.create_acceptor(conf1);
+  acceptor_guard guard1(acceptor1);
+  std::shared_ptr<asio::ip::tcp::acceptor> acceptor2 =
+      async.create_acceptor(conf2);
+  acceptor_guard guard2(acceptor2);
+
+  async.handle_accept(acceptor1, nullptr, {}, too_many_files_open, conf1);
+  async.handle_accept(acceptor2, nullptr, {}, too_many_files_open, conf2);
+
+  asio::io_context ctx;
+  asio::ip::tcp::socket client1(ctx);
+  client1.connect(
+      asio::ip::tcp::endpoint(asio::ip::make_address(test_addr), port1));
+  asio::ip::tcp::socket client2(ctx);
+  client2.connect(
+      asio::ip::tcp::endpoint(asio::ip::make_address(test_addr), port2));
+
+  tcp::tcp_connection::pointer conn1 = async.get_connection(acceptor1, 5);
+  ASSERT_TRUE(conn1) << "the first acceptor should accept again";
+  ASSERT_EQ(conn1->port(), client1.local_endpoint().port());
+  tcp::tcp_connection::pointer conn2 = async.get_connection(acceptor2, 5);
+  ASSERT_TRUE(conn2) << "the second acceptor should accept again";
+  ASSERT_EQ(conn2->port(), client2.local_endpoint().port());
+}
+
+/**
+ * An acceptor stopped while it waits for its retry is not restarted.
+ */
+TEST_F(TcpAcceptor, StopDuringAcceptRetry) {
+  tcp::tcp_config::pointer conf(
+      std::make_shared<tcp::tcp_config>(test_addr, 4164));
+  tcp::tcp_async& async = tcp::tcp_async::instance();
+  std::shared_ptr<asio::ip::tcp::acceptor> acceptor =
+      async.create_acceptor(conf);
+
+  async.handle_accept(acceptor, nullptr, {}, too_many_files_open, conf);
+  async.stop_acceptor(acceptor);
+
+  /* Waits beyond the 1s retry delay. */
+  ASSERT_FALSE(async.get_connection(acceptor, 2));
+  ASSERT_FALSE(acceptor->is_open());
+}
