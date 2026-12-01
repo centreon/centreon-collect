@@ -119,6 +119,8 @@ class scheduler_test : public ::testing::Test {
   void TearDown() override {
     // let time to async check to end
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    event_handler_enable::instance().reset();
+    event_handler_enable::instance().set(0, 0, false);
   }
 
   std::shared_ptr<com::centreon::agent::MessageToAgent> create_conf(
@@ -1652,6 +1654,7 @@ TEST_F(scheduler_test, event_handler_runs_as_pseudo_check) {
   serv->set_host_id(1);
   serv->set_service_id(1);
   serv->set_event_handler("hnd $SERVICESTATE$ $SERVICESTATETYPE$");
+  serv->set_event_handler_enabled(true);
 
   std::mutex m;
   std::vector<std::string> built_event_handlers;
@@ -1737,10 +1740,18 @@ TEST_F(scheduler_test, event_handler_runs_as_pseudo_check) {
  * @param enable_message if set, an EnableEventHandler message with this value
  * is sent to the scheduler just after the configuration, before the first
  * check
+ * @param serv_enabled Service.event_handler_enabled of the service (host 1,
+ * service 1)
+ * @param message_host_id host_id of the EnableEventHandler message, 0 with
+ * message_serv_id 0 for the global switch
+ * @param message_serv_id service_id of the EnableEventHandler message
  */
 static std::vector<std::string> run_event_handler_scenario(
     bool conf_enabled,
-    std::optional<bool> enable_message) {
+    std::optional<bool> enable_message,
+    bool serv_enabled = true,
+    uint64_t message_host_id = 0,
+    uint64_t message_serv_id = 0) {
   {
     std::lock_guard l(event_handler_test_check::starts_m);
     event_handler_test_check::starts.clear();
@@ -1763,6 +1774,7 @@ static std::vector<std::string> run_event_handler_scenario(
   serv->set_host_id(1);
   serv->set_service_id(1);
   serv->set_event_handler("hnd $SERVICESTATE$ $SERVICESTATETYPE$");
+  serv->set_event_handler_enabled(serv_enabled);
 
   std::mutex m;
   std::vector<std::string> built_event_handlers;
@@ -1799,7 +1811,10 @@ static std::vector<std::string> run_event_handler_scenario(
   // handled before it
   if (enable_message) {
     auto request = std::make_shared<com::centreon::agent::MessageToAgent>();
-    request->mutable_enable_event_handler()->set_enable(*enable_message);
+    auto* message = request->mutable_enable_event_handler();
+    message->set_host_id(message_host_id);
+    message->set_service_id(message_serv_id);
+    message->set_enable(*enable_message);
     asio::post(*g_io_context,
                [sched, request]() { sched->on_engine_request(request); });
   }
@@ -1844,6 +1859,38 @@ TEST_F(scheduler_test, event_handler_enabled_by_message) {
 TEST_F(scheduler_test, event_handler_disabled_by_message) {
   std::vector<std::string> built = run_event_handler_scenario(true, false);
   EXPECT_TRUE(built.empty());
+}
+
+/**
+ * An EnableEventHandler message aimed at the service (ENABLE_SVC_EVENT_HANDLER
+ * external command) enables its event handler disabled in the configuration.
+ */
+TEST_F(scheduler_test, service_event_handler_enabled_by_message) {
+  std::vector<std::string> built =
+      run_event_handler_scenario(true, true, false, 1, 1);
+  std::vector<std::string> expected{"hnd CRITICAL SOFT", "hnd CRITICAL HARD"};
+  EXPECT_EQ(built, expected);
+}
+
+/**
+ * An EnableEventHandler message set to false and aimed at the service
+ * (DISABLE_SVC_EVENT_HANDLER external command) disables its event handler.
+ */
+TEST_F(scheduler_test, service_event_handler_disabled_by_message) {
+  std::vector<std::string> built =
+      run_event_handler_scenario(true, false, true, 1, 1);
+  EXPECT_TRUE(built.empty());
+}
+
+/**
+ * An EnableEventHandler message set to false and aimed at another service
+ * leaves the event handler of this service enabled.
+ */
+TEST_F(scheduler_test, other_service_event_handler_disabled_by_message) {
+  std::vector<std::string> built =
+      run_event_handler_scenario(true, false, true, 1, 2);
+  std::vector<std::string> expected{"hnd CRITICAL SOFT", "hnd CRITICAL HARD"};
+  EXPECT_EQ(built, expected);
 }
 
 /**
@@ -1925,6 +1972,10 @@ TEST_F(scheduler_test, builder_decrypts_event_handler_cmd_line) {
 TEST_F(scheduler_test, builder_gives_executor_to_check) {
   auto crypto = std::make_shared<com::centreon::common::crypto::aes256>(
       "SGVsbG8gd29ybGQsIGRvZywgY2F0LCBwdXBwaWVzLgo=", "U2FsdA==");
+
+  // checks are built without a scheduler: enable event handlers by hand
+  event_handler_enable::instance().set(0, 0, true);
+  event_handler_enable::instance().set(1, 1, true);
 
   Service exec_serv = create_event_handler_service();
   exec_serv.set_event_handler("hnd $SERVICESTATE$");

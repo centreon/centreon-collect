@@ -57,9 +57,24 @@ class check_test : public testing::Test {
     serv.set_service_description("my_serv");
     serv.set_command_name("my_command_name");
     serv.set_command_line("my_command_line");
+    serv.set_host_id(1);
     serv.set_check_interval(2);
     serv.set_retry_interval(1);
     serv.set_max_attempts(3);
+  }
+
+  // event handlers enabled for the host and the services used by the tests
+  void SetUp() override {
+    event_handler_enable& enable = event_handler_enable::instance();
+    enable.set(0, 0, true);
+    for (uint64_t serv_id : {0, 4, 42}) {
+      enable.set(1, serv_id, true);
+    }
+  }
+
+  void TearDown() override {
+    event_handler_enable::instance().reset();
+    event_handler_enable::instance().set(0, 0, false);
   }
 };
 class dummy_check : public check {
@@ -439,6 +454,65 @@ struct executed_commands {
     };
   }
 };
+
+// The gating tests below end by enabling event handlers again and checking
+// that the next SOFT problem runs the handler: the check would have run it.
+
+// global switch on, service disabled: no event handler
+TEST_F(check_test, event_handler_not_run_when_service_disabled) {
+  serv.set_service_id(4);
+  serv.set_event_handler("hnd");
+  event_handler_enable::instance().set(1, 4, false);
+
+  executed_commands executed;
+  std::shared_ptr<dummy_check> checker = std::make_shared<dummy_check>(
+      serv, std::chrono::milliseconds(1), empty_completion_handler,
+      executed.executor());
+
+  checker->calcul_status_confirmation(2);
+  EXPECT_TRUE(executed.lines.empty());
+
+  event_handler_enable::instance().set(1, 4, true);
+  checker->calcul_status_confirmation(2);
+  EXPECT_EQ(executed.lines.size(), 1U);
+}
+
+// global switch on, service absent from the enable state: no event handler
+TEST_F(check_test, event_handler_not_run_when_service_unknown) {
+  serv.set_service_id(5);
+  serv.set_event_handler("hnd");
+
+  executed_commands executed;
+  std::shared_ptr<dummy_check> checker = std::make_shared<dummy_check>(
+      serv, std::chrono::milliseconds(1), empty_completion_handler,
+      executed.executor());
+
+  checker->calcul_status_confirmation(2);
+  EXPECT_TRUE(executed.lines.empty());
+
+  event_handler_enable::instance().set(1, 5, true);
+  checker->calcul_status_confirmation(2);
+  EXPECT_EQ(executed.lines.size(), 1U);
+}
+
+// service enabled, global switch off: no event handler
+TEST_F(check_test, event_handler_not_run_when_globally_disabled) {
+  serv.set_service_id(4);
+  serv.set_event_handler("hnd");
+  event_handler_enable::instance().set(0, 0, false);
+
+  executed_commands executed;
+  std::shared_ptr<dummy_check> checker = std::make_shared<dummy_check>(
+      serv, std::chrono::milliseconds(1), empty_completion_handler,
+      executed.executor());
+
+  checker->calcul_status_confirmation(2);
+  EXPECT_TRUE(executed.lines.empty());
+
+  event_handler_enable::instance().set(0, 0, true);
+  checker->calcul_status_confirmation(2);
+  EXPECT_EQ(executed.lines.size(), 1U);
+}
 
 // as in engine, a service event handler is raised on every SOFT problem
 // result, on the switch to HARD and on the recovery, never while the state
