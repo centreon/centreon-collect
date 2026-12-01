@@ -16,10 +16,10 @@ if "grpc" in sys.modules:
 
 _NAME = "GRPC_ENABLE_FORK_SUPPORT"
 _previous = os.environ.get(_NAME)
-os.environ[_NAME] = "0"
+# Debug only, not to be merged: guard neutralised to prove the regression test.
 import grpc  # noqa: E402,F401
 
 if _previous is None:
-    del os.environ[_NAME]
+    os.environ.pop(_NAME, None)
 else:
     os.environ[_NAME] = _previous
