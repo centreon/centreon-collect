@@ -36,8 +36,19 @@ struct handle_close {
 /**
  * @brief Construct a new process_data::process_data object
  *
+ * Used by the tests: every member is initialised, so that a process built
+ * without times has no CPU time instead of what the memory holds.
  */
-process_data::process_data() : _pid(0), _state(e_state::unreadable) {}
+process_data::process_data()
+    : _pid(0),
+      _state(e_state::unreadable),
+      _creation_time{},
+      _exit_time{},
+      _kernel_time{},
+      _user_time{},
+      _gdi_handle_count(0),
+      _user_handle_count(0),
+      _memory_counters{} {}
 
 /**
  * @brief Construct a new process_data::process_data object
