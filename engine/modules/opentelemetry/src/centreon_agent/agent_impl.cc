@@ -397,7 +397,7 @@ void agent_impl<bireactor_class>::_calc_and_send_config_if_needed() {
       const std::string& peer = get_peer();
       e_get_otel_commands_ret command_added = get_otel_commands(
           _agent_info->init().host(),
-          [this, cnf, &peer, crypt_credentials](
+          [cnf, &peer, crypt_credentials](
               const std::string& cmd_name, const std::string& cmd_line,
               const std::string& service, uint64_t host_id, uint64_t service_id,
               uint32_t check_interval, uint32_t retry_interval,
@@ -736,7 +736,19 @@ void agent_impl<bireactor_class>::_enable_event_handler(uint64_t host_id,
 
   {
     absl::MutexLock l(_protect);
-    _last_sent_config->mutable_config()->set_event_handler_enabled(enable);
+    if (_last_sent_config) {
+      if (!host_id && !service_id) {
+        _last_sent_config->mutable_config()->set_event_handler_enabled(enable);
+      } else {
+        for (auto serv :
+             *_last_sent_config->mutable_config()->mutable_services()) {
+          if (serv.host_id() == host_id && serv.service_id() == service_id) {
+            serv.set_event_handler_enabled(enable);
+            break;
+          }
+        }
+      }
+    }
   }
   auto mess = to_agent->mutable_enable_event_handler();
   mess->set_host_id(host_id);

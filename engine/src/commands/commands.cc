@@ -2950,6 +2950,11 @@ void enable_host_event_handler(host* hst) {
   /* set the event handler flag */
   hst->set_event_handler_enabled(true);
 
+  /* propagate to the monitoring agents, if the otel module is loaded */
+  std::shared_ptr<commands::otel::open_telemetry_base> otel_instance =
+      commands::otel::open_telemetry_base::instance();
+  if (otel_instance)
+    otel_instance->enable_event_handler(hst->host_id(), 0, true);
   /* send data to event broker */
   broker_adaptive_host_data(NEBTYPE_ADAPTIVEHOST_UPDATE, NEBFLAG_NONE, hst,
                             attr);
@@ -2968,6 +2973,12 @@ void disable_host_event_handler(host* hst) {
 
   /* set the event handler flag */
   hst->set_event_handler_enabled(false);
+
+  /* propagate to the monitoring agents, if the otel module is loaded */
+  std::shared_ptr<commands::otel::open_telemetry_base> otel_instance =
+      commands::otel::open_telemetry_base::instance();
+  if (otel_instance)
+    otel_instance->enable_event_handler(hst->host_id(), 0, false);
 
   /* send data to event broker */
   broker_adaptive_host_data(NEBTYPE_ADAPTIVEHOST_UPDATE, NEBFLAG_NONE, hst,
