@@ -145,6 +145,67 @@ class time_step {
 };
 
 /**
+ * @brief process-wide holder of the event handler enable state
+ *
+ * Mirrors what engine knows about event handler activation: the global
+ * event_handler_enabled flag of the configuration and the per host/service
+ * flags. check::_run_event_handler consults it before running any event
+ * handler, so ENABLE_EVENT_HANDLERS / DISABLE_EVENT_HANDLERS external
+ * commands (forwarded as EnableEventHandler messages) take effect without
+ * rebuilding the checks.
+ *
+ * The state is process-wide (a singleton) because the scheduler may be
+ * rebuilt on each engine configuration while the decision must survive.
+ */
+class event_handler_enable {
+  static event_handler_enable _instance;
+
+  /**
+   * @brief global switch, false when no configuration enabled event handlers
+   * (0, 0) in set() updates it
+   */
+  bool _global_enable = false;
+
+  using host_serv_to_enable = absl::flat_hash_map<
+      std::pair<uint64_t /*host_id*/, uint64_t /*serv_id == 0 for host*/>,
+      bool>;
+
+  /**
+   * @brief per host/service enable state, host is serv_id == 0
+   * a host/service absent from this map is considered disabled
+   */
+  host_serv_to_enable _by_serv;
+
+ public:
+  static event_handler_enable& instance() { return _instance; }
+
+  /**
+   * @brief drop all per host/service entries
+   * called on a new engine configuration; the global switch is left as is
+   */
+  void reset();
+
+  /**
+   * @brief set the enable state of the global switch or of one host/service
+   *
+   * @param host_id host id, 0 for the global switch
+   * @param serv_id service id, 0 for a host
+   * @param enable
+   */
+  void set(uint64_t host_id, uint64_t serv_id, bool enable);
+
+  /**
+   * @brief tell if event handlers can run for this host/service
+   * both the global switch and the host/service entry must be enabled
+   *
+   * @param host_id
+   * @param serv_id
+   * @return true if event handlers may run
+   */
+  bool is_enabled(uint64_t host_id, uint64_t serv_id) const;
+};
+
+/**
  * @brief base class for check
  * start_expected is set by scheduler and increased by check_period on each
  * check

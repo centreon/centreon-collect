@@ -358,7 +358,10 @@ void scheduler::on_engine_request(const engine_to_agent_request_ptr& request) {
   } else if (request->has_force_check()) {
     force_check(request);
   } else if (request->has_enable_event_handler()) {
-    _global_event_handler_enabled = request->enable_event_handler().enable();
+    event_handler_enable::instance().set(
+        request->enable_event_handler().host_id(),
+        request->enable_event_handler().service_id(),
+        request->enable_event_handler().enable());
   }
 }
 
@@ -372,6 +375,9 @@ void scheduler::on_engine_request(const engine_to_agent_request_ptr& request) {
  */
 void scheduler::update(const engine_to_agent_request_ptr& conf) {
   _waiting_check_queue.clear();
+  event_handler_enable::instance().reset();
+  event_handler_enable::instance().set(0, 0,
+                                       conf->config().event_handler_enabled());
   _active_check = 0;
   size_t nb_check = conf->config().services().size();
 
@@ -400,6 +406,8 @@ void scheduler::update(const engine_to_agent_request_ptr& conf) {
     // first we group checks by check_interval
     std::map<uint32_t, std::vector<Service*>> group_serv;
     for (auto& serv : *conf->mutable_config()->mutable_services()) {
+      event_handler_enable::instance().set(serv.host_id(), serv.service_id(),
+                                           serv.event_handler_enabled());
       if (serv.check_interval() == 0) {
         serv.set_check_interval(300);  // five minutes by default
       }
@@ -525,7 +533,6 @@ void scheduler::update(const engine_to_agent_request_ptr& conf) {
   }
 
   _conf = conf;
-  _global_event_handler_enabled = conf->config().event_handler_enabled();
 
   _timeperiods.clear();
   for (const auto& tp : conf->config().timeperiods()) {
@@ -1158,9 +1165,6 @@ std::shared_ptr<check> scheduler::default_check_builder(
  */
 void scheduler::_run_event_handler(const std::string& command_line,
                                    const std::shared_ptr<check>& service) {
-  if (!_global_event_handler_enabled) {
-    return;
-  }
   if (service->get_conf() != _conf) {
     return;
   }

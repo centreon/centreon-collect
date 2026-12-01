@@ -22,6 +22,50 @@
 
 using namespace com::centreon::agent;
 
+event_handler_enable event_handler_enable::_instance;
+
+/**
+ * @brief drop all per host/service entries
+ * called on a new engine configuration; the global switch is left as is
+ */
+void event_handler_enable::reset() {
+  _by_serv.clear();
+}
+
+/**
+ * @brief set the enable state of the global switch or of one host/service
+ *
+ * @param host_id host id, 0 for the global switch
+ * @param serv_id service id, 0 for a host
+ * @param enable
+ */
+void event_handler_enable::set(uint64_t host_id,
+                               uint64_t serv_id,
+                               bool enable) {
+  if (!host_id && !serv_id) {
+    _global_enable = enable;
+  } else {
+    _by_serv[{host_id, serv_id}] = enable;
+  }
+}
+
+/**
+ * @brief tell if event handlers can run for this host/service
+ * both the global switch and the host/service entry must be enabled
+ *
+ * @param host_id
+ * @param serv_id
+ * @return true if event handlers may run
+ */
+bool event_handler_enable::is_enabled(uint64_t host_id,
+                                      uint64_t serv_id) const {
+  if (!_global_enable) {
+    return false;
+  }
+  auto search = _by_serv.find({host_id, serv_id});
+  return (search == _by_serv.end()) ? false : search->second;
+}
+
 /**
  * @brief calc a duration from a string like 3w or 2d1h5m30s
  * allowed units are s, m, h , d, w no case sensitive
@@ -455,6 +499,9 @@ void check::calcul_status_confirmation(unsigned status) {
  * Each command line is expanded and executed by _run_command.
  */
 void check::_run_event_handler() {
+  if (!event_handler_enable::instance().is_enabled(_service.host_id(),
+                                                   _service.service_id()))
+    return;
   if (!_service.global_event_handler().empty()) {
     _run_command(_service.global_event_handler());
   }

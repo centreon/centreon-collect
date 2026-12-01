@@ -177,7 +177,9 @@ class open_telemetry_base
    *
    * @param enable true to enable event handlers, false to disable them
    */
-  virtual void enable_event_handler(bool enable) = 0;
+  virtual void enable_event_handler(uint64_t host_id,
+                                    uint64_t service_id,
+                                    bool enable) = 0;
 
   struct certificate_info {
     std::string sha;

@@ -2854,7 +2854,7 @@ void start_using_event_handlers(void) {
   std::shared_ptr<commands::otel::open_telemetry_base> otel_instance =
       commands::otel::open_telemetry_base::instance();
   if (otel_instance)
-    otel_instance->enable_event_handler(true);
+    otel_instance->enable_event_handler(0, 0, true);
 }
 
 /* disables event handlers on a program-wide basis */
@@ -2881,7 +2881,7 @@ void stop_using_event_handlers(void) {
   std::shared_ptr<commands::otel::open_telemetry_base> otel_instance =
       commands::otel::open_telemetry_base::instance();
   if (otel_instance)
-    otel_instance->enable_event_handler(false);
+    otel_instance->enable_event_handler(0, 0, false);
 }
 
 /* enables the event handler for a particular service */
@@ -2897,6 +2897,13 @@ void enable_service_event_handler(service* svc) {
 
   /* set the event handler flag */
   svc->set_event_handler_enabled(true);
+
+  /* propagate to the monitoring agents, if the otel module is loaded */
+  std::shared_ptr<commands::otel::open_telemetry_base> otel_instance =
+      commands::otel::open_telemetry_base::instance();
+  if (otel_instance)
+    otel_instance->enable_event_handler(svc->host_id(), svc->service_id(),
+                                        true);
 
   /* send data to event broker */
   broker_adaptive_service_data(NEBTYPE_ADAPTIVESERVICE_UPDATE, NEBFLAG_NONE,
@@ -2916,6 +2923,13 @@ void disable_service_event_handler(service* svc) {
 
   /* set the event handler flag */
   svc->set_event_handler_enabled(false);
+
+  /* propagate to the monitoring agents, if the otel module is loaded */
+  std::shared_ptr<commands::otel::open_telemetry_base> otel_instance =
+      commands::otel::open_telemetry_base::instance();
+  if (otel_instance)
+    otel_instance->enable_event_handler(svc->host_id(), svc->service_id(),
+                                        false);
 
   /* send data to event broker */
   broker_adaptive_service_data(NEBTYPE_ADAPTIVESERVICE_UPDATE, NEBFLAG_NONE,

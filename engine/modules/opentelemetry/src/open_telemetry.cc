@@ -568,6 +568,9 @@ open_telemetry::get_otel_service_certificate_info() {
  *
  * @param enable true to enable event handlers, false to disable them
  */
-void open_telemetry::enable_event_handler(bool enable) {
-  centreon_agent::agent_impl_base::enable_event_handler(enable);
+void open_telemetry::enable_event_handler(uint64_t host_id,
+                                          uint64_t service_id,
+                                          bool enable) {
+  centreon_agent::agent_impl_base::enable_event_handler(host_id, service_id,
+                                                        enable);
 }

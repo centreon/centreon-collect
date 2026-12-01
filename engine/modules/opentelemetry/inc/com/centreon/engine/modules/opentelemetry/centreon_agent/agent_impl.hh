@@ -68,6 +68,12 @@ class agent_impl_base : public std::enable_shared_from_this<agent_impl_base> {
   // ENABLE_EVENT_HANDLERS / DISABLE_EVENT_HANDLERS
   static std::optional<bool> _event_handler_enabled
       ABSL_GUARDED_BY(*_instances_m);
+  using host_serv_event_enabled = absl::flat_hash_map<
+      std::pair<uint64_t /*host_id*/, uint64_t /*serv_id == 0 for host*/>,
+      bool>;
+  static host_serv_event_enabled _serv_event_enabled
+      ABSL_GUARDED_BY(*_instances_m);
+
   static absl::Mutex* _instances_m;
 
  protected:
@@ -83,7 +89,9 @@ class agent_impl_base : public std::enable_shared_from_this<agent_impl_base> {
    * @param enable true to enable event handlers on the agent, false to
    * disable them
    */
-  virtual void _enable_event_handler(bool enable) = 0;
+  virtual void _enable_event_handler(uint64_t host_id,
+                                     uint64_t service_id,
+                                     bool enable) = 0;
 
   /**
    * @brief get the event handler state set by the last
@@ -99,6 +107,17 @@ class agent_impl_base : public std::enable_shared_from_this<agent_impl_base> {
     return _event_handler_enabled;
   }
 
+  static std::optional<bool> _is_event_handler_enabled(uint64_t host_id,
+                                                       uint64_t service_id)
+      ABSL_LOCKS_EXCLUDED(*_instances_m) {
+    absl::MutexLock l(*_instances_m);
+    auto forced = _serv_event_enabled.find({host_id, service_id});
+    if (forced == _serv_event_enabled.end()) {
+      return {};
+    }
+    return forced->second;
+  }
+
   template <typename applier>
   static void _apply_to_all(applier&& apply);
 
@@ -111,8 +130,16 @@ class agent_impl_base : public std::enable_shared_from_this<agent_impl_base> {
 
   static void force_check(uint64_t host_id, uint64_t serv_id);
 
-  static void enable_event_handler(bool enable)
+  static void enable_event_handler(uint64_t host_id,
+                                   uint64_t service_id,
+                                   bool enable)
       ABSL_LOCKS_EXCLUDED(*_instances_m);
+
+  static void reset_event_handler() ABSL_LOCKS_EXCLUDED(*_instances_m) {
+    absl::MutexLock l(*_instances_m);
+    _event_handler_enabled.reset();
+    _serv_event_enabled.clear();
+  }
 
   static void all_agent_calc_and_send_config_if_needed(
       const agent_config::pointer& new_conf);
@@ -197,7 +224,9 @@ class agent_impl : public bireactor_class, public agent_impl_base {
 
   void _force_check(uint64_t host_id, uint64_t serv_id) override;
 
-  void _enable_event_handler(bool enable) override;
+  void _enable_event_handler(uint64_t host_id,
+                             uint64_t service_id,
+                             bool enable) override;
 
  public:
   agent_impl(const std::shared_ptr<boost::asio::io_context>& io_context,

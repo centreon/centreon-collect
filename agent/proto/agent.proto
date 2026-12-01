@@ -105,7 +105,7 @@ message AgentConfiguration {
   string salt = 10;
   // timeperiod definitions referenced by services' check_period_name
   repeated com.centreon.engine.configuration.Timeperiod timeperiods = 11;
-  bool event_handler_enabled = 12;
+  bool event_handler_enabled = 12; //global event handler flag
 }
 
 // Service (poller configuration definition)
@@ -123,8 +123,9 @@ message Service {
   string timezone = 10;
   optional sint32 utc_offset = 11;
   optional bool dst_active = 12;
-  string global_event_handler = 13;
-  string event_handler = 14;
+  string global_event_handler = 13; //global event handler command
+  string event_handler = 14; //service event handler command
+  bool event_handler_enabled = 15; //true if service event handler enabled
 }
 
 // message used by engine to make agent do a force check
@@ -133,8 +134,13 @@ message ForceCheck {
   uint64 serv_id = 2;
 }
 
+// message used by engine to update agent event handler authorization
+// it overrides conf value
+// when host_id = 0 and service_id = 0, this update global event handler authorization
 message EnableEventHandler {
   bool enable = 1;
+  uint64 host_id = 2;
+  uint64 service_id = 3;
 }
 
 // Request to get CA root certificate from engine
