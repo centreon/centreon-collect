@@ -17,6 +17,7 @@
 # For more information : contact@centreon.com
 #
 
+import grpc_no_fork  # noqa: F401
 import signal
 from os import setsid
 from os import makedirs

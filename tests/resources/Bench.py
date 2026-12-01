@@ -1,3 +1,4 @@
+import grpc_no_fork  # noqa: F401
 import re
 import time
 import datetime

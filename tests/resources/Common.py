@@ -20,6 +20,7 @@
 # a cbd instance. It is useful to test the validity of BBDO packets sent by
 # centengine.
 
+import grpc_no_fork  # noqa: F401
 import jwt
 from robot.api import logger
 from subprocess import getoutput, run, Popen, DEVNULL, PIPE, STDOUT
@@ -394,16 +395,10 @@ def ctn_create_key_and_certificate(host: str, key: str, cert: str, with_san: boo
     if len(key) > 0 and with_san:
         cmd += ["-addext", f"subjectAltName=DNS:{host},IP:127.0.0.1"]
     expected = [f for f in (key, cert) if len(f) > 0]
-    attempts = 3
-    for attempt in range(1, attempts + 1):
-        result = run(cmd, stdin=DEVNULL, stdout=PIPE, stderr=STDOUT, text=True)
-        if result.returncode == 0 and all(os.path.isfile(f) for f in expected):
-            return
-        # openssl has failed without a known cause: its output is the only clue.
-        logger.warn(
-            f"openssl attempt {attempt}/{attempts} exited with code {result.returncode}: {result.stdout}")
-    raise RuntimeError(
-        f"openssl could not create {' and '.join(expected)} after {attempts} attempts")
+    result = run(cmd, stdin=DEVNULL, stdout=PIPE, stderr=STDOUT, text=True)
+    if result.returncode != 0 or not all(os.path.isfile(f) for f in expected):
+        raise RuntimeError(
+            f"openssl could not create {' and '.join(expected)}, code {result.returncode}: {result.stdout}")
 
 
 def ctn_create_certificate(host: str, cert: str):
