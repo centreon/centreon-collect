@@ -9,7 +9,7 @@ priority: "optional"
 maintainer: "Centreon <contact@centreon.com>"
 description: |
   Configure Centreon Gorgone for use with Centreon Web
-  Commit: @COMMIT_HASH@
+  Commit: ${COMMIT_HASH}
 vendor: "Centreon"
 homepage: "https://www.centreon.com"
 license: "Apache-2.0"

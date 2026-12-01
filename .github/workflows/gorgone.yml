@@ -121,23 +121,22 @@ jobs:
         shell: bash
 
       - name: Package
-        uses: ./.github/actions/package
+        uses: centreon/github-actions/packaging/nfpm@packaging/v1
         with:
           nfpm_file_pattern: "gorgone/packaging/*.yaml"
-          module_name: "centreon-gorgone"
           distrib: ${{ matrix.distrib }}
-          package_extension: ${{ matrix.package_extension }}
           major_version: ${{ needs.get-environment.outputs.major_version }}
           minor_version: ${{ needs.get-environment.outputs.minor_version }}
           release: ${{ needs.get-environment.outputs.release }}
           arch: all
           commit_hash: ${{ github.sha }}
+          deb_copyright: "true"
           cache_key: ${{ github.sha }}-${{ github.run_id }}-${{ matrix.package_extension }}-${{ matrix.distrib }}
           rpm_gpg_key: ${{ secrets.RPM_GPG_SIGNING_KEY }}
           rpm_gpg_signing_key_id: ${{ secrets.RPM_GPG_SIGNING_KEY_ID }}
           rpm_gpg_signing_passphrase: ${{ secrets.RPM_GPG_SIGNING_PASSPHRASE }}
-          stability: ${{ needs.get-environment.outputs.stability }}
           upload_artifacts: ${{ needs.get-environment.outputs.is_nightly == 'true' || contains(needs.get-environment.outputs.labels, 'upload-artifacts') && 'true' || 'false' }}
+          artifact_name: centreon-gorgone-packages-${{ matrix.distrib }}-all-${{ needs.get-environment.outputs.stability }}
 
   dockerize:
     needs: [get-environment, package]
@@ -168,7 +167,7 @@ jobs:
 
       - name: Parse distrib name
         id: parse-distrib
-        uses: ./.github/actions/parse-distrib
+        uses: centreon/github-actions/packaging/parse-distrib@packaging/v1
         with:
           distrib: ${{ matrix.operating_system }}
 
@@ -215,7 +214,7 @@ jobs:
         uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
           path: ./*.${{ steps.parse-distrib.outputs.package_extension }}
-          key: ${{ github.sha }}-${{ github.run_id }}-${{ steps.parse-distrib.outputs.package_extension }}-${{ steps.parse-distrib.outputs.package_extension == 'rpm' && steps.parse-distrib.outputs.distrib_family || steps.parse-distrib.outputs.distrib_name }}
+          key: ${{ github.sha }}-${{ github.run_id }}-${{ steps.parse-distrib.outputs.package_extension }}-${{ steps.parse-distrib.outputs.package_extension == 'rpm' && steps.parse-distrib.outputs.distrib_family_major || steps.parse-distrib.outputs.distrib_name }}
           fail-on-cache-miss: true
 
       - env:
