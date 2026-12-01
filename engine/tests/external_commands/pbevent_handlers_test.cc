@@ -18,14 +18,18 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+
 #include "../test_engine.hh"
 #include "com/centreon/engine/commands/commands.hh"
 #include "com/centreon/engine/commands/otel_interface.hh"
+#include "com/centreon/engine/configuration/applier/command.hh"
 #include "com/centreon/engine/configuration/applier/contact.hh"
 #include "com/centreon/engine/configuration/applier/host.hh"
 #include "com/centreon/engine/configuration/applier/service.hh"
 #include "com/centreon/engine/globals.hh"
 #include "com/centreon/engine/host.hh"
+#include "com/centreon/engine/sehandlers.hh"
 #include "com/centreon/engine/service.hh"
 #include "helper.hh"
 
@@ -255,4 +259,95 @@ TEST_F(event_handlers_external_command_test, without_otel_module) {
   ASSERT_TRUE(_hst->event_handler_enabled());
   disable_host_event_handler(_hst.get());
   ASSERT_FALSE(_hst->event_handler_enabled());
+}
+
+/**
+ * @brief a host and a service whose event handlers create a file: the file
+ * tells whether Engine ran the event handler
+ */
+class cma_event_handler_test : public TestEngine {
+ protected:
+  static constexpr const char* host_file = "/tmp/ut_engine_cma_host_handler";
+  static constexpr const char* serv_file = "/tmp/ut_engine_cma_serv_handler";
+
+  std::shared_ptr<engine::service> _svc;
+  std::shared_ptr<engine::host> _hst;
+
+  static void add_command(const std::string& name, const std::string& line) {
+    configuration::Command cmd;
+    configuration::command_helper cmd_hlp(&cmd);
+    cmd.set_command_name(name);
+    cmd.set_command_line(line);
+    configuration::applier::command cmd_aply;
+    cmd_aply.add_object(cmd);
+  }
+
+ public:
+  void SetUp() override {
+    std::remove(host_file);
+    std::remove(serv_file);
+    init_config_state();
+    pb_config.set_enable_event_handlers(true);
+
+    add_command("host_handler", fmt::format("/usr/bin/touch {}", host_file));
+    add_command("serv_handler", fmt::format("/usr/bin/touch {}", serv_file));
+
+    configuration::error_cnt err;
+    configuration::applier::contact ct_aply;
+    configuration::Contact ctct = new_pb_configuration_contact("admin", true);
+    ct_aply.add_object(ctct);
+    ct_aply.expand_objects(pb_config);
+    ct_aply.resolve_object(ctct, err);
+
+    configuration::Host hst =
+        new_pb_configuration_host("test_host", "admin", 1);
+    hst.set_event_handler("host_handler");
+    hst.set_event_handler_enabled(true);
+    configuration::applier::host hst_aply;
+    hst_aply.add_object(hst);
+    hst_aply.resolve_object(hst, err);
+
+    configuration::Service svc =
+        new_pb_configuration_service("test_host", "test_svc", "admin", 2);
+    svc.set_event_handler("serv_handler");
+    svc.set_event_handler_enabled(true);
+    configuration::applier::service svc_aply;
+    svc_aply.add_object(svc);
+    svc_aply.resolve_object(svc, err);
+
+    _svc = engine::service::services.begin()->second;
+    _hst = engine::host::hosts.begin()->second;
+  }
+
+  void TearDown() override {
+    _svc.reset();
+    _hst.reset();
+    deinit_config_state();
+    std::remove(host_file);
+    std::remove(serv_file);
+  }
+};
+
+/**
+ * @brief Engine runs the event handlers of a host and a service it checks
+ * itself (control case of the next test)
+ */
+TEST_F(cma_event_handler_test, engine_runs_handlers_of_its_checks) {
+  ASSERT_EQ(handle_host_event(_hst.get()), OK);
+  ASSERT_EQ(_svc->handle_service_event(), OK);
+  EXPECT_TRUE(std::filesystem::exists(host_file));
+  EXPECT_TRUE(std::filesystem::exists(serv_file));
+}
+
+/**
+ * @brief Engine does not run the event handlers of a host and a service
+ * checked by the agent: the agent runs them
+ */
+TEST_F(cma_event_handler_test, engine_leaves_cma_handlers_to_agent) {
+  _hst->set_is_cma_host(true);
+  _svc->set_is_cma_service(true);
+  ASSERT_EQ(handle_host_event(_hst.get()), OK);
+  ASSERT_EQ(_svc->handle_service_event(), OK);
+  EXPECT_FALSE(std::filesystem::exists(host_file));
+  EXPECT_FALSE(std::filesystem::exists(serv_file));
 }

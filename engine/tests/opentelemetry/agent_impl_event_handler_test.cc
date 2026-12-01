@@ -346,3 +346,68 @@ TEST_F(agent_impl_event_handler_test, switches_applied_to_new_agent) {
   ASSERT_FALSE(serv1->event_handler_enabled());
   ASSERT_TRUE(serv2->event_handler_enabled());
 }
+
+/**
+ * @brief a reload (reset_event_handler) drops the switches set by external
+ * commands: the configuration sent next follows the Engine configuration again
+ */
+TEST_F(agent_impl_event_handler_test, switches_dropped_on_reload) {
+  run_in_engine([] {
+    agent_impl_base::enable_event_handler(0, 0, false);
+    agent_impl_base::enable_event_handler(1, 1, false);
+    agent_impl_base::enable_event_handler(1, 2, true);
+    agent_impl_base::reset_event_handler();
+  });
+
+  fake_agent agt;
+  agent::MessageToAgent conf = agt.read();
+  ASSERT_TRUE(conf.has_config());
+  ASSERT_TRUE(conf.config().event_handler_enabled());
+
+  const agent::Service* serv1 = find_service(conf.config(), 1, 1);
+  const agent::Service* serv2 = find_service(conf.config(), 1, 2);
+  ASSERT_NE(serv1, nullptr);
+  ASSERT_NE(serv2, nullptr);
+  ASSERT_TRUE(serv1->event_handler_enabled());
+  ASSERT_FALSE(serv2->event_handler_enabled());
+}
+
+/**
+ * @brief with credentials encryption, the event handler command lines are sent
+ * encrypted like the check command line; without it, they are sent as is
+ */
+TEST_F(agent_impl_event_handler_test, event_handlers_encrypted) {
+  ::credentials_decrypt =
+      std::make_unique<com::centreon::common::crypto::aes256>(
+          "SGVsbG8gd29ybGQsIGRvZywgY2F0LCBwdXBwaWVzLgo=", "U2FsdA==");
+  struct cred_eraser {
+    ~cred_eraser() { ::credentials_decrypt.reset(); }
+  } eraser;
+
+  auto decrypted = [](const std::string& field) {
+    EXPECT_EQ(field.compare(0, 9, "encrypt::"), 0) << field;
+    return ::credentials_decrypt->decrypt(std::string_view(field).substr(9));
+  };
+
+  agent::AgentConfiguration encrypted;
+  ASSERT_TRUE(centreon_agent::detail::add_command_to_agent_conf(
+      "cmd", "/usr/bin/check secret", "test_svc", 1, 1, 1, 1, 3, "", "",
+      "/usr/bin/global_handler secret", "/usr/bin/handler secret", true,
+      &encrypted, spdlog::default_logger(), "peer", true));
+  ASSERT_EQ(encrypted.services_size(), 1);
+  const agent::Service& serv = encrypted.services(0);
+  EXPECT_EQ(decrypted(serv.command_line()), "/usr/bin/check secret");
+  EXPECT_EQ(decrypted(serv.global_event_handler()),
+            "/usr/bin/global_handler secret");
+  EXPECT_EQ(decrypted(serv.event_handler()), "/usr/bin/handler secret");
+
+  agent::AgentConfiguration plain;
+  ASSERT_TRUE(centreon_agent::detail::add_command_to_agent_conf(
+      "cmd", "/usr/bin/check secret", "test_svc", 1, 1, 1, 1, 3, "", "",
+      "/usr/bin/global_handler secret", "/usr/bin/handler secret", true, &plain,
+      spdlog::default_logger(), "peer", false));
+  ASSERT_EQ(plain.services_size(), 1);
+  EXPECT_EQ(plain.services(0).global_event_handler(),
+            "/usr/bin/global_handler secret");
+  EXPECT_EQ(plain.services(0).event_handler(), "/usr/bin/handler secret");
+}

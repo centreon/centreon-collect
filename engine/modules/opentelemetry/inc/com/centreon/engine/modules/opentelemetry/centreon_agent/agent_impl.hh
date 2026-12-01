@@ -286,6 +286,32 @@ class agent_impl : public bireactor_class, public agent_impl_base {
   static void shutdown_all();
 };
 
+namespace detail {
+/**
+ * @brief add a service to the configuration sent to an agent
+ * With encrypt_credentials and a credentials key, the command line and the
+ * event handler command lines are sent encrypt::-prefixed
+ * @return false if the command line is empty
+ */
+bool add_command_to_agent_conf(const std::string& cmd_name,
+                               const std::string& cmd_line,
+                               const std::string& service,
+                               uint64_t host_id,
+                               uint64_t service_id,
+                               uint32_t check_interval,
+                               uint32_t retry_interval,
+                               uint32_t max_attempts,
+                               const std::string& check_period_name,
+                               const std::string& timezone,
+                               const std::string& global_event_handler,
+                               const std::string& event_handler,
+                               bool event_handler_enable,
+                               com::centreon::agent::AgentConfiguration* cnf,
+                               const std::shared_ptr<spdlog::logger>& logger,
+                               const std::string& peer,
+                               bool encrypt_credentials);
+}  // namespace detail
+
 }  // namespace com::centreon::engine::modules::opentelemetry::centreon_agent
 
 #endif
