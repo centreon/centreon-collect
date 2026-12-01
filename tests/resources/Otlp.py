@@ -9,7 +9,6 @@ probe value, not just a resource name, so exports from earlier steps cannot
 satisfy a later assertion. The JSONL capture is kept for failure diagnosis.
 """
 
-import grpc_no_fork  # noqa: F401
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -28,7 +27,7 @@ import time
 # Read when the process creates its first gRPC channel or server.
 os.environ.setdefault("GRPC_ENABLE_FORK_SUPPORT", "false")
 
-import grpc
+from robot_grpc import grpc
 from google.protobuf.json_format import Parse
 import grpc_stream_pb2
 import grpc_stream_pb2_grpc

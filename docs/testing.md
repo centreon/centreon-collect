@@ -103,7 +103,7 @@ Test Teardown       Ctn Stop Engine Broker And Save Logs
 - Look for an existing keyword before writing one; extend it with an optional argument rather than duplicating it.
 - A keyword that waits takes a `timeout` argument in seconds and returns a boolean; the test asserts on it.
 - Robot turns every public function of a library module into a keyword, imported ones included: import the module (`import subprocess`), not the function (`from subprocess import run` would shadow `Run`).
-- A module that imports `grpc` imports `grpc_no_fork` first. Robot hosts gRPC servers and starts every process under test; with the gRPC fork handlers, a child can abort before executing its command (Python < 3.10).
+- A resource module gets gRPC with `from robot_grpc import grpc`, never `import grpc`. Robot hosts gRPC servers and starts every process under test; with the gRPC fork handlers, a child can abort before executing its command (Python < 3.10).
 - Robot-level shared keywords and variables go to `tests/resources/*.resource`.
 - Formatting: `robottidy --overwrite tests` for Robot, autopep8 for Python.
 

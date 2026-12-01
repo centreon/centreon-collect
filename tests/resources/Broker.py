@@ -17,7 +17,6 @@
 # For more information : contact@centreon.com
 #
 
-import grpc_no_fork  # noqa: F401
 import signal
 from os import setsid
 from os import makedirs
@@ -35,7 +34,7 @@ from robot.api import logger
 import json
 import glob
 import os.path
-import grpc
+from robot_grpc import grpc
 import broker_pb2
 import broker_pb2_grpc
 from google.protobuf import empty_pb2

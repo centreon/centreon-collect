@@ -20,7 +20,6 @@
 # a cbd instance. It is useful to test the validity of BBDO packets sent by
 # centengine.
 
-import grpc_no_fork  # noqa: F401
 import jwt
 from robot.api import logger
 import subprocess
@@ -42,7 +41,7 @@ from datetime import datetime, timedelta
 import pymysql.cursors
 from robot.libraries.BuiltIn import BuiltIn, RobotNotRunningError
 from concurrent import futures
-import grpc
+from robot_grpc import grpc
 import grpc_stream_pb2_grpc
 
 
