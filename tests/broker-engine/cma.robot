@@ -1988,10 +1988,9 @@ BEOTEL_CENTREON_AGENT_EVENT_HANDLERS_GLOBAL_SWITCH
     Ctn Engine Config Set Value    0    log_level_external_command    trace
 
     ${event_handler_file}    Ctn Event Handler Output File
-    Remove File    ${event_handler_file}
 
-    # service_1 check fails CRITICAL
-    Ctn Set Command Status    456    ${2}
+    # the check succeeds until the agent has the configuration of this test
+    Ctn Set Command Status    456    ${0}
 
     Ctn Config Broker    central
     Ctn Config Broker    module
@@ -2009,6 +2008,13 @@ BEOTEL_CENTREON_AGENT_EVENT_HANDLERS_GLOBAL_SWITCH
 
     # Let's wait for the otel server start
     Ctn Wait For Otel Server To Be Ready    ${start}
+
+    # an agent kept from a previous test (windows) still runs the checks of its former
+    # configuration until it receives this one
+    Ctn Wait For Agent Configuration    ${start}
+    Remove File    ${event_handler_file}
+    # service_1 check fails CRITICAL
+    Ctn Set Command Status    456    ${2}
 
     ${result}    Ctn Check Service Resource Status With Timeout    host_1    service_1    2    120    HARD
     Should Be True    ${result}    service_1 should be CRITICAL HARD
@@ -2086,10 +2092,9 @@ BEOTEL_CENTREON_AGENT_SERVICE_EVENT_HANDLER_SWITCH
     Ctn Engine Config Set Value    0    log_level_external_command    trace
 
     ${event_handler_file}    Ctn Event Handler Output File
-    Remove File    ${event_handler_file}
 
-    # service_1 check fails CRITICAL
-    Ctn Set Command Status    456    ${2}
+    # the check succeeds until the agent has the configuration of this test
+    Ctn Set Command Status    456    ${0}
 
     Ctn Config Broker    central
     Ctn Config Broker    module
@@ -2107,6 +2112,13 @@ BEOTEL_CENTREON_AGENT_SERVICE_EVENT_HANDLER_SWITCH
 
     # Let's wait for the otel server start
     Ctn Wait For Otel Server To Be Ready    ${start}
+
+    # an agent kept from a previous test (windows) still runs the checks of its former
+    # configuration until it receives this one
+    Ctn Wait For Agent Configuration    ${start}
+    Remove File    ${event_handler_file}
+    # service_1 check fails CRITICAL
+    Ctn Set Command Status    456    ${2}
 
     ${result}    Ctn Check Service Resource Status With Timeout    host_1    service_1    2    120    HARD
     Should Be True    ${result}    service_1 should be CRITICAL HARD
@@ -2185,10 +2197,9 @@ BEOTEL_REVERSE_CENTREON_AGENT_EVENT_HANDLER
     Ctn Engine Config Set Value    0    log_level_external_command    trace
 
     ${event_handler_file}    Ctn Event Handler Output File
-    Remove File    ${event_handler_file}
 
-    # service_1 check fails CRITICAL
-    Ctn Set Command Status    456    ${2}
+    # the check succeeds until the agent has the configuration of this test
+    Ctn Set Command Status    456    ${0}
 
     Ctn Config Broker    central
     Ctn Config Broker    module
@@ -2207,6 +2218,13 @@ BEOTEL_REVERSE_CENTREON_AGENT_EVENT_HANDLER
     ${content}    Create List    init from ${host_host_name}:4320
     ${result}    Ctn Find In Log With Timeout    ${engineLog0}    ${start}    ${content}    20
     Should Be True    ${result}    "init from ${host_host_name}:4320" not found in log
+
+    # an agent kept from a previous test (windows) still runs the checks of its former
+    # configuration until it receives this one
+    Ctn Wait For Agent Configuration    ${start}
+    Remove File    ${event_handler_file}
+    # service_1 check fails CRITICAL
+    Ctn Set Command Status    456    ${2}
 
     ${result}    Ctn Check Service Resource Status With Timeout    host_1    service_1    2    120    HARD
     Should Be True    ${result}    service_1 should be CRITICAL HARD
@@ -2268,10 +2286,9 @@ BEOTEL_CENTREON_AGENT_HOST_EVENT_HANDLER_SWITCH
     Ctn Engine Config Set Value    0    log_level_external_command    trace
 
     ${event_handler_file}    Ctn Event Handler Output File
-    Remove File    ${event_handler_file}
 
-    # host_1 check returns 1: DOWN
-    Ctn Set Command Status    789    ${1}
+    # the check succeeds until the agent has the configuration of this test
+    Ctn Set Command Status    789    ${0}
 
     Ctn Config Broker    central
     Ctn Config Broker    module
@@ -2283,12 +2300,19 @@ BEOTEL_CENTREON_AGENT_HOST_EVENT_HANDLER_SWITCH
     Ctn Clear Db    resources
 
     ${start}    Ctn Get Round Current Date
-    ${start_int}    Ctn Get Round Current Date
     Ctn Start Broker
     Ctn Start Engine
     Ctn Start Agent
 
     Ctn Wait For Otel Server To Be Ready    ${start}
+
+    # an agent kept from a previous test (windows) still runs the checks of its former
+    # configuration until it receives this one
+    Ctn Wait For Agent Configuration    ${start}
+    Remove File    ${event_handler_file}
+    # host_1 check returns 1: DOWN
+    ${start_int}    Ctn Get Round Current Date
+    Ctn Set Command Status    789    ${1}
 
     ${result}    Ctn Check Host Output Resource Status With Timeout    host_1    120    ${start_int}    1    HARD    Test check 789
     Should Be True    ${result}    host_1 should be DOWN HARD
@@ -2404,6 +2428,13 @@ BEOTEL_CENTREON_AGENT_EVENT_HANDLER_ENCRYPTED_CREDENTIALS
     Should Be True    ${result}    the agent should have decrypted and run the event handler on CRITICAL SOFT 1 and CRITICAL HARD 2
 
 *** Keywords ***
+Ctn Wait For Agent Configuration
+    [Documentation]    Wait until engine has sent its configuration to the agent
+    [Arguments]    ${start}
+    ${content}    Create List    Send conf to agent
+    ${result}    Ctn Find In Log With Timeout    ${engineLog0}    ${start}    ${content}    60
+    Should Be True    ${result}    engine should have sent its configuration to the agent
+
 Ctn Service Event Handler Should Not Have Run
     [Documentation]    The agent runs an event handler before the next check of the service that raised it:
     ...    wait for a check result of service_1 (CRITICAL, check 456) newer than now,
