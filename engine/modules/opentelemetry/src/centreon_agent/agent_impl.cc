@@ -124,10 +124,11 @@ void agent_impl_base::force_check(uint64_t host_id, uint64_t serv_id) {
  * @param host_id host of the object, 0 with service_id 0 for the global switch
  * @param service_id service of the object, 0 for a host
  * @param enable true to enable event handlers, false to disable them
+ * @return number of agent connections the state was sent to
  */
-void agent_impl_base::enable_event_handler(uint64_t host_id,
-                                           uint64_t service_id,
-                                           bool enable) {
+size_t agent_impl_base::enable_event_handler(uint64_t host_id,
+                                             uint64_t service_id,
+                                             bool enable) {
   std::set<std::shared_ptr<agent_impl_base>> to_update;
   {
     absl::MutexLock l(*_instances_m);
@@ -154,6 +155,7 @@ void agent_impl_base::enable_event_handler(uint64_t host_id,
   for (auto& agent : to_update) {
     agent->_enable_event_handler(host_id, service_id, enable);
   }
+  return to_update.size();
 }
 
 /**

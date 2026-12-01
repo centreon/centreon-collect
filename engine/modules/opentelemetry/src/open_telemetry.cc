@@ -575,6 +575,9 @@ open_telemetry::get_otel_service_certificate_info() {
 void open_telemetry::enable_event_handler(uint64_t host_id,
                                           uint64_t service_id,
                                           bool enable) {
-  centreon_agent::agent_impl_base::enable_event_handler(host_id, service_id,
-                                                        enable);
+  size_t nb_sent = centreon_agent::agent_impl_base::enable_event_handler(
+      host_id, service_id, enable);
+  SPDLOG_LOGGER_DEBUG(
+      _logger, "event handlers of {}/{} {}, sent to {} agent(s)", host_id,
+      service_id, enable ? "enabled" : "disabled", nb_sent);
 }
