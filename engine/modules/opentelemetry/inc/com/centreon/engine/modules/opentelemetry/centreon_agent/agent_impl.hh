@@ -86,8 +86,9 @@ class agent_impl_base : public std::enable_shared_from_this<agent_impl_base> {
   /**
    * @brief send an EnableEventHandler message to the agent of this connection
    *
-   * @param enable true to enable event handlers on the agent, false to
-   * disable them
+   * @param host_id host of the object, 0 with service_id 0 for the global switch
+   * @param service_id service of the object, 0 for a host
+   * @param enable true to enable event handlers, false to disable them
    */
   virtual void _enable_event_handler(uint64_t host_id,
                                      uint64_t service_id,

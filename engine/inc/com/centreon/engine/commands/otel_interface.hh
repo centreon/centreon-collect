@@ -171,10 +171,13 @@ class open_telemetry_base
   virtual void force_check(uint64_t host_id, uint64_t serv_id) = 0;
 
   /**
-   * @brief propagate an ENABLE_EVENT_HANDLERS or DISABLE_EVENT_HANDLERS
+   * @brief propagate an ENABLE/DISABLE_EVENT_HANDLERS,
+   * ENABLE/DISABLE_SVC_EVENT_HANDLER or ENABLE/DISABLE_HOST_EVENT_HANDLER
    * external command to the agents: they run the event handlers of CMA hosts
    * and services themselves
    *
+   * @param host_id host of the object, 0 with service_id 0 for the global switch
+   * @param service_id service of the object, 0 for a host
    * @param enable true to enable event handlers, false to disable them
    */
   virtual void enable_event_handler(uint64_t host_id,

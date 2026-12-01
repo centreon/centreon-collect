@@ -105,16 +105,19 @@ class event_handlers_external_command_test : public TestEngine {
 
     service_map const& sm{engine::service::services};
     _svc = sm.begin()->second;
+    _hst = engine::host::hosts.begin()->second;
   }
 
   void TearDown() override {
     _svc.reset();
+    _hst.reset();
     fake_open_telemetry::unload();
     deinit_config_state();
   }
 
  protected:
   std::shared_ptr<engine::service> _svc;
+  std::shared_ptr<engine::host> _hst;
 };
 
 /**
@@ -193,6 +196,46 @@ TEST_F(event_handlers_external_command_test,
 }
 
 /**
+ * @brief ENABLE_HOST_EVENT_HANDLER and DISABLE_HOST_EVENT_HANDLER are
+ * propagated to the opentelemetry module with the host id and a service id of
+ * 0, the id of the host check on the agent
+ */
+TEST_F(event_handlers_external_command_test,
+       host_event_handler_propagated_to_otel_module) {
+  auto otel = fake_open_telemetry::load();
+  _hst->set_event_handler_enabled(false);
+
+  enable_host_event_handler(_hst.get());
+  ASSERT_TRUE(_hst->event_handler_enabled());
+  disable_host_event_handler(_hst.get());
+  ASSERT_FALSE(_hst->event_handler_enabled());
+
+  std::vector<fake_open_telemetry::enable_call> expected{
+      {_hst->host_id(), 0, true}, {_hst->host_id(), 0, false}};
+  ASSERT_EQ(otel->enable_calls, expected);
+}
+
+/**
+ * @brief a host external command that doesn't change the state is not
+ * propagated
+ */
+TEST_F(event_handlers_external_command_test,
+       host_event_handler_no_change_not_propagated) {
+  auto otel = fake_open_telemetry::load();
+  _hst->set_event_handler_enabled(false);
+
+  enable_host_event_handler(_hst.get());
+  ASSERT_EQ(otel->enable_calls.size(), 1U);
+
+  // already enabled: no new call
+  enable_host_event_handler(_hst.get());
+  disable_host_event_handler(_hst.get());
+  disable_host_event_handler(_hst.get());
+  ASSERT_EQ(otel->enable_calls.size(), 2U);
+  ASSERT_EQ(otel->enable_calls.back().enable, false);
+}
+
+/**
  * @brief without the opentelemetry module, the external commands still work
  */
 TEST_F(event_handlers_external_command_test, without_otel_module) {
@@ -207,4 +250,9 @@ TEST_F(event_handlers_external_command_test, without_otel_module) {
   ASSERT_TRUE(_svc->event_handler_enabled());
   disable_service_event_handler(_svc.get());
   ASSERT_FALSE(_svc->event_handler_enabled());
+
+  enable_host_event_handler(_hst.get());
+  ASSERT_TRUE(_hst->event_handler_enabled());
+  disable_host_event_handler(_hst.get());
+  ASSERT_FALSE(_hst->event_handler_enabled());
 }

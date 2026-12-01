@@ -455,8 +455,8 @@ struct executed_commands {
   }
 };
 
-// The gating tests below end by enabling event handlers again and checking
-// that the next SOFT problem runs the handler: the check would have run it.
+// Each gating test ends by enabling event handlers and checking that the next
+// SOFT problem runs the handler: the earlier silence came from the gate.
 
 // global switch on, service disabled: no event handler
 TEST_F(check_test, event_handler_not_run_when_service_disabled) {

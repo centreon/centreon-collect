@@ -184,13 +184,13 @@ static bool _fill_host_event_handler(
 }
 
 /**
- * @brief extract opentelemetry commands from an host list
+ * @brief extract the opentelemetry commands of a host and of its services
  * This function must be called from engine main thread, not grpc ones
  *
  * For each command, the global and the host/service event handler command
- * lines are also given to handler when event handlers are enabled on the
- * object; they are empty otherwise. The global enable_event_handlers is not
- * checked here: it is sent to the agent apart. Their state macros
+ * lines are also given to handler, empty when not configured, with the
+ * event_handler_enabled flag of the object. The global enable_event_handlers
+ * is not checked here: it is sent to the agent apart. Their state macros
  * ($SERVICESTATE$, $HOSTSTATE$...) are left unresolved for the agent.
  *
  * @param host_name name of the host supervised by the agent or telegraf
