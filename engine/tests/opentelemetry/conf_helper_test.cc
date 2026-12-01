@@ -54,6 +54,7 @@ struct handler_recorder {
     std::string tz;
     std::string global_event_handler;
     std::string event_handler;
+    bool event_handler_enabled;
   };
 
   bool ret = true;
@@ -71,12 +72,13 @@ struct handler_recorder {
                   const std::string& tz,
                   const std::string& global_event_handler,
                   const std::string& event_handler,
+                  bool event_handler_enabled,
                   const std::shared_ptr<spdlog::logger>& logger
                   [[maybe_unused]]) {
     records.push_back(record{cmd_name, cmd_line, service, host_id, service_id,
                              check_interval, retry_interval, max_attempts,
                              check_period, tz, global_event_handler,
-                             event_handler});
+                             event_handler, event_handler_enabled});
     return ret;
   }
 
@@ -422,8 +424,9 @@ TEST_F(conf_helper_test, whitelist_cache_cleared_on_instance_change) {
 
 /**
  * @brief check that global and per host/service event handler command lines
- * are expanded and given to the handler, and that, as in engine, a service
- * with event handlers disabled gets neither its own nor the global one
+ * are expanded and given to the handler, whatever the object
+ * event_handler_enabled flag is: the flag itself is reported to the handler
+ * (then to the agent) which decides whether it runs them
  */
 TEST_F(conf_helper_test, event_handlers) {
   pb_config.set_enable_event_handlers(true);
@@ -463,14 +466,18 @@ TEST_F(conf_helper_test, event_handlers) {
   // host: global and host event handler are filled
   ASSERT_EQ(recorder.records[0].global_event_handler, "echo GH");
   ASSERT_EQ(recorder.records[0].event_handler, "echo HSTEH");
+  ASSERT_TRUE(recorder.records[0].event_handler_enabled);
 
   // service: global and service event handlers are filled
   ASSERT_EQ(recorder.records[1].global_event_handler, "echo GS");
   ASSERT_EQ(recorder.records[1].event_handler, "echo SVCEH");
+  ASSERT_TRUE(recorder.records[1].event_handler_enabled);
 
-  // service with disabled event handler: none is filled
-  ASSERT_TRUE(recorder.records[2].global_event_handler.empty());
-  ASSERT_TRUE(recorder.records[2].event_handler.empty());
+  // service with disabled event handler: command lines are still filled, only
+  // the flag tells the agent not to run them
+  ASSERT_EQ(recorder.records[2].global_event_handler, "echo GS");
+  ASSERT_EQ(recorder.records[2].event_handler, "echo SVCEH");
+  ASSERT_FALSE(recorder.records[2].event_handler_enabled);
 }
 
 /**
@@ -504,6 +511,7 @@ TEST_F(conf_helper_test, event_handlers_reported_when_disabled_globally) {
   ASSERT_EQ(recorder.records.size(), 3U);
   ASSERT_EQ(recorder.records[0].global_event_handler, "echo GH");
   ASSERT_EQ(recorder.records[0].event_handler, "echo HSTEH");
+  ASSERT_TRUE(recorder.records[0].event_handler_enabled);
   ASSERT_EQ(recorder.records[1].global_event_handler, "echo GS");
   ASSERT_EQ(recorder.records[2].global_event_handler, "echo GS");
 }
@@ -610,8 +618,13 @@ TEST_F(conf_helper_test, event_handler_state_macros_are_kept) {
   ASSERT_EQ(recorder.records[1].event_handler,
             "echo $SERVICESTATE$-$SERVICEATTEMPT$");
 
-  // service with disabled event handler: the state macros don't leak in
-  ASSERT_TRUE(recorder.records[2].event_handler.empty());
+  // disabled service: handlers are still reported, with the state macros kept
+  // literal, the agent will not run them (flag false)
+  ASSERT_FALSE(recorder.records[2].event_handler_enabled);
+  ASSERT_EQ(recorder.records[2].global_event_handler,
+            "echo $SERVICESTATE$ $SERVICESTATETYPE$ $SERVICEATTEMPT$");
+  ASSERT_EQ(recorder.records[2].event_handler,
+            "echo $SERVICESTATE$-$SERVICEATTEMPT$");
 }
 
 /**
@@ -645,8 +658,8 @@ TEST_F(conf_helper_test, event_handler_unknown_command) {
 }
 
 /**
- * @brief check that a host event handler that is set but disabled is reported
- * empty
+ * @brief check that a host event handler that is set but disabled is still
+ * reported to the handler, with the event_handler_enabled flag false
  */
 TEST_F(conf_helper_test, host_event_handler_disabled) {
   add_raw_command("ehcmd", "echo HSTEH");
@@ -665,7 +678,8 @@ TEST_F(conf_helper_test, host_event_handler_disabled) {
                     spdlog::default_logger());
 
   ASSERT_EQ(recorder.records.size(), 3U);
-  ASSERT_TRUE(recorder.records[0].event_handler.empty());
+  ASSERT_EQ(recorder.records[0].event_handler, "echo HSTEH");
+  ASSERT_FALSE(recorder.records[0].event_handler_enabled);
 }
 
 /**

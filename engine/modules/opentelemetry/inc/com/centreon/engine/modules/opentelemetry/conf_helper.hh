@@ -57,6 +57,7 @@ using command_cb =
                            const std::string& /* tz */,
                            const std::string& /*global event handler */,
                            const std::string& /* event handler */,
+                           bool /* service event handler enabled*/,
                            const std::shared_ptr<spdlog::logger>&)>;
 
 /**

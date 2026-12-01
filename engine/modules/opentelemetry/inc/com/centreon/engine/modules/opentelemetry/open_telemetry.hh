@@ -131,7 +131,9 @@ class open_telemetry : public commands::otel::open_telemetry_base {
 
   certificate_info get_otel_service_certificate_info() override;
 
-  void enable_event_handler(bool enable) override;
+  void enable_event_handler(uint64_t host_id,
+                            uint64_t service_id,
+                            bool enable) override;
 };
 
 }  // namespace com::centreon::engine::modules::opentelemetry

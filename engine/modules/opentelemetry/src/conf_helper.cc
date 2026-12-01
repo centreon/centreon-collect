@@ -241,17 +241,15 @@ e_get_otel_commands_ret get_otel_commands(
   if (is_otl_command(hst->get_check_command_ptr())) {
     cmd_line = hst->get_check_command_line(macros);
 
-    if (hst->event_handler_enabled()) {
-      if (!pb_config.global_host_event_handler().empty()) {
-        _fill_host_event_handler(pb_config.global_host_event_handler(), macros,
-                                 *hst, true, whitelist_cache, logger,
-                                 global_event_handler);
-      }
+    if (!pb_config.global_host_event_handler().empty()) {
+      _fill_host_event_handler(pb_config.global_host_event_handler(), macros,
+                               *hst, true, whitelist_cache, logger,
+                               global_event_handler);
+    }
 
-      if (!hst->event_handler().empty()) {
-        _fill_host_event_handler(hst->event_handler(), macros, *hst, false,
-                                 whitelist_cache, logger, event_handler);
-      }
+    if (!hst->event_handler().empty()) {
+      _fill_host_event_handler(hst->event_handler(), macros, *hst, false,
+                               whitelist_cache, logger, event_handler);
     }
     clear_volatile_macros_r(macros);
 
@@ -260,7 +258,7 @@ e_get_otel_commands_ret get_otel_commands(
                   hst->check_interval(), hst->retry_interval(),
                   hst->max_check_attempts(), hst->check_period(),
                   hst->get_timezone(), global_event_handler, event_handler,
-                  logger)) {
+                  hst->event_handler_enabled(), logger)) {
         ret = e_get_otel_commands_ret::success;
       }
     } else {
@@ -289,18 +287,15 @@ e_get_otel_commands_ret get_otel_commands(
 
       global_event_handler.clear();
       event_handler.clear();
-      if (serv->event_handler_enabled()) {
-        if (!pb_config.global_service_event_handler().empty()) {
-          _fill_service_event_handler(pb_config.global_service_event_handler(),
-                                      macros, *serv, true, whitelist_cache,
-                                      logger, global_event_handler);
-        }
+      if (!pb_config.global_service_event_handler().empty()) {
+        _fill_service_event_handler(pb_config.global_service_event_handler(),
+                                    macros, *serv, true, whitelist_cache,
+                                    logger, global_event_handler);
+      }
 
-        if (!serv->event_handler().empty()) {
-          _fill_service_event_handler(serv->event_handler(), macros, *serv,
-                                      false, whitelist_cache, logger,
-                                      event_handler);
-        }
+      if (!serv->event_handler().empty()) {
+        _fill_service_event_handler(serv->event_handler(), macros, *serv, false,
+                                    whitelist_cache, logger, event_handler);
       }
       clear_volatile_macros_r(macros);
 
@@ -309,7 +304,8 @@ e_get_otel_commands_ret get_otel_commands(
                     serv->host_id(), serv->service_id(), serv->check_interval(),
                     serv->retry_interval(), serv->max_check_attempts(),
                     serv->check_period(), serv->get_timezone(),
-                    global_event_handler, event_handler, logger)) {
+                    global_event_handler, event_handler,
+                    serv->event_handler_enabled(), logger)) {
           ret = e_get_otel_commands_ret::success;
         }
       } else {
