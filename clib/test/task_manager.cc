@@ -99,9 +99,14 @@ TEST(ClibTaskManager, ExecuteRecurring) {
     task_test* t1(new task_test);
     tm.add(t1, timestamp(), 1, true, true);
 
-    ASSERT_EQ(tm.execute(timestamp::now()), 1u);
-    ASSERT_EQ(tm.execute(timestamp::now()), 1u);
-    ASSERT_EQ(tm.execute(timestamp::now()), 1u);
+    // One interval apart: two calls in the same microsecond would find the
+    // task not due yet.
+    timestamp when(timestamp::now());
+    ASSERT_EQ(tm.execute(when), 1u);
+    when.add_useconds(1);
+    ASSERT_EQ(tm.execute(when), 1u);
+    when.add_useconds(1);
+    ASSERT_EQ(tm.execute(when), 1u);
   }
 
   {
