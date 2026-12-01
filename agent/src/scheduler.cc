@@ -144,8 +144,14 @@ void scheduler::_start() {
   _next_send_time_point = std::chrono::system_clock::now();
   _check_time_step =
       time_step(_next_send_time_point, std::chrono::milliseconds(100));
-  update(_conf);
   _start_custom_checks_watcher();
+  // reversed mode: called from a gRPC thread; update() touches the checks and
+  // the event_handler_enable singleton, so it runs on the io_context thread
+  asio::post(*_io_context, [me = shared_from_this()]() {
+    if (me->_alive) {
+      me->update(me->_conf);
+    }
+  });
 }
 
 /**
