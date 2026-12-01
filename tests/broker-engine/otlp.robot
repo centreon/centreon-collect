@@ -387,6 +387,40 @@ OTLP_MAPPING_RELOAD
     Ctn Wait For Otlp Point    robot-host    robot.cpu.percent    27
     Ctn Log OTLP Step    check    robot_cpu=27% still exported as robot.cpu.percent=27
 
+OTLP_DEBUG_FORK_VARIANTS
+    [Documentation]    Debug only, not to be merged.
+    ...    Given the gRPC fork guard is neutralised
+    ...    When processes are started in several ways while the collector is restarted
+    ...    Then the number of aborted children of each way is logged
+    [Tags]    MON-217065
+    ${cert}    Set Variable    ${EtcRoot}/centreon-broker/otlp-debug.crt
+    ${key}    Set Variable    ${EtcRoot}/centreon-broker/otlp-debug.key
+    @{openssl}    Create List    openssl    req    -new    -newkey    rsa:2048    -days    365    -nodes    -x509
+    ...    -keyout    ${key}    -out    ${cert}    -subj    /CN=localhost
+    # A: Robot /bin/true. B: same, 100ms after the collector start. B2: same, collector kept 100ms.
+    # C: Robot openssl. D: subprocess /bin/true. E: subprocess openssl.
+    FOR    ${variant}    IN    A    B    B2    C    D    E
+        ${failures}    Set Variable    ${0}
+        FOR    ${i}    IN RANGE    100
+            Ctn Start Otlp Collector    ${BROKER_LOG}/otlp.jsonl
+            IF    '${variant}' == 'B'    Sleep    100ms
+            IF    '${variant}' in ['A', 'B', 'B2']
+                ${result}    Run Process    /bin/true
+                ${rc}    Set Variable    ${result.rc}
+            ELSE IF    '${variant}' == 'C'
+                ${result}    Run Process    @{openssl}
+                ${rc}    Set Variable    ${result.rc}
+            ELSE IF    '${variant}' == 'D'
+                ${rc}    Ctn Debug Spawn    /bin/true
+            ELSE
+                ${rc}    Ctn Debug Spawn    @{openssl}
+            END
+            IF    '${variant}' == 'B2'    Sleep    100ms
+            ${failures}    Evaluate    ${failures} + (1 if ${rc} != 0 else 0)
+        END
+        Log    fork variant ${variant}: ${failures} failures out of 100    WARN
+    END
+
 OTLP_ROBOT_STARTS_PROCESSES
     [Documentation]    Scenario: Robot still starts processes while it hosts the collector
     ...    Given the collector listens in the Robot process

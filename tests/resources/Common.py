@@ -416,6 +416,17 @@ def ctn_create_key_and_certificate(host: str, key: str, cert: str, with_san: boo
             f"openssl could not create {' and '.join(expected)}, code {result.returncode}: {result.stdout}")
 
 
+def ctn_debug_spawn(*command):
+    """Debug only, not to be merged: run a command with subprocess, out of the
+    Process library of Robot.
+
+    Returns:
+        int: the exit code, negative when a signal killed the child.
+    """
+    return subprocess.run(list(command), stdin=DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT).returncode
+
+
 def ctn_create_certificate(host: str, cert: str):
     ctn_create_key_and_certificate(host, "", cert)
 
