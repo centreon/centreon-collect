@@ -25,4 +25,11 @@ if _previous is None:
 else:
     os.environ[_NAME] = _previous
 
+# Private API, absent from some gRPC versions: checked only where it exists.
+_fork_support_enabled = getattr(
+    sys.modules.get("grpc._cython.cygrpc"), "is_fork_support_enabled", None)
+if _fork_support_enabled is not None and _fork_support_enabled():
+    raise ImportError(
+        "gRPC kept its fork handlers despite GRPC_ENABLE_FORK_SUPPORT=0")
+
 __all__ = ["grpc"]
