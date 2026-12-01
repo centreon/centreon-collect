@@ -137,6 +137,8 @@ void open_telemetry::_reload() {
     }
     _agent_reverse_client->update(_conf->get_centreon_agent_config());
   }
+
+  centreon_agent::agent_impl_base::reset_event_handler();
   // push new configuration to connected agents
   centreon_agent::agent_impl_base::all_agent_calc_and_send_config_if_needed(
       _conf->get_centreon_agent_config());

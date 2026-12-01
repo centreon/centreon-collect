@@ -737,10 +737,13 @@ void agent_impl<bireactor_class>::_enable_event_handler(uint64_t host_id,
   {
     absl::MutexLock l(_protect);
     if (_last_sent_config) {
+      // the last sent config may still be serialized by gRPC: update a copy
+      _last_sent_config =
+          std::make_shared<agent::MessageToAgent>(*_last_sent_config);
       if (!host_id && !service_id) {
         _last_sent_config->mutable_config()->set_event_handler_enabled(enable);
       } else {
-        for (auto serv :
+        for (auto& serv :
              *_last_sent_config->mutable_config()->mutable_services()) {
           if (serv.host_id() == host_id && serv.service_id() == service_id) {
             serv.set_event_handler_enabled(enable);
