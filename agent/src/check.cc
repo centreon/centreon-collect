@@ -569,9 +569,10 @@ void check::_run_command(const std::string& raw_cmd) {
                          {"$SERVICEATTEMPT$", attempt}},
                         &command_line);
   if (_command_executor) {
-    SPDLOG_LOGGER_DEBUG(_logger,
-                        "schedule event handler for service {} if allowed",
-                        _service.service_description());
+    SPDLOG_LOGGER_DEBUG(
+        _logger, "service {} ({}/{}): schedule event handler, {} {} attempt {}",
+        _service.service_description(), _service.host_id(),
+        _service.service_id(), status, state_type, attempt);
     _command_executor(command_line, shared_from_this());
   }
 }

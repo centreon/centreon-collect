@@ -364,6 +364,11 @@ void scheduler::on_engine_request(const engine_to_agent_request_ptr& request) {
   } else if (request->has_force_check()) {
     force_check(request);
   } else if (request->has_enable_event_handler()) {
+    SPDLOG_LOGGER_DEBUG(
+        _logger, "event handlers of {}/{} {} by engine",
+        request->enable_event_handler().host_id(),
+        request->enable_event_handler().service_id(),
+        request->enable_event_handler().enable() ? "enabled" : "disabled");
     event_handler_enable::instance().set(
         request->enable_event_handler().host_id(),
         request->enable_event_handler().service_id(),
@@ -1141,9 +1146,17 @@ std::shared_ptr<check> scheduler::default_check_builder(
     // a malformed command line (unbalanced quote...) must not escape the
     // builder: it is also called for event handlers, inside a completion
     // handler run by io_context
-    SPDLOG_LOGGER_ERROR(logger, "service {} command {}: bad command line: {}",
-                        service.service_description(), service.command_name(),
-                        e.what());
+    if (event_handler_cmd_line.empty()) {
+      SPDLOG_LOGGER_ERROR(logger, "service {} command {}: bad command line: {}",
+                          service.service_description(), service.command_name(),
+                          e.what());
+    } else {
+      SPDLOG_LOGGER_ERROR(logger,
+                          "service {} ({}/{}): bad event handler command "
+                          "line: {}",
+                          service.service_description(), service.host_id(),
+                          service.service_id(), e.what());
+    }
     return check_dummy::load(
         io_context, logger, first_start_expected, service,
         fmt::format("bad command line: {}", e.what()), conf, std::move(handler),
@@ -1172,6 +1185,12 @@ std::shared_ptr<check> scheduler::default_check_builder(
 void scheduler::_run_event_handler(const std::string& command_line,
                                    const std::shared_ptr<check>& service) {
   if (service->get_conf() != _conf) {
+    SPDLOG_LOGGER_DEBUG(
+        _logger,
+        "service {} ({}/{}): check of a previous configuration, event handler "
+        "dropped",
+        service->get_service_description(), service->get_host_id(),
+        service->get_service_id());
     return;
   }
   time_step next_slot(_check_time_step);
@@ -1183,12 +1202,25 @@ void scheduler::_run_event_handler(const std::string& command_line,
         _io_context, _logger, next_slot.value(), service->get_service(),
         service->get_conf(),
         [me = weak_from_this()](
-            const check::pointer& checker, unsigned,
+            const check::pointer& checker, unsigned status,
             const std::list<com::centreon::common::perfdata>&,
-            const std::list<std::string>&) {
+            const std::list<std::string>& outputs) {
           auto sched = me.lock();
-          if (sched && sched->_conf == checker->get_conf() &&
-              sched->_active_check > 0)
+          if (!sched)
+            return;
+          SPDLOG_LOGGER_DEBUG(sched->_logger,
+                              "service {} ({}/{}): event handler ended, "
+                              "status {}",
+                              checker->get_service_description(),
+                              checker->get_host_id(), checker->get_service_id(),
+                              status);
+          // a failure output may embed the command line: TRACE only
+          SPDLOG_LOGGER_TRACE(sched->_logger,
+                              "service {} ({}/{}): event handler output: {}",
+                              checker->get_service_description(),
+                              checker->get_host_id(), checker->get_service_id(),
+                              outputs.empty() ? "" : outputs.front());
+          if (sched->_conf == checker->get_conf() && sched->_active_check > 0)
             --sched->_active_check;
         },
         std::make_shared<checks_statistics>(), _credentials_decrypt,

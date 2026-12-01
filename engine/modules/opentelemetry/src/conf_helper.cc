@@ -91,6 +91,12 @@ static bool _fill_service_event_handler(
       global ? global_service_event_handler_ptr : serv.get_event_handler_ptr();
 
   if (!cmd) {
+    SPDLOG_LOGGER_WARN(
+        logger,
+        "service {}: event handler command {} not found, not "
+        "sent to the agent",
+        serv.name(),
+        event_handler_command.substr(0, event_handler_command.find('!')));
     return false;
   }
 
@@ -110,10 +116,11 @@ static bool _fill_service_event_handler(
                              whitelist_cache)) {
     SPDLOG_LOGGER_ERROR(
         logger,
-        "service {}: this command cannot be executed because of "
+        "service {}: event handler {} cannot be executed because of "
         "security restrictions on the poller. A whitelist has "
         "been defined, and it does not include this command.",
-        serv.name());
+        serv.name(),
+        event_handler_command.substr(0, event_handler_command.find('!')));
     SPDLOG_LOGGER_DEBUG(logger,
                         "service {}: event handler {} not allowed by whitelist",
                         serv.name(), event_handler_command);
@@ -159,6 +166,12 @@ static bool _fill_host_event_handler(
   auto cmd =
       global ? global_host_event_handler_ptr : host.get_event_handler_ptr();
   if (!cmd) {
+    SPDLOG_LOGGER_WARN(
+        logger,
+        "host {}: event handler command {} not found, not sent "
+        "to the agent",
+        host.name(),
+        event_handler_command.substr(0, event_handler_command.find('!')));
     return false;
   }
 
@@ -169,11 +182,13 @@ static bool _fill_host_event_handler(
   process_macros_r(macros, raw_cmdline, cmdline,
                    STRIP_ILLEGAL_MACRO_CHARS | ESCAPE_MACRO_CHARS);
   if (!allowed_by_white_list(cmdline, host.name(), whitelist_cache)) {
-    SPDLOG_LOGGER_ERROR(logger,
-                        "host {}: this command cannot be executed because of "
-                        "security restrictions on the poller. A whitelist has "
-                        "been defined, and it does not include this command.",
-                        host.name());
+    SPDLOG_LOGGER_ERROR(
+        logger,
+        "host {}: event handler {} cannot be executed because of "
+        "security restrictions on the poller. A whitelist has "
+        "been defined, and it does not include this command.",
+        host.name(),
+        event_handler_command.substr(0, event_handler_command.find('!')));
     SPDLOG_LOGGER_DEBUG(logger,
                         "host {}: event handler {} not allowed by whitelist",
                         host.name(), event_handler_command);

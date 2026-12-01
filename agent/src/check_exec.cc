@@ -120,8 +120,10 @@ void check_exec::start_check(const duration& timeout) {
   }
   const duration effective_timeout = get_custom_timeout().value_or(timeout);
 
-  std::string_view event_handler =
-      get_event_handler_checker() ? "event handler " : "";
+  // an event handler pseudo check carries the Service of the check, so
+  // get_command_line() is the check command, not the handler
+  const std::string to_execute =
+      get_event_handler_checker() ? "event handler" : get_command_line();
 
   try {
     auto proc = std::make_shared<com::centreon::common::process<false>>(
@@ -147,23 +149,22 @@ void check_exec::start_check(const duration& timeout) {
     if (get_credentials_decrypt()) {
       _process_args->clear_unencrypted_args();
     }
-    SPDLOG_LOGGER_ERROR(_logger, " {}serv {} fail to execute {}: {}",
-                        event_handler, get_service_description(),
-                        get_command_line(), e.code().message());
-    asio::post(*_io_context,
-               [me = check::shared_from_this(),
-                start_check_index = _get_running_check_index(), e]() {
-                 me->on_completion(
-                     start_check_index, e_status::unknown,
-                     std::list<com::centreon::common::perfdata>(),
-                     {fmt::format("Fail to execute {} : {}",
-                                  me->get_command_line(), e.code().message())});
-               });
+    SPDLOG_LOGGER_ERROR(_logger, " serv {} fail to execute {}: {}",
+                        get_service_description(), to_execute,
+                        e.code().message());
+    asio::post(*_io_context, [me = check::shared_from_this(),
+                              start_check_index = _get_running_check_index(), e,
+                              to_execute]() {
+      me->on_completion(start_check_index, e_status::unknown,
+                        std::list<com::centreon::common::perfdata>(),
+                        {fmt::format("Fail to execute {} : {}", to_execute,
+                                     e.code().message())});
+    });
   } catch (const std::exception& e) {
     std::string output =
-        fmt::format("Fail to execute {} : {}", get_command_line(), e.what());
-    SPDLOG_LOGGER_ERROR(_logger, " {}serv {} {}", event_handler,
-                        get_service_description(), output);
+        fmt::format("Fail to execute {} : {}", to_execute, e.what());
+    SPDLOG_LOGGER_ERROR(_logger, " serv {} {}", get_service_description(),
+                        output);
     asio::post(*_io_context, [me = check::shared_from_this(),
                               start_check_index = _get_running_check_index(),
                               output]() {

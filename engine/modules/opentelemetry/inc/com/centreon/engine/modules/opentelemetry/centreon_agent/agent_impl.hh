@@ -131,9 +131,9 @@ class agent_impl_base : public std::enable_shared_from_this<agent_impl_base> {
 
   static void force_check(uint64_t host_id, uint64_t serv_id);
 
-  static void enable_event_handler(uint64_t host_id,
-                                   uint64_t service_id,
-                                   bool enable)
+  static size_t enable_event_handler(uint64_t host_id,
+                                     uint64_t service_id,
+                                     bool enable)
       ABSL_LOCKS_EXCLUDED(*_instances_m);
 
   static void reset_event_handler() ABSL_LOCKS_EXCLUDED(*_instances_m) {
