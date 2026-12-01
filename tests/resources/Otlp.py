@@ -9,6 +9,7 @@ probe value, not just a resource name, so exports from earlier steps cannot
 satisfy a later assertion. The JSONL capture is kept for failure diagnosis.
 """
 
+import grpc_no_fork  # noqa: F401
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 import json

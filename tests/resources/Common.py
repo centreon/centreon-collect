@@ -20,6 +20,7 @@
 # a cbd instance. It is useful to test the validity of BBDO packets sent by
 # centengine.
 
+import grpc_no_fork  # noqa: F401
 import jwt
 from robot.api import logger
 from subprocess import getoutput, run, Popen, DEVNULL, PIPE, STDOUT
