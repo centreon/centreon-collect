@@ -7,7 +7,8 @@
     This script downloads the latest Centreon Monitoring Agent installer from GitHub
     and executes it with the specified parameters.
 .PARAMETER Version
-    The version tag to use. Available options: "25.10-latest" or "24.10-latest" (default: "25.10-latest")
+    The version series to install, for example "26.10", "25.10" or "24.10" (default: "26.10").
+    "-latest" is appended when missing. The latest released agent of the series is installed.
 .PARAMETER Token
     Authentication token. If not provided or empty, the script will prompt for it.
 .PARAMETER Endpoint
@@ -56,8 +57,8 @@
     .\install-centreon-agent.ps1 -Token "mytoken" -Endpoint "https://centreon.example.com" -HostName "myhost" -LogLevel "info"
     Full installation with custom hostname and log level.
 .EXAMPLE
-    .\install-centreon-agent.ps1 -Version "24.10-latest" -Endpoint "https://centreon.example.com" -HostName "myhost"
-    Installation using a specific version (24.10-latest instead of default 25.10-latest).
+    .\install-centreon-agent.ps1 -Version "24.10" -Endpoint "https://centreon.example.com" -HostName "myhost"
+    Installation using a specific version series (24.10 instead of the default 26.10).
 .EXAMPLE
     .\install-centreon-agent.ps1 -Endpoint "h:1" -LogFile "C:\Program Files\Centreon\agent.log"
     A value with spaces must be quoted. From cmd.exe (powershell -File ...), use double quotes: single quotes do not quote there.
