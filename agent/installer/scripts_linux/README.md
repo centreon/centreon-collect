@@ -127,6 +127,8 @@ sudo -E ./install_cma.sh -e "poller.example.com:4317" -t "auth-token"
 
 Create a token at: https://github.com/settings/tokens (no special permissions needed for public repositories)
 
+Any GitHub API error (rate limit, network failure, HTTP error) stops the installation with the URL and the HTTP status: the script never installs an agent picked from a partial tag list.
+
 ### Dry-Run Mode
 
 Preview what the script will do without making changes:
