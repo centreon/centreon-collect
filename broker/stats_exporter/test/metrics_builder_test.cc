@@ -172,6 +172,60 @@ TEST_F(stats_exporter_metrics_builder_test, sql_connection_is_an_attribute) {
   EXPECT_EQ(points("centreon.broker.sql.connection.waiting_tasks").size(), 2u);
 }
 
+TEST_F(stats_exporter_metrics_builder_test, pollers_and_their_summary) {
+  poller_record ok;
+  ok.id = 2;
+  ok.name = "poller-2";
+  ok.version = "26.10.0";
+  ok.last_heartbeat = k_now - 20;
+  ok.health = poller_health::ok;
+  poller_record down;
+  down.id = 3;
+  down.name = "poller-3";
+  down.health = poller_health::disconnected;
+  snapshot.pollers.pollers = {ok, down};
+
+  peer_record peer;
+  peer.poller_id = 3;
+  peer.poller_name = "poller-3";
+  peer.broker_name = "module3";
+  peer.type = "engine";
+  peer.connected = false;
+  snapshot.pollers.peers = {peer};
+  build();
+
+  const absl::flat_hash_map<std::string, std::string> p2{
+      {"centreon.poller.id", "2"}};
+  EXPECT_EQ(int_value("centreon.poller.heartbeat.age", p2), 20);
+  EXPECT_EQ(int_value("centreon.poller.heartbeat.last_received", p2),
+            k_now - 20);
+  EXPECT_EQ(int_value("centreon.poller.running", p2), 1);
+  auto info = points("centreon.poller.info", p2);
+  ASSERT_EQ(info.size(), 1u);
+  EXPECT_EQ(attributes(info[0]->attributes())["centreon.engine.version"],
+            "26.10.0");
+  EXPECT_TRUE(
+      points("centreon.poller.heartbeat.age", {{"centreon.poller.id", "3"}})
+          .empty())
+      << "no heartbeat received, no age";
+  EXPECT_TRUE(
+      points("centreon.poller.info", {{"centreon.poller.id", "3"}}).empty())
+      << "version unknown, no info";
+
+  const absl::flat_hash_map<std::string, std::string> p3{
+      {"centreon.poller.id", "3"},
+      {"centreon.peer.name", "module3"},
+      {"centreon.peer.type", "engine"}};
+  EXPECT_EQ(int_value("centreon.poller.connected", p3), 0);
+  EXPECT_TRUE(points("centreon.poller.connected_since").empty());
+
+  EXPECT_EQ(int_value("centreon.pollers", {{"state", "ok"}}), 1);
+  EXPECT_EQ(int_value("centreon.pollers", {{"state", "disconnected"}}), 1);
+  EXPECT_EQ(int_value("centreon.pollers", {{"state", "stale"}}), 0)
+      << "every state is exported, so that a 0 is visible";
+  EXPECT_EQ(int_value("centreon.pollers", {{"state", "stopped"}}), 0);
+}
+
 TEST_F(stats_exporter_metrics_builder_test, export_failures_by_status_code) {
   build();
   EXPECT_EQ(metric("centreon.broker.stats_exporter.export.failures"), nullptr)
@@ -185,6 +239,6 @@ TEST_F(stats_exporter_metrics_builder_test, export_failures_by_status_code) {
 
 TEST_F(stats_exporter_metrics_builder_test, counts_the_datapoints) {
   build();
-  /* process.uptime and thread_pool.size */
-  EXPECT_EQ(nb_points, 2u);
+  /* process.uptime, thread_pool.size and the four centreon.pollers states */
+  EXPECT_EQ(nb_points, 6u);
 }

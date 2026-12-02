@@ -36,6 +36,9 @@ struct exporter_config {
   uint32_t export_interval = 30;
   /* Deadline of an export, in seconds. */
   uint32_t export_timeout = 10;
+  /* A poller whose last heartbeat is older than this many seconds is stale.
+   * Engine sends one every instance_heartbeat_interval, 30 s by default. */
+  uint32_t stale_after = 90;
 };
 
 }  // namespace com::centreon::broker::stats_exporter

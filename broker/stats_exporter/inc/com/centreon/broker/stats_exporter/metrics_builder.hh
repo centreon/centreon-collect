@@ -35,6 +35,7 @@ struct broker_snapshot {
   size_t pool_size = 0;
   ProcessingStats processing;
   SqlManagerStats sql;
+  registry_snapshot pollers;
   /* Failed exports since start, by gRPC status code. */
   absl::flat_hash_map<int, uint64_t> export_failures;
 };

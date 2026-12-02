@@ -26,6 +26,23 @@ using namespace com::centreon::broker;
 using namespace com::centreon::broker::stats_exporter;
 
 /**
+ * @brief The peers of the peer registry, with their type in lower case.
+ */
+std::vector<peer_view> live_source::peers() const {
+  std::vector<peer_view> retval;
+  for (const auto& p : config::applier::state::instance().connected_peers()) {
+    peer_view& v = retval.emplace_back();
+    v.poller_id = p.poller_id;
+    v.poller_name = p.poller_name;
+    v.broker_name = p.broker_name;
+    v.type = absl::AsciiStrToLower(
+        com::centreon::common::PeerType_Name(p.peer_type));
+    v.connected_since = p.connected_since;
+  }
+  return retval;
+}
+
+/**
  * @brief Copies of the processing and SQL manager statistics; each getter of
  * stats::center takes its lock.
  */
