@@ -133,6 +133,7 @@ function test_args_to_registry ([string] $exe_path, [string[]] $exe_args, $expec
 
     if ($read_success -ne 1) {
         Write-Host "fail to read expected registry values in 10s installer output: $process_output"
+        show_last_setup_log
         exit 1
     }
 }
@@ -305,6 +306,31 @@ function show_last_setup_log() {
     }
 }
 
+function wait_uninstall_done() {
+    <#
+    .SYNOPSIS
+    Waits at most 60s for the end of an uninstallation. Returns $true if it ended.
+
+    .DESCRIPTION
+    unins000.exe hands the uninstallation over to a copy of itself and exits before it ends: the copy then
+    removes the agent registry keys and, last, unins000.exe.
+    #>
+    for (($i = 0); $i -lt 60; $i++) {
+        $key_found = $true
+        try {
+            Get-Item -Path HKLM:\Software\Centreon\CentreonMonitoringAgent -ErrorAction Stop | Out-Null
+        }
+        catch {
+            $key_found = $false
+        }
+        if (!$key_found -and ![System.IO.File]::Exists("C:\Program Files\Centreon\unins000.exe")) {
+            return $true
+        }
+        Start-Sleep -Seconds 1
+    }
+    return $false
+}
+
 function start_plugin_holder() {
     <#
     .SYNOPSIS
@@ -391,9 +417,16 @@ function test_update_and_uninstall_with_plugin_in_use() {
     $holder = start_plugin_holder
     $process_info = Start-Process -PassThru "C:\Program Files\Centreon\unins000.exe" "/VERYSILENT /FULL"
     Wait-Process -Id $process_info.Id
-    Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue
     if ($process_info.ExitCode -ne 0) {
+        Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue
         Write-Host "bad uninstaller exit code"
+        exit 1
+    }
+    # the holder keeps the file open until the uninstallation ends, and the next install must not start before
+    $uninstall_done = wait_uninstall_done
+    Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue
+    if (!$uninstall_done) {
+        Write-Host "uninstallation not ended after 60s"
         exit 1
     }
     test_args_to_registry $installer_exepath $exe_args $expected "CentreonMonitoringAgent"
@@ -407,6 +440,10 @@ function test_update_and_uninstall_with_plugin_in_use() {
     Wait-Process -Id $process_info.Id
     if ($process_info.ExitCode -ne 0) {
         Write-Host "bad uninstaller exit code"
+        exit 1
+    }
+    if (!(wait_uninstall_done)) {
+        Write-Host "uninstallation not ended after 60s"
         exit 1
     }
     if ([System.Io.File]::Exists($plugin_path)) {
