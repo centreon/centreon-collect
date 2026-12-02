@@ -1,0 +1,36 @@
+name: "centreon-broker-stats-exporter"
+arch: "${ARCH}"
+platform: "linux"
+version_schema: "none"
+version: "${VERSION}"
+release: "${RELEASE}${DIST}"
+section: "default"
+priority: "optional"
+maintainer: "Centreon <contact@centreon.com>"
+description: |
+  This module of Centreon Broker exports the health of Broker and of the
+  pollers it receives (connections, heartbeats, versions, queues, SQL
+  connections) to an OpenTelemetry collector using OTLP/gRPC.
+  Commit: @COMMIT_HASH@
+vendor: "Centreon"
+homepage: "https://www.centreon.com"
+license: "Apache-2.0"
+
+contents:
+  - src: "../../build/broker/lib/15-stats_exporter.so"
+    dst: "/usr/share/centreon/lib/centreon-broker/"
+
+overrides:
+  rpm:
+    depends:
+      - centreon-broker-core = ${VERSION}-${RELEASE}${DIST}
+  deb:
+    depends:
+      - centreon-broker-core (= ${VERSION}-${RELEASE}${DIST})
+
+rpm:
+  summary: Export Centreon Broker and poller health to an OpenTelemetry collector.
+  compression: zstd
+  signature:
+    key_file: ${RPM_SIGNING_KEY_FILE}
+    key_id: ${RPM_SIGNING_KEY_ID}

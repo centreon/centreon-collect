@@ -1415,6 +1415,45 @@ TEST(parser, uid_overrides_poller_id_2) {
   ASSERT_EQ(s.original_poller_id(), 2ULL);
 }
 
+/* An output of type stats_exporter loads 15-stats_exporter.so. */
+TEST(parser, statsExporterOutput) {
+  std::string config_file(misc::temp_path());
+  FILE* f = fopen(config_file.c_str(), "w");
+  ASSERT_TRUE(f);
+  std::string data{
+      "{\n"
+      "  \"centreonBroker\": {\n"
+      "    \"broker_id\": 1,\n"
+      "    \"broker_name\": \"central-broker-master\",\n"
+      "    \"poller_id\": 1,\n"
+      "    \"poller_name\": \"Central\",\n"
+      "    \"output\": [\n"
+      "      {\n"
+      "        \"name\": \"central-stats-exporter\",\n"
+      "        \"type\": \"stats_exporter\",\n"
+      "        \"endpoint\": \"localhost:4317\",\n"
+      "        \"export_interval\": 15\n"
+      "      }\n"
+      "    ]\n"
+      "  }\n"
+      "}\n"};
+  ASSERT_EQ(fwrite(data.c_str(), data.size(), 1, f), 1u);
+  fclose(f);
+
+  config::parser p;
+  config::state s{p.parse(config_file, false)};
+  ::remove(config_file.c_str());
+
+  ASSERT_EQ(s.endpoints().size(), 1u);
+  const config::endpoint& ep = s.endpoints().front();
+  ASSERT_EQ(ep.type, "stats_exporter");
+  ASSERT_EQ(ep.params.at("endpoint"), "localhost:4317");
+  ASSERT_EQ(ep.params.at("export_interval"), "15");
+  const auto& modules = s.module_list();
+  ASSERT_NE(std::find(modules.begin(), modules.end(), "15-stats_exporter.so"),
+            modules.end());
+}
+
 /* The top-level stats_exporter key of the 2023 exporter is accepted but
  * ignored: it no longer loads a module that does not exist. */
 TEST(parser, statsExporterLegacyKeyIgnored) {
