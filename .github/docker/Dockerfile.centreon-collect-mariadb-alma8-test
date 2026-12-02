@@ -48,6 +48,9 @@ dnf --best install -y \
     sudo \
     zstd
 
+# Requires of the packages under test: the robot jobs install them offline
+dnf install -y gnutls libgcrypt libssh2 lua mariadb-connector-c openssl-libs perl-interpreter sudo zlib
+
 alternatives --set python3 /usr/bin/python3.11
 
 dnf clean all

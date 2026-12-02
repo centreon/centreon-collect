@@ -37,11 +37,12 @@ if [ ! -f /etc/ssh/ssh_host_rsa_key ]; then
   ssh-keygen -t dsa -N '' -f /etc/ssh/ssh_host_dsa_key
 fi
 
-/usr/sbin/sshd -D  &
+# daemons do not hold the stdio of docker exec, or the step would not end
+/usr/sbin/sshd -D > /dev/null 2>&1 &
 
 if [ $database_type == 'mysql' ]; then
     echo "########################### Start MySQL ######################################"
-    /usr/sbin/mysqldtoto --user=root &
+    /usr/sbin/mysqldtoto --user=root > /dev/null 2>&1 &
 else
     echo "########################### Start MariaDB ######################################"
     if [ "$distrib" = "ALMALINUX" ]; then
@@ -54,29 +55,12 @@ else
 fi
 
 
-echo "########################## Install centreon collect ###########################"
-echo "Installation..."
-if [ "$distrib" = "ALMALINUX" ]; then
-  rm -f ./*-selinux-*.rpm # avoid to install selinux packages which are dependent to centreon-common-selinux
-  # retry on transient mirror errors (SSL errors, broken repomd.xml);
-  # skip an unreadable system repository: the packages under test are local files
-  for attempt in 1 2 3 4 5; do
-    dnf clean all
-    if dnf install -y --setopt=retries=5 --setopt=timeout=60 --setopt=skip_if_unavailable=True ./*.rpm; then
-      break
-    fi
-    if [ "$attempt" -eq 5 ]; then
-      echo "dnf install failed after $attempt attempts" >&2
-      exit 1
-    fi
-    echo "dnf install failed (attempt $attempt), retrying in $((attempt * 15))s" >&2
-    sleep $((attempt * 15))
-  done
-else
-  apt-get update
-  apt-get install -y ./*.deb
-fi
-
+# the packages under test are installed beforehand by collect-install-packages.sh,
+# so the install no longer gives the database time to start: wait for it (bounded)
+for _ in $(seq 1 60); do
+  mysql -e 'SELECT 1' > /dev/null 2>&1 && break
+  sleep 1
+done
 
 ulimit -c unlimited
 
@@ -87,9 +71,6 @@ fi
 
 #remove git dubious ownership
 /usr/bin/git config --global --add safe.directory $PWD
-
-echo "###### git clone opentelemetry-proto  #######"
-git clone --depth=1 --single-branch https://github.com/open-telemetry/opentelemetry-proto.git opentelemetry-proto
 
 echo "##### Starting tests #####"
 cd tests
