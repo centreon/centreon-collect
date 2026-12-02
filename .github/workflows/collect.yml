@@ -47,6 +47,7 @@ on:
     - cron: "30 0 * * 1-5"
   pull_request:
     paths:
+      - ".github/workflows/robot-test.yml"
       - ".version"
       - ".version.centreon-collect"
       - bbdo/**
