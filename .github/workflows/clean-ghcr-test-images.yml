@@ -30,22 +30,33 @@ jobs:
           - centreon-collect-mariadb-noble-test
           - centreon-collect-mariadb-noble-arm64-test
     steps:
-      # keeps the most recent versions; a deleted tag is pushed again by robot-test.yml when needed
+      # Deletes a version only if it is not among the 10 most recent, is older than 30 days
+      # and has no branch-* tag. branch-<branch> tags are moved by ghcr-tag-test-image-branch.sh,
+      # so the images still used by long-lived branches are kept. A deleted tag that is needed
+      # again is copied back from the internal registry by robot-test.yml.
       - name: Delete old versions of ${{ matrix.image }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PACKAGE: ${{ matrix.image }}
           KEEP: 10
+          MIN_AGE_DAYS: 30
         run: |
           set -euo pipefail
           API="orgs/centreon/packages/container/$PACKAGE/versions"
-          if ! versions=$(gh api --paginate "$API?per_page=100" --jq '.[] | [.created_at, .id] | @tsv'); then
+          if ! versions=$(gh api --paginate "$API?per_page=100" --jq '.[] | [.created_at, .id, (.metadata.container.tags | join(","))] | @tsv'); then
             echo "Package $PACKAGE not found or not readable, skipping"
             exit 0
           fi
-          echo "$versions" | sort -r | tail -n +"$((KEEP + 1))" | while IFS=$'\t' read -r created id; do
+          cutoff=$(date -u -d "-$MIN_AGE_DAYS days" +%Y-%m-%dT%H:%M:%SZ)
+          echo "$versions" | sort -r | tail -n +"$((KEEP + 1))" | while IFS=$'\t' read -r created id tags; do
             [[ -n "$id" ]] || continue
-            echo "Deleting $PACKAGE version $id ($created)"
-            gh api -X DELETE "$API/$id"
+            if [[ ",$tags," == *",branch-"* ]]; then
+              echo "Keeping $PACKAGE version $id ($created, $tags): used by a long-lived branch"
+            elif [[ "$created" > "$cutoff" ]]; then
+              echo "Keeping $PACKAGE version $id ($created, $tags): younger than $MIN_AGE_DAYS days"
+            else
+              echo "Deleting $PACKAGE version $id ($created, $tags)"
+              gh api -X DELETE "$API/$id"
+            fi
           done
         shell: bash

@@ -150,6 +150,16 @@ jobs:
             ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/${{ env.IMAGE_NAME }}:${{ needs.get-environment.outputs.test_img_version }}
             ghcr.io/centreon/${{ env.IMAGE_NAME }}:${{ needs.get-environment.outputs.test_img_version }}
 
+      # only protects the image from the ghcr cleanup, never fails the job
+      - name: Tag image with its long-lived branch
+        continue-on-error: true
+        env:
+          GHCR_REF: ghcr.io/centreon/${{ env.IMAGE_NAME }}:${{ needs.get-environment.outputs.test_img_version }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: bash .github/scripts/ghcr-tag-test-image-branch.sh
+        shell: bash
 
   set-skip-label:
     needs: [get-environment, dockerize]
