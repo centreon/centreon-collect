@@ -51,7 +51,7 @@ bool factory::has_endpoint(const config::endpoint& cfg,
  * @param cfg endpoint configuration
  * @return the parsed configuration
  * @throw msg_fmt if endpoint is missing, a value is malformed, a TLS file
- * cannot be read, or export_interval or export_timeout is 0
+ * cannot be read, or export_interval, export_timeout or stale_after is 0
  */
 exporter_config::pointer factory::parse_config(const config::endpoint& cfg) {
   auto conf = std::make_shared<exporter_config>();
@@ -60,11 +60,13 @@ exporter_config::pointer factory::parse_config(const config::endpoint& cfg) {
       get_uint(cfg, "export_interval", conf->export_interval, k_module);
   conf->export_timeout =
       get_uint(cfg, "export_timeout", conf->export_timeout, k_module);
+  conf->stale_after = get_uint(cfg, "stale_after", conf->stale_after, k_module);
 
   for (const auto& [key, value] :
-       std::array<std::pair<std::string_view, uint32_t>, 2>{
+       std::array<std::pair<std::string_view, uint32_t>, 3>{
            {{"export_interval", conf->export_interval},
-            {"export_timeout", conf->export_timeout}}})
+            {"export_timeout", conf->export_timeout},
+            {"stale_after", conf->stale_after}}})
     if (value == 0)
       throw msg_fmt("{}: '{}' must be > 0 for endpoint '{}'", k_module, key,
                     cfg.name);

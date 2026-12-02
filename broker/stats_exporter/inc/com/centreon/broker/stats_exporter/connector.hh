@@ -21,15 +21,18 @@
 
 #include "com/centreon/broker/io/endpoint.hh"
 #include "com/centreon/broker/stats_exporter/exporter_config.hh"
+#include "com/centreon/broker/stats_exporter/poller_registry.hh"
 
 namespace com::centreon::broker::stats_exporter {
 
 /**
- * @brief Endpoint of a stats_exporter output.
+ * @brief Endpoint of a stats_exporter output. It owns the poller registry,
+ * so that the registry survives a reopening of the stream.
  */
 class connector : public io::endpoint {
   const exporter_config::pointer _conf;
   const time_t _start_time;
+  poller_registry::pointer _registry;
 
  public:
   explicit connector(const exporter_config::pointer& conf);

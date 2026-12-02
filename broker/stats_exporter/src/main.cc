@@ -33,6 +33,19 @@ extern "C" {
 char const* broker_module_version = CENTREON_BROKER_VERSION;
 
 /**
+ * @brief Return an array with modules needed for this one to work.
+ *
+ * The neb module registers the Instance and InstanceStatus events this
+ * module consumes and keeps in its cache.
+ *
+ * @return An array of const char*
+ */
+const char* const* broker_module_parents() {
+  constexpr static const char* retval[]{"10-neb.so", nullptr};
+  return retval;
+}
+
+/**
  *  Module deinitialization routine.
  */
 bool broker_module_deinit() {

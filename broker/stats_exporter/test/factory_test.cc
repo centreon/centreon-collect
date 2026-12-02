@@ -64,13 +64,16 @@ TEST(stats_exporter_factory_test, defaults) {
   EXPECT_FALSE(conf->grpc->is_crypted());
   EXPECT_EQ(conf->export_interval, 30u);
   EXPECT_EQ(conf->export_timeout, 10u);
+  EXPECT_EQ(conf->stale_after, 90u);
 }
 
 TEST(stats_exporter_factory_test, values_are_read) {
-  auto conf = factory::parse_config(
-      make_cfg({{"export_interval", "15"}, {"export_timeout", "5"}}));
+  auto conf = factory::parse_config(make_cfg({{"export_interval", "15"},
+                                              {"export_timeout", "5"},
+                                              {"stale_after", "120"}}));
   EXPECT_EQ(conf->export_interval, 15u);
   EXPECT_EQ(conf->export_timeout, 5u);
+  EXPECT_EQ(conf->stale_after, 120u);
 }
 
 TEST(stats_exporter_factory_test, endpoint_is_required) {
@@ -82,7 +85,7 @@ TEST(stats_exporter_factory_test, endpoint_is_required) {
 }
 
 TEST(stats_exporter_factory_test, invalid_values_name_the_key) {
-  for (const char* key : {"export_interval", "export_timeout"}) {
+  for (const char* key : {"export_interval", "export_timeout", "stale_after"}) {
     std::string e = error_of(make_cfg({{key, "soon"}}));
     EXPECT_NE(e.find(key), std::string::npos) << e;
     EXPECT_NE(e.find("stats_exporter"), std::string::npos) << e;

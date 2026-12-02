@@ -19,6 +19,7 @@
 #include "com/centreon/broker/stats_exporter/stream.hh"
 
 #include "com/centreon/broker/exceptions/shutdown.hh"
+#include "com/centreon/broker/neb/internal.hh"
 #include "com/centreon/broker/stats_exporter/metrics_builder.hh"
 
 using namespace com::centreon::broker;
@@ -28,6 +29,7 @@ using namespace com::centreon::broker::stats_exporter;
  * @brief Construct the stream; start() arms its timer.
  *
  * @param conf endpoint configuration
+ * @param registry poller registry of the endpoint
  * @param source what is read from Broker at each export
  * @param exporter where requests are sent
  * @param io_context context of the export timer
@@ -35,6 +37,7 @@ using namespace com::centreon::broker::stats_exporter;
  * @param start_time Broker time of the start of Broker
  */
 stream::stream(const exporter_config::pointer& conf,
+               const poller_registry::pointer& registry,
                const std::shared_ptr<broker_source>& source,
                const std::shared_ptr<otlp::exporter_base>& exporter,
                const std::shared_ptr<asio::io_context>& io_context,
@@ -42,6 +45,7 @@ stream::stream(const exporter_config::pointer& conf,
                time_t start_time)
     : io::stream("stats_exporter"),
       _conf(conf),
+      _registry(registry),
       _source(source),
       _exporter(exporter),
       _logger(logger),
@@ -89,7 +93,7 @@ void stream::_on_timer(const boost::system::error_code& ec) {
 }
 
 /**
- * @brief Gather a snapshot of Broker and send it, unless
+ * @brief Gather a snapshot of Broker and of the pollers and send it, unless
  * the previous export is still in flight.
  *
  * The exporter is called without the lock held: its completion callback
@@ -122,6 +126,8 @@ bool stream::export_now() {
     s.identity = _source->identity();
     s.pool_size = _source->pool_size();
     _source->stats(&s.processing, &s.sql);
+    _registry->observe_peers(_source->peers());
+    s.pollers = _registry->snapshot(s.now, _conf->stale_after);
     request = metrics_builder::build(s, &nb_points);
   } catch (...) {
     absl::MutexLock l(_protect);
@@ -129,8 +135,9 @@ bool stream::export_now() {
     throw;
   }
 
-  SPDLOG_LOGGER_DEBUG(_logger, "stats_exporter: exporting {} datapoints",
-                      nb_points);
+  SPDLOG_LOGGER_DEBUG(_logger,
+                      "stats_exporter: exporting {} datapoints, {} pollers",
+                      nb_points, s.pollers.pollers.size());
   _exporter->export_async(
       std::move(request), nb_points,
       [me = weak_from_this()](const ::grpc::Status& status,
@@ -170,14 +177,28 @@ bool stream::read(std::shared_ptr<io::data>& d,
 }
 
 /**
- * @brief The endpoint asks for no event; one received anyway is acknowledged
- * at once.
+ * @brief Feed the poller registry with an Instance or InstanceStatus event.
  *
  * @param d event
- * @return 1
+ * @return 1: the event is stored in the registry
  */
 int stream::write(const std::shared_ptr<io::data>& d) {
-  validate(d, get_name());
+  if (!validate(d, get_name()))
+    return 1;
+
+  const time_t now = std::time(nullptr);
+  switch (d->type()) {
+    case neb::pb_instance::static_type():
+      _registry->on_instance(
+          std::static_pointer_cast<neb::pb_instance>(d)->obj());
+      break;
+    case neb::pb_instance_status::static_type():
+      _registry->on_instance_status(
+          std::static_pointer_cast<neb::pb_instance_status>(d)->obj(), now);
+      break;
+    default:
+      break;
+  }
   return 1;
 }
 
@@ -216,4 +237,5 @@ void stream::statistics(nlohmann::json& tree) const {
     failures += count;
   tree["export_failures"] = failures;
   tree["export_inflight"] = _inflight;
+  tree["pollers_known"] = _registry->size();
 }

@@ -20,6 +20,7 @@
 #define CCB_STATS_EXPORTER_BROKER_SOURCE_HH
 
 #include "broker.pb.h"
+#include "com/centreon/broker/stats_exporter/poller_registry.hh"
 
 namespace com::centreon::broker::stats_exporter {
 
@@ -43,6 +44,8 @@ class broker_source {
  public:
   virtual ~broker_source() = default;
 
+  /** @brief The BBDO peers connected now. */
+  virtual std::vector<peer_view> peers() const = 0;
   /** @brief A copy of the muxer and SQL statistics, taken under their lock. */
   virtual void stats(ProcessingStats* processing,
                      SqlManagerStats* sql) const = 0;
@@ -57,6 +60,7 @@ class broker_source {
  */
 class live_source : public broker_source {
  public:
+  std::vector<peer_view> peers() const override;
   void stats(ProcessingStats* processing, SqlManagerStats* sql) const override;
   size_t pool_size() const override;
   broker_identity identity() const override;

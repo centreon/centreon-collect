@@ -1,5 +1,5 @@
 *** Settings ***
-Documentation       Broker stats_exporter output: Broker health exported to a Python OTLP collector.
+Documentation       Broker stats_exporter output: Broker and poller health exported to a Python OTLP collector.
 ...                 Run from tests/ after ./init-proto.sh. Requires Broker's stats_exporter module.
 
 Resource            ../resources/import.resource
@@ -12,6 +12,30 @@ Test Tags           broker    engine    stats_exporter    MON-209753
 
 
 *** Test Cases ***
+BESE_POLLERS_OK
+    [Documentation]    Scenario: Connected pollers are exported healthy
+    ...    Given a central Broker with a stats_exporter output and two pollers
+    ...    When both pollers are started
+    ...    Then centreon.pollers reports 2 pollers ok
+    ...    And each poller is exported connected, running, with its Engine version and a heartbeat
+    ...    And Broker exports its own uptime
+    Ctn Start Stats Exporter Stack
+    ${result}    Ctn Wait For Otlp Metric    centreon.pollers    2    ${{ {"state": "ok"} }}    60
+    Should Be True    ${result}    Both pollers should be exported ok.
+    FOR    ${name}    IN    Poller0    Poller1
+        ${poller}    Create Dictionary    centreon.poller.name=${name}
+        ${result}    Ctn Wait For Otlp Metric    centreon.poller.connected    1    ${poller}    30
+        Should Be True    ${result}    ${name} should be exported connected.
+        ${result}    Ctn Wait For Otlp Metric    centreon.poller.running    1    ${poller}    30
+        Should Be True    ${result}    ${name} should be exported running.
+        ${result}    Ctn Wait For Otlp Metric    centreon.poller.info    1    ${poller}    30
+        Should Be True    ${result}    ${name} should be exported with its Engine version.
+        ${result}    Ctn Wait For Otlp Metric    centreon.poller.heartbeat.age    ${None}    ${poller}    60
+        Should Be True    ${result}    ${name} should be exported with the age of its last heartbeat.
+    END
+    ${result}    Ctn Wait For Otlp Metric    process.uptime    timeout=30
+    Should Be True    ${result}    Broker should export its uptime.
+
 BESE_BROKER_STOPPED
     [Documentation]    Scenario: A stopped Broker is detected by the silence of its metrics
     ...    Given Broker exports process.uptime every second
@@ -45,7 +69,7 @@ BESE_TLS_EXPORT
 
 *** Keywords ***
 Ctn Config Stats Exporter Stack
-    [Documentation]    Given two pollers
+    [Documentation]    Given two pollers sending a heartbeat every 5 s
     ...    And a central Broker whose only output is a stats_exporter to the local collector, exporting every second
     Ctn Stop Processes
     Ctn Clear Retention
@@ -65,6 +89,7 @@ Ctn Config Stats Exporter Stack
     Ctn Broker Config Log    central    core    debug
     FOR    ${poller}    IN RANGE    2
         Ctn Broker Config Output Set    module${poller}    central-module-master-output    retry_interval    1
+        Ctn Engine Config Set Value    ${poller}    instance_heartbeat_interval    5    True
     END
 
 Ctn Start Stats Exporter Stack

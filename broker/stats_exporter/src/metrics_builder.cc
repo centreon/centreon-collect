@@ -101,6 +101,84 @@ class scope_writer {
   uint64_t points() const { return _points; }
 };
 
+void set_poller_attributes(NumberDataPoint* p,
+                           uint64_t poller_id,
+                           const std::string& poller_name) {
+  set_attribute(p->add_attributes(), "centreon.poller.id",
+                static_cast<int64_t>(poller_id));
+  if (!poller_name.empty())
+    set_attribute(p->add_attributes(), "centreon.poller.name", poller_name);
+}
+
+void set_peer_attributes(NumberDataPoint* p, const peer_record& peer) {
+  set_poller_attributes(p, peer.poller_id, peer.poller_name);
+  set_attribute(p->add_attributes(), "centreon.peer.name", peer.broker_name);
+  set_attribute(p->add_attributes(), "centreon.peer.type", peer.type);
+}
+
+void add_poller_metrics(scope_writer& w, const broker_snapshot& s) {
+  for (const auto& peer : s.pollers.peers) {
+    auto* p = w.gauge("centreon.poller.connected",
+                      "1 while the BBDO peer is connected to this Broker", "1");
+    set_peer_attributes(p, peer);
+    p->set_as_int(peer.connected ? 1 : 0);
+
+    if (peer.connected) {
+      p = w.gauge("centreon.poller.connected_since",
+                  "Time the BBDO peer connected, Unix seconds", "s");
+      set_peer_attributes(p, peer);
+      p->set_as_int(peer.connected_since);
+    }
+  }
+
+  absl::flat_hash_map<poller_health, int64_t> per_health{
+      {poller_health::ok, 0},
+      {poller_health::stale, 0},
+      {poller_health::disconnected, 0},
+      {poller_health::stopped, 0}};
+  for (const auto& poller : s.pollers.pollers) {
+    ++per_health[poller.health];
+
+    auto* p = w.gauge("centreon.poller.running",
+                      "1 while Engine announces it is running", "1");
+    set_poller_attributes(p, poller.id, poller.name);
+    p->set_as_int(poller.running ? 1 : 0);
+
+    if (poller.last_heartbeat) {
+      p = w.gauge("centreon.poller.heartbeat.last_received",
+                  "Time Broker received the last heartbeat (InstanceStatus) "
+                  "of the poller, Unix seconds",
+                  "s");
+      set_poller_attributes(p, poller.id, poller.name);
+      p->set_as_int(poller.last_heartbeat);
+
+      p = w.gauge("centreon.poller.heartbeat.age",
+                  "Seconds since Broker received the last heartbeat of the "
+                  "poller",
+                  "s");
+      set_poller_attributes(p, poller.id, poller.name);
+      p->set_as_int(s.now - poller.last_heartbeat);
+    }
+
+    if (!poller.version.empty()) {
+      p = w.gauge("centreon.poller.info",
+                  "Always 1; its attributes describe the poller", "1");
+      set_poller_attributes(p, poller.id, poller.name);
+      set_attribute(p->add_attributes(), "centreon.engine.version",
+                    poller.version);
+      p->set_as_int(1);
+    }
+  }
+
+  for (const auto& [health, count] : per_health) {
+    auto* p = w.gauge("centreon.pollers",
+                      "Number of pollers known by this Broker, per health",
+                      "{poller}");
+    set_attribute(p->add_attributes(), "state", to_string(health));
+    p->set_as_int(count);
+  }
+}
+
 void add_broker_metrics(scope_writer& w, const broker_snapshot& s) {
   auto* p = w.gauge("process.uptime", "Seconds since Broker started", "s");
   p->set_as_double(static_cast<double>(s.now - s.start_time));
@@ -182,6 +260,7 @@ void add_broker_metrics(scope_writer& w, const broker_snapshot& s) {
  * The resource identifies this Broker: service.name centreon-broker,
  * service.namespace centreon, service.instance.id its broker name,
  * service.version, centreon.broker.poller.id and centreon.broker.poller.name.
+ * The datapoint attributes centreon.poller.* name the monitored pollers.
  *
  * @param snapshot data of the export
  * @param nb_points if not null, set to the number of datapoints
@@ -211,6 +290,7 @@ metrics_builder::ExportRequest metrics_builder::build(
 
   scope_writer w(scope, snapshot.now, snapshot.start_time);
   add_broker_metrics(w, snapshot);
+  add_poller_metrics(w, snapshot);
   if (nb_points)
     *nb_points = w.points();
   return request;

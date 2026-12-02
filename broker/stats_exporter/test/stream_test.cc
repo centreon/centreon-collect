@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 
 #include "com/centreon/broker/exceptions/shutdown.hh"
+#include "com/centreon/broker/neb/internal.hh"
 #include "common/log_v2/log_v2.hh"
 
 using namespace com::centreon::broker;
@@ -51,6 +52,9 @@ class fake_exporter : public otlp::exporter_base {
 
 class fake_source : public broker_source {
  public:
+  std::vector<peer_view> connected;
+
+  std::vector<peer_view> peers() const override { return connected; }
   void stats(ProcessingStats* processing, SqlManagerStats*) const override {
     (*processing->mutable_muxers())["central-sql"].set_total_events(7);
   }
@@ -64,6 +68,7 @@ class stats_exporter_stream_test : public ::testing::Test {
  protected:
   std::shared_ptr<fake_exporter> exporter;
   std::shared_ptr<fake_source> source;
+  poller_registry::pointer registry;
   std::shared_ptr<asio::io_context> io_context;
   std::shared_ptr<stream> s;
 
@@ -71,10 +76,11 @@ class stats_exporter_stream_test : public ::testing::Test {
     exporter = std::make_shared<fake_exporter>();
     source = std::make_shared<fake_source>();
     auto logger = log_v2::instance().get(log_v2::STATS);
+    const time_t now = std::time(nullptr);
+    registry = std::make_shared<poller_registry>(now);
     io_context = std::make_shared<asio::io_context>();
-    s = std::make_shared<stream>(std::make_shared<exporter_config>(), source,
-                                 exporter, io_context, logger,
-                                 std::time(nullptr));
+    s = std::make_shared<stream>(std::make_shared<exporter_config>(), registry,
+                                 source, exporter, io_context, logger, now);
   }
 
   void TearDown() override { s->stop(); }
@@ -104,12 +110,41 @@ class stats_exporter_stream_test : public ::testing::Test {
 
 }  // namespace
 
-TEST_F(stats_exporter_stream_test, source_feeds_the_export) {
+TEST_F(stats_exporter_stream_test, instance_events_feed_the_export) {
+  auto instance = std::make_shared<neb::pb_instance>();
+  instance->mut_obj().set_instance_id(2);
+  instance->mut_obj().set_name("poller-2");
+  instance->mut_obj().set_running(true);
+  instance->mut_obj().set_version("26.10.0");
+  EXPECT_EQ(s->write(instance), 1) << "acknowledged at once";
+
+  auto status = std::make_shared<neb::pb_instance_status>();
+  status->mut_obj().set_instance_id(2);
+  EXPECT_EQ(s->write(status), 1);
+
   ASSERT_TRUE(s->export_now());
   ASSERT_EQ(exporter->calls.size(), 1u);
   const auto& r = exporter->calls[0].request;
+  EXPECT_EQ(value(r, "centreon.pollers", "state", "ok"), 1);
+  EXPECT_GE(value(r, "centreon.poller.heartbeat.age"), 0);
   EXPECT_EQ(value(r, "centreon.broker.muxer.queued_events"), 7);
   EXPECT_EQ(value(r, "centreon.broker.thread_pool.size"), 3);
+}
+
+TEST_F(stats_exporter_stream_test, peers_are_read_at_each_export) {
+  source->connected = {{2, "poller-2", "module2", "engine", 100}};
+  ASSERT_TRUE(s->export_now());
+  EXPECT_EQ(value(exporter->calls[0].request, "centreon.poller.connected",
+                  "centreon.peer.name", "module2"),
+            1);
+
+  source->connected.clear();
+  ASSERT_TRUE(s->export_now());
+  const auto& r = exporter->calls[1].request;
+  EXPECT_EQ(
+      value(r, "centreon.poller.connected", "centreon.peer.name", "module2"),
+      0);
+  EXPECT_EQ(value(r, "centreon.pollers", "state", "disconnected"), 1);
 }
 
 TEST_F(stats_exporter_stream_test, one_export_in_flight) {
@@ -146,9 +181,9 @@ TEST_F(stats_exporter_stream_test, stream_is_write_only) {
 TEST_F(stats_exporter_stream_test, timer_exports_every_interval) {
   auto conf = std::make_shared<exporter_config>();
   conf->export_interval = 1;
-  auto timed = std::make_shared<stream>(conf, source, exporter, io_context,
-                                        log_v2::instance().get(log_v2::STATS),
-                                        std::time(nullptr));
+  auto timed = std::make_shared<stream>(
+      conf, registry, source, exporter, io_context,
+      log_v2::instance().get(log_v2::STATS), std::time(nullptr));
   timed->start();
   /* Bounded by the deadline: the run stops at the first export. */
   const auto deadline =
