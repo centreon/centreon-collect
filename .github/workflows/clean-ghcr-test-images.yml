@@ -30,8 +30,7 @@ on:
     - cron: "0 6 * * 0"
 
 jobs:
-  # the image names are derived from the build matrix of docker-collect-testing.yml (same formula as
-  # its IMAGE_NAME): no list to maintain here. GITHUB_TOKEN cannot list the org packages (HTTP 400).
+  # image names from the docker-collect-testing.yml build matrix (same formula as its IMAGE_NAME)
   list-images:
     if: github.repository == 'centreon/centreon-collect'
     runs-on: ubuntu-26.04
@@ -66,15 +65,12 @@ jobs:
       matrix:
         image: ${{ fromJson(needs.list-images.outputs.images) }}
     steps:
-      # Deletes a version only if it is not among the 10 most recent, is older than 30 days
-      # and has no branch-* tag. branch-<branch> tags are moved by ghcr-tag-test-image-branch.sh,
-      # so the images still used by long-lived branches are kept. A deleted tag that is needed
-      # again is copied back from the internal registry by robot-test.yml.
+      # keeps the 10 most recent, those younger than 30 days and those tagged branch-*
       - name: Delete old versions of ${{ matrix.image }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PACKAGE: ${{ matrix.image }}
-          # schedule: no inputs, so real deletion with the defaults
+          # schedule: no inputs, real run with the defaults
           DRY_RUN: ${{ inputs.dry_run == true }}
           KEEP: ${{ inputs.keep || '10' }}
           MIN_AGE_DAYS: ${{ inputs.min_age_days || '30' }}
