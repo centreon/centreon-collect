@@ -44,7 +44,7 @@ dnf install --best -y \
     zstd
 
 # Requires of the packages under test: the robot jobs install them offline
-dnf install -y gnutls libgcrypt libssh2 logrotate lua openssl-libs perl-interpreter sudo zlib
+dnf install -y gnutls libgcrypt libssh2 lua openssl-libs perl-interpreter sudo zlib
 
 echo "install robot and dependencies"
 pip3.11 install -U setuptools wheel
