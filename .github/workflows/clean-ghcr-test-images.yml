@@ -2,6 +2,30 @@ name: clean-ghcr-test-images
 
 on:
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only list the versions that would be deleted"
+        type: boolean
+        default: true
+      keep:
+        description: "Number of most recent versions always kept"
+        type: string
+        default: "10"
+      min_age_days:
+        description: "Versions younger than this are always kept"
+        type: string
+        default: "30"
+  workflow_call:
+    inputs:
+      dry_run:
+        type: boolean
+        default: true
+      keep:
+        type: string
+        default: "10"
+      min_age_days:
+        type: string
+        default: "30"
   schedule:
     - cron: "0 6 * * 0"
 
@@ -38,8 +62,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PACKAGE: ${{ matrix.image }}
-          KEEP: 10
-          MIN_AGE_DAYS: 30
+          # schedule: no inputs, so real deletion with the defaults
+          DRY_RUN: ${{ inputs.dry_run == true }}
+          KEEP: ${{ inputs.keep || '10' }}
+          MIN_AGE_DAYS: ${{ inputs.min_age_days || '30' }}
         run: |
           set -euo pipefail
           API="orgs/centreon/packages/container/$PACKAGE/versions"
@@ -55,8 +81,12 @@ jobs:
             elif [[ "$created" > "$cutoff" ]]; then
               echo "Keeping $PACKAGE version $id ($created, $tags): younger than $MIN_AGE_DAYS days"
             else
-              echo "Deleting $PACKAGE version $id ($created, $tags)"
-              gh api -X DELETE "$API/$id"
+              if [[ "$DRY_RUN" == "true" ]]; then
+                echo "Would delete $PACKAGE version $id ($created, $tags)"
+              else
+                echo "Deleting $PACKAGE version $id ($created, $tags)"
+                gh api -X DELETE "$API/$id"
+              fi
             fi
           done
         shell: bash
