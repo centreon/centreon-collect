@@ -36,6 +36,49 @@ BESE_POLLERS_OK
     ${result}    Ctn Wait For Otlp Metric    process.uptime    timeout=30
     Should Be True    ${result}    Broker should export its uptime.
 
+BESE_POLLER_STOPPED
+    [Documentation]    Scenario: A poller stopped cleanly is a graceful disconnection
+    ...    Given two pollers exported ok
+    ...    When Engine of Poller1 is stopped with SIGTERM
+    ...    Then Poller1 is exported disconnected, not running, with one graceful disconnection
+    ...    And centreon.pollers reports 1 poller ok and 1 poller stopped
+    Ctn Start Stats Exporter Stack
+    ${result}    Ctn Wait For Otlp Metric    centreon.pollers    2    ${{ {"state": "ok"} }}    60
+    Should Be True    ${result}    Both pollers should be exported ok.
+    Send Signal To Process    SIGTERM    e1
+    ${process}    Wait For Process    e1    timeout=60s
+    Should Not Be Equal    ${process}    ${None}    Engine of Poller1 should stop.
+    ${poller}    Create Dictionary    centreon.poller.name=Poller1
+    ${result}    Ctn Wait For Otlp Metric    centreon.poller.connected    0    ${poller}    30
+    Should Be True    ${result}    Poller1 should be exported disconnected.
+    ${result}    Ctn Wait For Otlp Metric    centreon.poller.running    0    ${poller}    30
+    Should Be True    ${result}    Poller1 should be exported not running.
+    ${graceful}    Create Dictionary    centreon.poller.name=Poller1    reason=graceful
+    ${result}    Ctn Wait For Otlp Metric    centreon.poller.disconnections    1    ${graceful}    30
+    Should Be True    ${result}    Poller1 should count one graceful disconnection.
+    ${result}    Ctn Wait For Otlp Metric    centreon.pollers    1    ${{ {"state": "stopped"} }}    30
+    Should Be True    ${result}    One poller should be exported stopped.
+    ${result}    Ctn Wait For Otlp Metric    centreon.pollers    1    ${{ {"state": "ok"} }}    30
+    Should Be True    ${result}    One poller should stay ok.
+
+BESE_POLLER_KILLED
+    [Documentation]    Scenario: A poller killed is an abnormal disconnection
+    ...    Given two pollers exported ok
+    ...    When Engine of Poller0 is killed with SIGKILL
+    ...    Then Poller0 is exported disconnected with one abnormal disconnection
+    ...    And centreon.pollers reports 1 poller disconnected
+    Ctn Start Stats Exporter Stack
+    ${result}    Ctn Wait For Otlp Metric    centreon.pollers    2    ${{ {"state": "ok"} }}    60
+    Should Be True    ${result}    Both pollers should be exported ok.
+    Send Signal To Process    SIGKILL    e0
+    ${process}    Wait For Process    e0    timeout=60s
+    Should Not Be Equal    ${process}    ${None}    Engine of Poller0 should be killed.
+    ${abnormal}    Create Dictionary    centreon.poller.name=Poller0    reason=abnormal
+    ${result}    Ctn Wait For Otlp Metric    centreon.poller.disconnections    1    ${abnormal}    60
+    Should Be True    ${result}    Poller0 should count one abnormal disconnection.
+    ${result}    Ctn Wait For Otlp Metric    centreon.pollers    1    ${{ {"state": "disconnected"} }}    30
+    Should Be True    ${result}    One poller should be exported disconnected.
+
 BESE_BROKER_STOPPED
     [Documentation]    Scenario: A stopped Broker is detected by the silence of its metrics
     ...    Given Broker exports process.uptime every second

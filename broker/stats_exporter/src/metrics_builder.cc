@@ -129,6 +129,18 @@ void add_poller_metrics(scope_writer& w, const broker_snapshot& s) {
       set_peer_attributes(p, peer);
       p->set_as_int(peer.connected_since);
     }
+
+    const std::array<std::pair<std::string_view, uint64_t>, 2> reasons{
+        {{"graceful", peer.graceful}, {"abnormal", peer.abnormal}}};
+    for (const auto& [reason, count] : reasons) {
+      p = w.counter("centreon.poller.disconnections",
+                    "Disconnections of the BBDO peer since Broker started; "
+                    "graceful when the poller announced its stop first",
+                    "{disconnection}");
+      set_peer_attributes(p, peer);
+      set_attribute(p->add_attributes(), "reason", reason);
+      p->set_as_int(static_cast<int64_t>(count));
+    }
   }
 
   absl::flat_hash_map<poller_health, int64_t> per_health{

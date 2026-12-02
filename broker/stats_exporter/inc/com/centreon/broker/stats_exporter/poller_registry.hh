@@ -52,10 +52,15 @@ struct peer_view {
 };
 
 /**
- * @brief A peer seen since this Broker started, connected or not.
+ * @brief A peer seen since this Broker started, connected or not, with its
+ * disconnections.
  */
 struct peer_record : peer_view {
   bool connected = false;
+  /* Disconnections after the poller announced its stop. */
+  uint64_t graceful = 0;
+  /* Disconnections without a stop announced first: crash, kill, network. */
+  uint64_t abnormal = 0;
 };
 
 /**
@@ -72,6 +77,8 @@ struct poller_record {
   /* Broker time of the last InstanceStatus received. Broker time, not the
    * poller's last_alive, so that a clock skew does not hide a silence. */
   time_t last_heartbeat = 0;
+  /* Broker time of the last Instance event with running = false. */
+  time_t last_stop = 0;
   /* Set by poller_registry::snapshot. */
   poller_health health = poller_health::ok;
 };
@@ -102,15 +109,18 @@ class poller_registry {
   /* Broker time when the registry was created: no poller is stale before
    * stale_after seconds after it. */
   const time_t _start;
+  const std::shared_ptr<spdlog::logger> _logger;
 
   poller_record& _poller(uint64_t id) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_protect);
+  void _disconnected(peer_record& peer) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_protect);
 
  public:
   using pointer = std::shared_ptr<poller_registry>;
 
-  explicit poller_registry(time_t start);
+  poller_registry(time_t start, const std::shared_ptr<spdlog::logger>& logger);
 
-  void on_instance(const Instance& instance) ABSL_LOCKS_EXCLUDED(_protect);
+  void on_instance(const Instance& instance, time_t now)
+      ABSL_LOCKS_EXCLUDED(_protect);
   void on_instance_status(const InstanceStatus& status, time_t now)
       ABSL_LOCKS_EXCLUDED(_protect);
   void observe_peers(const std::vector<peer_view>& peers)

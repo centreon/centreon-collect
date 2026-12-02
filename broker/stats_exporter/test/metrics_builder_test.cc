@@ -191,6 +191,8 @@ TEST_F(stats_exporter_metrics_builder_test, pollers_and_their_summary) {
   peer.broker_name = "module3";
   peer.type = "engine";
   peer.connected = false;
+  peer.abnormal = 2;
+  peer.graceful = 1;
   snapshot.pollers.peers = {peer};
   build();
 
@@ -218,6 +220,17 @@ TEST_F(stats_exporter_metrics_builder_test, pollers_and_their_summary) {
       {"centreon.peer.type", "engine"}};
   EXPECT_EQ(int_value("centreon.poller.connected", p3), 0);
   EXPECT_TRUE(points("centreon.poller.connected_since").empty());
+  auto abnormal = points("centreon.poller.disconnections",
+                         {{"centreon.poller.id", "3"}, {"reason", "abnormal"}});
+  ASSERT_EQ(abnormal.size(), 1u);
+  EXPECT_EQ(abnormal[0]->as_int(), 2);
+  EXPECT_EQ(abnormal[0]->start_time_unix_nano(), k_start * 1000000000ull);
+  const Metric* disconnections = metric("centreon.poller.disconnections");
+  ASSERT_TRUE(disconnections->has_sum());
+  EXPECT_TRUE(disconnections->sum().is_monotonic());
+  EXPECT_EQ(int_value("centreon.poller.disconnections",
+                      {{"centreon.poller.id", "3"}, {"reason", "graceful"}}),
+            1);
 
   EXPECT_EQ(int_value("centreon.pollers", {{"state", "ok"}}), 1);
   EXPECT_EQ(int_value("centreon.pollers", {{"state", "disconnected"}}), 1);
