@@ -23,17 +23,23 @@ using namespace com::centreon::broker::otlp;
 /**
  * @brief Construct the exporter and its MetricsService stub.
  *
- * The gRPC channel is created by grpc_client_base from conf->grpc.
+ * The gRPC channel is created by grpc_client_base from grpc.
  *
- * @param conf endpoint configuration (gRPC options, export_timeout)
+ * @param grpc gRPC channel options (endpoint, TLS, compression, keepalive)
+ * @param export_timeout deadline of an Export call, in seconds
  * @param logger
+ * @param module name of the module using the exporter, prefix of its logs
  */
-otlp_exporter::otlp_exporter(const otlp_config::pointer& conf,
-                             const std::shared_ptr<spdlog::logger>& logger)
-    : com::centreon::common::grpc::grpc_client_base(conf->grpc, logger),
+otlp_exporter::otlp_exporter(
+    const com::centreon::common::grpc::grpc_config::pointer& grpc,
+    uint32_t export_timeout,
+    const std::shared_ptr<spdlog::logger>& logger,
+    std::string module)
+    : com::centreon::common::grpc::grpc_client_base(grpc, logger),
       _stub(::opentelemetry::proto::collector::metrics::v1::MetricsService::
                 NewStub(_channel)),
-      _conf(conf) {}
+      _export_timeout(export_timeout),
+      _module(std::move(module)) {}
 
 /**
  * @brief Send a batch with a unary MetricsService::Export call, without waiting
@@ -55,21 +61,21 @@ void otlp_exporter::export_async(ExportRequest&& request,
   call->request = std::move(request);
   call->nb_data = nb_data;
   call->ctx.set_deadline(std::chrono::system_clock::now() +
-                         std::chrono::seconds(_conf->export_timeout));
+                         std::chrono::seconds(_export_timeout));
 
   auto logger = get_logger();
   _stub->async()->Export(
       &call->ctx, &call->request, &call->response,
-      [call, cb = std::move(cb), logger](const ::grpc::Status& status) {
+      [call, cb = std::move(cb), logger,
+       module = _module](const ::grpc::Status& status) {
         if (!status.ok()) {
-          SPDLOG_LOGGER_ERROR(logger,
-                              "otlp: export of {} datapoints failed: {}",
-                              call->nb_data, status.error_message());
+          SPDLOG_LOGGER_ERROR(logger, "{}: export of {} datapoints failed: {}",
+                              module, call->nb_data, status.error_message());
         } else if (call->response.has_partial_success() &&
                    call->response.partial_success().rejected_data_points() >
                        0) {
           SPDLOG_LOGGER_ERROR(
-              logger, "otlp: collector rejected {} datapoints: {}",
+              logger, "{}: collector rejected {} datapoints: {}", module,
               call->response.partial_success().rejected_data_points(),
               call->response.partial_success().error_message());
         }

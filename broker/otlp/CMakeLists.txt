@@ -29,13 +29,31 @@ include_directories(inc
   ${CMAKE_SOURCE_DIR}/common/grpc/inc
 )
 
+# OTLP transport: the gRPC exporter and the endpoint parameter readers, shared
+# with the stats_exporter module. Static and position independent, so that each
+# module links its own copy; the protobuf messages stay in
+# pb_open_telemetry_lib, registered once.
+add_library(otlp_transport STATIC
+  ${SRC_DIR}/endpoint_params.cc
+  ${SRC_DIR}/otlp_exporter.cc
+  ${INC_DIR}/endpoint_params.hh
+  ${INC_DIR}/otlp_exporter.hh
+)
+set_target_properties(otlp_transport PROPERTIES POSITION_INDEPENDENT_CODE ON)
+add_dependencies(otlp_transport pb_otel_grpc_lib)
+target_link_libraries(otlp_transport
+  pb_otel_grpc_lib
+  centreon_grpc
+  centreon_common
+  fmt::fmt)
+target_precompile_headers(otlp_transport PRIVATE precomp_inc/precomp.hh)
+
 # Sources.
 set(SOURCES
   ${SRC_DIR}/connector.cc
   ${SRC_DIR}/factory.cc
   ${SRC_DIR}/host_metadata_store.cc
   ${SRC_DIR}/mapping_provider.cc
-  ${SRC_DIR}/otlp_exporter.cc
   ${SRC_DIR}/request_builder.cc
   ${SRC_DIR}/resource_enricher.cc
   ${SRC_DIR}/semconv_mapping.cc
@@ -50,7 +68,6 @@ set(HEADERS
   ${INC_DIR}/host_metadata_store.hh
   ${INC_DIR}/mapping_provider.hh
   ${INC_DIR}/otlp_config.hh
-  ${INC_DIR}/otlp_exporter.hh
   ${INC_DIR}/request_builder.hh
   ${INC_DIR}/resource_enricher.hh
   ${INC_DIR}/semconv_mapping.hh
@@ -73,6 +90,7 @@ set_target_properties("${OTLP}" PROPERTIES PREFIX ""
 add_dependencies("${OTLP}" pb_otel_grpc_lib pb_neb_lib global_cache)
 
 target_link_libraries("${OTLP}"
+  otlp_transport
   pb_otel_grpc_lib
   pb_open_telemetry_lib
   global_cache
