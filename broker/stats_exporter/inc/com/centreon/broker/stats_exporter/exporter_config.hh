@@ -39,6 +39,10 @@ struct exporter_config {
   /* A poller whose last heartbeat is older than this many seconds is stale.
    * Engine sends one every instance_heartbeat_interval, 30 s by default. */
   uint32_t stale_after = 90;
+  /* A poller not heard of for this many seconds is forgotten, so that a
+   * poller removed from the configuration stops counting as unhealthy.
+   * 0 keeps pollers forever. */
+  uint32_t forget_after = 7 * 24 * 3600;
 };
 
 }  // namespace com::centreon::broker::stats_exporter
