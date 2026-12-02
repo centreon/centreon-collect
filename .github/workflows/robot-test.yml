@@ -235,7 +235,7 @@ jobs:
           max_attempts: 3
           retry_wait_seconds: 60
           shell: bash
-          command: docker exec --workdir /test_collect robot-test ./.github/scripts/collect-install-packages.sh
+          command: docker exec --workdir /test_collect robot-test timeout 540 ./.github/scripts/collect-install-packages.sh
 
       - name: ${{ matrix.feature == 'connector_ssh/connector_ssh.robot' && format('Test {0} (without privileges)', matrix.feature) || format('Test {0}', matrix.feature) }}
         env:

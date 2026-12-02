@@ -13,7 +13,7 @@ if [ "$ID" = "almalinux" ]; then
   fi
   echo "::warning::offline install failed, a dependency is missing from the test image"
   dnf clean metadata
-  dnf install -y --setopt=retries=5 --setopt=timeout=60 --setopt=skip_if_unavailable=True ./*.rpm
+  dnf install -y --setopt=retries=2 --setopt=timeout=60 --setopt=skip_if_unavailable=True ./*.rpm
 else
   if apt-get install -y ./*.deb; then
     exit 0
