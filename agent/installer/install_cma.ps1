@@ -68,7 +68,7 @@
 [CmdletBinding(PositionalBinding=$false)]
 param(
     [Parameter(Mandatory=$false)]
-    [string]$Version = "25.10",
+    [string]$Version = "26.10",
     
     [Parameter(Mandatory=$false)]
     [string]$Token = "",
@@ -144,6 +144,53 @@ function Write-Log {
     Write-Host "[$timestamp] [$Level] $Message"
 }
 
+# Function to get the highest centreon-monitoring-agent-<Series>.<patch> tag
+# whose GitHub release (not a pre-release) holds the Windows installer
+function Get-LatestReleasedCMATag {
+    param(
+        [array]$Tags,
+        [string]$Series
+    )
+
+    $prefix = "centreon-monitoring-agent-$Series."
+    # Each candidate costs an API call (60 per hour without authentication)
+    $maxCandidates = 5
+    $candidates = $Tags | Where-Object { $_.name.StartsWith($prefix) } | ForEach-Object {
+        $patch = $_.name.Substring($prefix.Length)
+        if ($patch -match '^\d+$') {
+            [pscustomobject]@{ Name = $_.name; Patch = [int]$patch }
+        }
+    } | Sort-Object -Property Patch -Descending | Select-Object -First $maxCandidates
+
+    foreach ($candidate in $candidates) {
+        $releaseUrl = "https://api.github.com/repos/$GitHubOwner/$GitHubRepo/releases/tags/$($candidate.Name)"
+        Write-Log "Checking release: $releaseUrl"
+        try {
+            $release = Invoke-RestMethod -Uri $releaseUrl -Method Get -Headers @{
+                "Accept" = "application/vnd.github.v3+json"
+                "User-Agent" = "PowerShell-CentreonInstaller"
+            }
+        }
+        catch {
+            Write-Log "No release for $($candidate.Name): $_" -Level "WARNING"
+            continue
+        }
+
+        if ($release.prerelease) {
+            Write-Log "Release $($candidate.Name) is a pre-release, skipped" -Level "WARNING"
+            continue
+        }
+
+        $assetName = "$($candidate.Name).exe"
+        if ($release.assets | Where-Object { $_.name -eq $assetName }) {
+            return $candidate.Name
+        }
+        Write-Log "Release $($candidate.Name) has no $assetName, skipped" -Level "WARNING"
+    }
+
+    throw "Could not find a released centreon-monitoring-agent for version $Series"
+}
+
 # Function to get the CMA version from a tag
 function Get-CMAVersion {
     param(
@@ -166,7 +213,22 @@ function Get-CMAVersion {
             "Accept" = "application/vnd.github.v3+json"
             "User-Agent" = "PowerShell-CentreonInstaller"
         }
-        $commitSha = $tagResponse.object.sha
+        # An annotated tag points to a tag object, not to the commit that the
+        # tags endpoint reports: follow it (and nested tags) to the commit.
+        $tagObject = $tagResponse.object
+        $maxDepth = 5
+        while ($tagObject.type -eq "tag" -and $maxDepth -gt 0) {
+            Write-Log "Dereferencing annotated tag object: $($tagObject.sha)"
+            $tagObject = (Invoke-RestMethod -Uri $tagObject.url -Method Get -Headers @{
+                "Accept" = "application/vnd.github.v3+json"
+                "User-Agent" = "PowerShell-CentreonInstaller"
+            }).object
+            $maxDepth--
+        }
+        if ($tagObject.type -ne "commit") {
+            throw "Tag $TagName does not resolve to a commit (object type: $($tagObject.type))"
+        }
+        $commitSha = $tagObject.sha
 
         Write-Log "Commit SHA: $commitSha"
         
@@ -214,15 +276,20 @@ function Get-CMAVersion {
         }
         
         # Find the centreon-monitoring-agent tag
-        $cmaTag = $matchingTags | Where-Object { 
+        $cmaTag = $matchingTags | Where-Object {
             $_.name -like "centreon-monitoring-agent-*"
         } | Select-Object -First 1
-        
-        if ($null -eq $cmaTag) {
-            throw "Could not find centreon-monitoring-agent tag for version $TagName"
+
+        if ($null -ne $cmaTag) {
+            $cmaVersion = $cmaTag.name
+        } else {
+            # A release can ship without a new agent: the commit of the -latest
+            # tag then has no centreon-monitoring-agent tag.
+            Write-Log "No centreon-monitoring-agent tag on commit $commitSha, looking for the latest released agent of the series" -Level "WARNING"
+            $series = $TagName -replace '-latest$', ''
+            $cmaVersion = Get-LatestReleasedCMATag -Tags $allTags -Series $series
         }
-        
-        $cmaVersion = $cmaTag.name
+
         Write-Log "Found CMA version: $cmaVersion" -Level "SUCCESS"
         
         return $cmaVersion
