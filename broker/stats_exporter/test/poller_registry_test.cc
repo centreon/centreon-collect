@@ -20,8 +20,11 @@
 
 #include <gtest/gtest.h>
 
+#include "common/log_v2/log_v2.hh"
+
 using namespace com::centreon::broker;
 using namespace com::centreon::broker::stats_exporter;
+using log_v2 = com::centreon::common::log_v2::log_v2;
 
 namespace {
 
@@ -57,13 +60,13 @@ const poller_record& poller(const registry_snapshot& s, uint64_t id) {
 
 class stats_exporter_registry_test : public ::testing::Test {
  protected:
-  poller_registry registry{k_start};
+  poller_registry registry{k_start, log_v2::instance().get(log_v2::STATS)};
 };
 
 }  // namespace
 
 TEST_F(stats_exporter_registry_test, instance_gives_name_version_running) {
-  registry.on_instance(instance(3, true, "26.10.0"));
+  registry.on_instance(instance(3, true, "26.10.0"), k_start + 1);
   auto s = registry.snapshot(k_start + 2, k_stale);
   ASSERT_EQ(s.pollers.size(), 1u);
   EXPECT_EQ(poller(s, 3).name, "poller-3");
@@ -73,7 +76,7 @@ TEST_F(stats_exporter_registry_test, instance_gives_name_version_running) {
 }
 
 TEST_F(stats_exporter_registry_test, no_heartbeat_is_stale_after_grace) {
-  registry.on_instance(instance(3, true));
+  registry.on_instance(instance(3, true), k_start);
   EXPECT_EQ(poller(registry.snapshot(k_start + k_stale, k_stale), 3).health,
             poller_health::ok)
       << "no poller is stale before stale_after seconds after the start";
@@ -91,14 +94,14 @@ TEST_F(stats_exporter_registry_test, heartbeat_keeps_the_poller_ok) {
 }
 
 TEST_F(stats_exporter_registry_test, stopped_poller_is_stopped) {
-  registry.on_instance(instance(3, false));
+  registry.on_instance(instance(3, false), k_start + 1);
   auto s = registry.snapshot(k_start + 2, k_stale);
   EXPECT_FALSE(poller(s, 3).running);
   EXPECT_EQ(poller(s, 3).health, poller_health::stopped);
 }
 
-TEST_F(stats_exporter_registry_test, peer_gone_is_disconnected) {
-  registry.on_instance(instance(3, true));
+TEST_F(stats_exporter_registry_test, peer_gone_without_stop_is_abnormal) {
+  registry.on_instance(instance(3, true), k_start + 1);
   registry.observe_peers({engine_peer(3, k_start + 1)});
   auto s = registry.snapshot(k_start + 3, k_stale);
   ASSERT_EQ(s.peers.size(), 1u);
@@ -109,7 +112,47 @@ TEST_F(stats_exporter_registry_test, peer_gone_is_disconnected) {
   s = registry.snapshot(k_start + 5, k_stale);
   ASSERT_EQ(s.peers.size(), 1u) << "a disconnected peer stays known";
   EXPECT_FALSE(s.peers[0].connected);
+  EXPECT_EQ(s.peers[0].abnormal, 1u);
+  EXPECT_EQ(s.peers[0].graceful, 0u);
   EXPECT_EQ(poller(s, 3).health, poller_health::disconnected);
+}
+
+TEST_F(stats_exporter_registry_test, peer_gone_after_stop_is_graceful) {
+  registry.on_instance(instance(3, true), k_start + 1);
+  registry.observe_peers({engine_peer(3, k_start + 1)});
+  registry.on_instance(instance(3, false), k_start + 10);
+  registry.observe_peers({});
+  auto s = registry.snapshot(k_start + 12, k_stale);
+  EXPECT_EQ(s.peers[0].graceful, 1u);
+  EXPECT_EQ(s.peers[0].abnormal, 0u);
+  EXPECT_EQ(poller(s, 3).health, poller_health::stopped);
+}
+
+TEST_F(stats_exporter_registry_test, reconnection_between_observations) {
+  registry.observe_peers({engine_peer(3, k_start + 1)});
+  registry.observe_peers({engine_peer(3, k_start + 20)});
+  auto s = registry.snapshot(k_start + 31, k_stale);
+  ASSERT_EQ(s.peers.size(), 1u);
+  EXPECT_TRUE(s.peers[0].connected);
+  EXPECT_EQ(s.peers[0].connected_since, k_start + 20);
+  EXPECT_EQ(s.peers[0].abnormal, 1u);
+}
+
+TEST_F(stats_exporter_registry_test, restart_after_announced_stop) {
+  registry.on_instance(instance(3, true), k_start + 1);
+  registry.observe_peers({engine_peer(3, k_start + 1)});
+  registry.on_instance(instance(3, false), k_start + 10);
+  registry.on_instance(instance(3, true), k_start + 15);
+  registry.observe_peers({engine_peer(3, k_start + 15)});
+  auto s = registry.snapshot(k_start + 21, k_stale);
+  EXPECT_EQ(s.peers[0].graceful, 1u);
+  EXPECT_EQ(s.peers[0].abnormal, 0u);
+  EXPECT_EQ(poller(s, 3).health, poller_health::ok);
+
+  /* The stop was before this connection: the next loss is abnormal. */
+  registry.observe_peers({});
+  s = registry.snapshot(k_start + 41, k_stale);
+  EXPECT_EQ(s.peers[0].abnormal, 1u);
 }
 
 TEST_F(stats_exporter_registry_test, peer_makes_its_poller_known) {

@@ -49,7 +49,8 @@ connector::connector(const exporter_config::pointer& conf)
                    _stats_exporter_forbidden_filter),
       _conf(conf),
       _start_time(std::time(nullptr)) {
-  _registry = std::make_shared<poller_registry>(_start_time);
+  _registry = std::make_shared<poller_registry>(
+      _start_time, log_v2::instance().get(log_v2::STATS));
 }
 
 /**

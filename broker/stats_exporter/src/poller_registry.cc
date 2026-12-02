@@ -47,8 +47,11 @@ std::string_view com::centreon::broker::stats_exporter::to_string(
  *
  * @param start Broker time of the start: no poller is stale before
  * stale_after seconds after it
+ * @param logger
  */
-poller_registry::poller_registry(time_t start) : _start(start) {}
+poller_registry::poller_registry(time_t start,
+                                 const std::shared_ptr<spdlog::logger>& logger)
+    : _start(start), _logger(logger) {}
 
 /**
  * @brief The record of a poller, created if needed.
@@ -63,12 +66,38 @@ poller_record& poller_registry::_poller(uint64_t id) {
 }
 
 /**
+ * @brief Count the end of a connection of a peer, graceful if its poller
+ * announced its stop after this connection was opened.
+ *
+ * @param peer a connected peer, marked disconnected
+ */
+void poller_registry::_disconnected(peer_record& peer) {
+  peer.connected = false;
+  auto found = _pollers.find(peer.poller_id);
+  if (found != _pollers.end() && found->second.last_stop &&
+      found->second.last_stop >= peer.connected_since) {
+    ++peer.graceful;
+    SPDLOG_LOGGER_INFO(_logger,
+                       "stats_exporter: peer '{}' of poller {} ('{}') "
+                       "disconnected after its stop",
+                       peer.broker_name, peer.poller_id, peer.poller_name);
+  } else {
+    ++peer.abnormal;
+    SPDLOG_LOGGER_WARN(_logger,
+                       "stats_exporter: peer '{}' of poller {} ('{}') "
+                       "disconnected without announcing a stop",
+                       peer.broker_name, peer.poller_id, peer.poller_name);
+  }
+}
+
+/**
  * @brief Store what an Instance event says of its poller: name, version and
  * whether Engine is running.
  *
  * @param instance
+ * @param now Broker time of the reception
  */
-void poller_registry::on_instance(const Instance& instance) {
+void poller_registry::on_instance(const Instance& instance, time_t now) {
   if (!instance.instance_id())
     return;
   absl::MutexLock l(_protect);
@@ -78,6 +107,8 @@ void poller_registry::on_instance(const Instance& instance) {
   if (!instance.version().empty())
     p.version = instance.version();
   p.running = instance.running();
+  if (!p.running)
+    p.last_stop = now;
 }
 
 /**
@@ -96,26 +127,38 @@ void poller_registry::on_instance_status(const InstanceStatus& status,
 }
 
 /**
- * @brief Record the peers connected now: a known peer that is not among them
- * is disconnected. A peer with a poller id makes its poller known.
+ * @brief Compare the peers connected now with the peers known as connected.
+ *
+ * A known peer that is gone, or whose connection date changed (it
+ * reconnected between two calls), counts one disconnection. A peer with a
+ * poller id makes its poller known.
  *
  * @param peers peers connected now
  */
 void poller_registry::observe_peers(const std::vector<peer_view>& peers) {
   absl::MutexLock l(_protect);
 
-  for (auto& [key, record] : _peers)
-    record.connected = false;
+  absl::flat_hash_map<peer_key, const peer_view*> current;
+  for (const auto& p : peers)
+    current.emplace(peer_key{p.poller_id, p.poller_name, p.broker_name}, &p);
 
-  for (const auto& view : peers) {
-    peer_record& record =
-        _peers[peer_key{view.poller_id, view.poller_name, view.broker_name}];
-    static_cast<peer_view&>(record) = view;
+  for (auto& [key, record] : _peers) {
+    if (!record.connected)
+      continue;
+    auto found = current.find(key);
+    if (found == current.end() ||
+        found->second->connected_since != record.connected_since)
+      _disconnected(record);
+  }
+
+  for (const auto& [key, view] : current) {
+    peer_record& record = _peers[key];
+    static_cast<peer_view&>(record) = *view;
     record.connected = true;
-    if (view.poller_id) {
-      poller_record& p = _poller(view.poller_id);
+    if (view->poller_id) {
+      poller_record& p = _poller(view->poller_id);
       if (p.name.empty())
-        p.name = view.poller_name;
+        p.name = view->poller_name;
     }
   }
 }
