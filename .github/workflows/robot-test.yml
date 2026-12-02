@@ -209,23 +209,44 @@ jobs:
         shell: bash
 
       #  pam sshd authentication doesn't work with privileged containers
-      - name: ${{ matrix.feature == 'connector_ssh/connector_ssh.robot' && format('Test {0} (without privileges)', matrix.feature) || format('Test {0}', matrix.feature) }}
+      # --init reaps the orphan processes, as the test script did when it was PID 1
+      - name: Start test container
         env:
           FEATURE: ${{ matrix.feature }}
           IMAGE: ${{ steps.pull-ghcr.outputs.image }}
-          DATABASE_TYPE: ${{ inputs.database_type }}
-          TESTS_PARAMS: ${{ inputs.tests_params }}
         run: |
           privilege_status=""
           if [[ "$FEATURE" != 'connector_ssh/connector_ssh.robot' ]]; then
             privilege_status="--privileged"
           fi
-          docker run --rm $privilege_status --ulimit core=-1 --ulimit nofile=524288:1048576 --security-opt seccomp=unconfined \
+          docker run -d --init --name robot-test $privilege_status --ulimit core=-1 --ulimit nofile=524288:1048576 --security-opt seccomp=unconfined \
             -v "$(pwd):/test_collect"  \
             --workdir /test_collect \
             "$IMAGE" \
+            sleep infinity
+        shell: bash
+
+      # infra step: retried alone, without retrying the tests
+      - name: Install packages under test
+        if: ${{ ! contains(matrix.feature, 'unstable') }}
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 10
+          max_attempts: 3
+          retry_wait_seconds: 60
+          shell: bash
+          command: docker exec --workdir /test_collect robot-test ./.github/scripts/collect-install-packages.sh
+
+      - name: ${{ matrix.feature == 'connector_ssh/connector_ssh.robot' && format('Test {0} (without privileges)', matrix.feature) || format('Test {0}', matrix.feature) }}
+        env:
+          FEATURE: ${{ matrix.feature }}
+          DATABASE_TYPE: ${{ inputs.database_type }}
+          TESTS_PARAMS: ${{ inputs.tests_params }}
+        run: |
+          docker exec --workdir /test_collect robot-test \
             ./.github/scripts/collect-test-robot.sh \
             "$FEATURE" "$DATABASE_TYPE" "$TESTS_PARAMS"
+        shell: bash
 
       # - name: Generate Xray Token
       #   id: generate-xray-token
@@ -278,6 +299,11 @@ jobs:
           name: reports-${{ needs.robot-test-list.outputs.test_group_name }}-${{ steps.feature-path.outputs.feature_name_with_dash }}
           path: reports
           retention-days: 1
+
+      - name: Remove test container
+        if: always()
+        run: docker rm -f robot-test || true
+        shell: bash
 
   robot-test-report:
     needs: [robot-test-list, robot-test]
