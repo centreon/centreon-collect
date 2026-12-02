@@ -100,7 +100,9 @@ jobs:
 
       - name: Warn if the ghcr.io publication failed
         if: steps.publish.outcome == 'failure'
-        run: echo "::warning::Could not publish $IMAGE_NAME:${{ inputs.test_img_version }} to ghcr.io, robot tests will pull from the internal registry"
+        env:
+          TEST_IMG_VERSION: ${{ inputs.test_img_version }}
+        run: echo "::warning::Could not publish $IMAGE_NAME:$TEST_IMG_VERSION to ghcr.io, robot tests will pull from the internal registry"
         shell: bash
 
   robot-test-list:
