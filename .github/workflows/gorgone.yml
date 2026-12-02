@@ -110,7 +110,7 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJson(needs.get-environment.outputs.os_and_database_matrix).operating_systems }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     container:
       image: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/unit-tests-${{ matrix.operating_system }}
       credentials:
@@ -227,7 +227,7 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.get-environment.outputs.os_and_database_matrix).operating_systems }}
 
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     container:
       image: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/packaging-centreon-collect-${{ matrix.operating_system }}:${{ needs.get-environment.outputs.packaging_img_version }}
@@ -302,7 +302,7 @@ jobs:
       ! cancelled() &&
       ! contains(needs.*.result, 'failure') &&
       ! contains(needs.*.result, 'cancelled')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -508,7 +508,7 @@ jobs:
       ! cancelled() &&
       ! contains(needs.*.result, 'failure') &&
       ! contains(needs.*.result, 'cancelled')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       id-token: write
@@ -663,7 +663,7 @@ jobs:
       ! cancelled() &&
       needs.get-environment.result == 'success' &&
       needs.dockerize-image.result == 'success'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -728,7 +728,7 @@ jobs:
       ! cancelled() &&
       needs.get-environment.result == 'success' &&
       needs.dockerize-image.result == 'success'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -787,7 +787,7 @@ jobs:
       always() &&
       needs.get-environment.result == 'success' &&
       (needs.docker-boot-test.result != 'skipped' || needs.docker-config-wiring-test.result != 'skipped')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
@@ -826,7 +826,7 @@ jobs:
       ! cancelled() &&
       needs.get-environment.result == 'success' &&
       needs.dockerize-image.result == 'success'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -980,7 +980,7 @@ jobs:
       ! contains(needs.*.result, 'failure') &&
       ! contains(needs.*.result, 'cancelled') &&
       (needs.dockerize-image.outputs.additional_tag != '' || needs.dockerize-image.outputs.version_tag != '')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     strategy:
@@ -1336,7 +1336,7 @@ jobs:
       always() &&
       startsWith(github.ref, 'refs/tags/testing-') &&
       needs.get-environment.outputs.stability == 'testing'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       id-token: write

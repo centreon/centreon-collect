@@ -14,7 +14,7 @@ on:
 
 jobs:
   robot-test-list:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       features: ${{ steps.list-features.outputs.features }}
 
@@ -36,7 +36,7 @@ jobs:
       matrix:
         feature: ${{ fromJson(needs.robot-test-list.outputs.features) }}
 
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     name: ${{ matrix.feature }}
 
     steps:
@@ -120,7 +120,7 @@ jobs:
 
   robot-test-report:
     needs: [robot-test-run]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Merge Artifacts
         uses: actions/upload-artifact/merge@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

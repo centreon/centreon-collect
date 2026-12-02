@@ -49,7 +49,7 @@ jobs:
             distrib: el10
             arch: amd64
 
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     container:
       image: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/${{ matrix.image }}:${{ needs.get-environment.outputs.packaging_img_version }}
@@ -88,7 +88,7 @@ jobs:
     if: |
       needs.get-environment.outputs.skip_workflow == 'false' &&
       needs.get-environment.outputs.stability != 'stable'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       matrix:
         include:
@@ -146,7 +146,7 @@ jobs:
         include:
           - image: packaging-centreon-collect-trixie
             distrib: trixie
-            runner: ubuntu-24.04
+            runner: ubuntu-26.04
             arch: amd64
 
     runs-on: ${{ matrix.runner }}
@@ -340,7 +340,7 @@ jobs:
       always() &&
       startsWith(github.ref, 'refs/tags/testing-') &&
       needs.get-environment.outputs.stability == 'testing'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       id-token: write
