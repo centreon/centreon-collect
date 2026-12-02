@@ -1,0 +1,219 @@
+/**
+ * Copyright 2026 Centreon
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ * For more information : contact@centreon.com
+ */
+
+#include "com/centreon/broker/stats_exporter/stream.hh"
+
+#include "com/centreon/broker/exceptions/shutdown.hh"
+#include "com/centreon/broker/stats_exporter/metrics_builder.hh"
+
+using namespace com::centreon::broker;
+using namespace com::centreon::broker::stats_exporter;
+
+/**
+ * @brief Construct the stream; start() arms its timer.
+ *
+ * @param conf endpoint configuration
+ * @param source what is read from Broker at each export
+ * @param exporter where requests are sent
+ * @param io_context context of the export timer
+ * @param logger
+ * @param start_time Broker time of the start of Broker
+ */
+stream::stream(const exporter_config::pointer& conf,
+               const std::shared_ptr<broker_source>& source,
+               const std::shared_ptr<otlp::exporter_base>& exporter,
+               const std::shared_ptr<asio::io_context>& io_context,
+               const std::shared_ptr<spdlog::logger>& logger,
+               time_t start_time)
+    : io::stream("stats_exporter"),
+      _conf(conf),
+      _source(source),
+      _exporter(exporter),
+      _logger(logger),
+      _start_time(start_time),
+      _timer(*io_context) {}
+
+/**
+ * @brief Arm the export timer. The stream must be owned by a shared_ptr.
+ */
+void stream::start() {
+  absl::MutexLock l(_protect);
+  _schedule();
+}
+
+/**
+ * @brief Arm the timer for the next export, unless the stream is stopped.
+ */
+void stream::_schedule() {
+  if (_stopped)
+    return;
+  _timer.expires_after(std::chrono::seconds(_conf->export_interval));
+  _timer.async_wait(
+      [me = weak_from_this()](const boost::system::error_code& ec) {
+        if (auto self = me.lock())
+          self->_on_timer(ec);
+      });
+}
+
+/**
+ * @brief Export and arm the next export.
+ * Runs on the asio pool: no exception leaves it.
+ *
+ * @param ec operation_aborted when the timer is cancelled by stop()
+ */
+void stream::_on_timer(const boost::system::error_code& ec) {
+  if (ec)
+    return;
+  try {
+    export_now();
+  } catch (const std::exception& e) {
+    SPDLOG_LOGGER_ERROR(_logger, "stats_exporter: export failed: {}", e.what());
+  }
+  absl::MutexLock l(_protect);
+  _schedule();
+}
+
+/**
+ * @brief Gather a snapshot of Broker and send it, unless
+ * the previous export is still in flight.
+ *
+ * The exporter is called without the lock held: its completion callback
+ * takes it and may run before export_async returns.
+ *
+ * @return true if a request was sent
+ */
+bool stream::export_now() {
+  broker_snapshot s;
+  {
+    absl::MutexLock l(_protect);
+    if (_stopped)
+      return false;
+    if (_inflight) {
+      ++_exports_skipped;
+      SPDLOG_LOGGER_WARN(_logger,
+                         "stats_exporter: previous export still in flight, "
+                         "export skipped");
+      return false;
+    }
+    _inflight = true;
+    s.export_failures = _export_failures;
+  }
+
+  uint64_t nb_points = 0;
+  otlp::exporter_base::ExportRequest request;
+  try {
+    s.now = std::time(nullptr);
+    s.start_time = _start_time;
+    s.identity = _source->identity();
+    s.pool_size = _source->pool_size();
+    _source->stats(&s.processing, &s.sql);
+    request = metrics_builder::build(s, &nb_points);
+  } catch (...) {
+    absl::MutexLock l(_protect);
+    _inflight = false;
+    throw;
+  }
+
+  SPDLOG_LOGGER_DEBUG(_logger, "stats_exporter: exporting {} datapoints",
+                      nb_points);
+  _exporter->export_async(
+      std::move(request), nb_points,
+      [me = weak_from_this()](const ::grpc::Status& status,
+                              const otlp::exporter_base::ExportResponse&,
+                              uint64_t) {
+        if (auto self = me.lock())
+          self->_on_exported(status);
+      });
+  return true;
+}
+
+/**
+ * @brief Count the result of an export and allow the next one.
+ *
+ * @param status gRPC status of the Export call
+ */
+void stream::_on_exported(const ::grpc::Status& status) {
+  absl::MutexLock l(_protect);
+  _inflight = false;
+  if (status.ok())
+    ++_exports_sent;
+  else
+    ++_export_failures[status.error_code()];
+}
+
+/**
+ * @brief This stream is write-only.
+ *
+ * @param d reset
+ * @param deadline unused
+ * @throw exceptions::shutdown always
+ */
+bool stream::read(std::shared_ptr<io::data>& d,
+                  time_t deadline [[maybe_unused]]) {
+  d.reset();
+  throw exceptions::shutdown("cannot read from stats_exporter stream");
+}
+
+/**
+ * @brief The endpoint asks for no event; one received anyway is acknowledged
+ * at once.
+ *
+ * @param d event
+ * @return 1
+ */
+int stream::write(const std::shared_ptr<io::data>& d) {
+  validate(d, get_name());
+  return 1;
+}
+
+/**
+ * @brief Nothing is buffered: every event is acknowledged by write().
+ *
+ * @return 0
+ */
+int stream::flush() {
+  return 0;
+}
+
+/**
+ * @brief Cancel the export timer.
+ *
+ * @return 0: every event was acknowledged by write()
+ */
+int32_t stream::stop() {
+  absl::MutexLock l(_protect);
+  _stopped = true;
+  _timer.cancel();
+  return 0;
+}
+
+/**
+ * @brief Counters of the stream, for the stats module and the gRPC API.
+ *
+ * @param tree where they are added
+ */
+void stream::statistics(nlohmann::json& tree) const {
+  absl::MutexLock l(_protect);
+  tree["exports_sent"] = _exports_sent;
+  tree["exports_skipped"] = _exports_skipped;
+  uint64_t failures = 0;
+  for (const auto& [code, count] : _export_failures)
+    failures += count;
+  tree["export_failures"] = failures;
+  tree["export_inflight"] = _inflight;
+}
