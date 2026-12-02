@@ -116,14 +116,12 @@ pip3 install -U robotframework \\
 
 pip3 install grpcio grpcio_tools
 
-#you need also to provide opentelemetry proto files at the project root with this command
-git clone https://github.com/open-telemetry/opentelemetry-proto.git opentelemetry-proto
+#the opentelemetry proto files used by init-proto.sh are vendored in tests/resources/opentelemetry-proto
 
 #Then you must have something like that:
 #root directory/bbdo
 #              /broker
 #              /engine
-#              /opentelemetry-proto
 #              /tests
 ```
 
