@@ -30,39 +30,47 @@ on:
     - cron: "0 6 * * 0"
 
 jobs:
-  clean-ghcr-test-images:
+  # image names from the docker-collect-testing.yml build matrix (same formula as its IMAGE_NAME)
+  list-images:
     if: github.repository == 'centreon/centreon-collect'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    outputs:
+      images: ${{ steps.list.outputs.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/workflows/docker-collect-testing.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: List the test images
+        id: list
+        run: |
+          set -euo pipefail
+          images=$(yq -o=json '.jobs.dockerize.strategy.matrix.include' .github/workflows/docker-collect-testing.yml             | jq -c '[.[] | "centreon-collect-\(.database)-\(.distrib)\(if (.runner | test("arm")) then "-arm64" else "" end)-test"] | unique')
+          echo "Images: $images"
+          echo "images=$images" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+  clean-ghcr-test-images:
+    needs: [list-images]
+    if: needs.list-images.outputs.images != '[]'
     runs-on: ubuntu-26.04
     permissions:
       packages: write
     strategy:
       fail-fast: false
       matrix:
-        image:
-          - centreon-collect-mariadb-alma8-test
-          - centreon-collect-mariadb-alma9-test
-          - centreon-collect-mariadb-alma10-test
-          - centreon-collect-mysql-alma8-test
-          - centreon-collect-mysql-alma9-test
-          - centreon-collect-mysql-alma10-test
-          - centreon-collect-mariadb-bookworm-test
-          - centreon-collect-mariadb-bookworm-arm64-test
-          - centreon-collect-mariadb-trixie-test
-          - centreon-collect-mariadb-trixie-arm64-test
-          - centreon-collect-mariadb-jammy-test
-          - centreon-collect-mariadb-jammy-arm64-test
-          - centreon-collect-mariadb-noble-test
-          - centreon-collect-mariadb-noble-arm64-test
+        image: ${{ fromJson(needs.list-images.outputs.images) }}
     steps:
-      # Deletes a version only if it is not among the 10 most recent, is older than 30 days
-      # and has no branch-* tag. branch-<branch> tags are moved by ghcr-tag-test-image-branch.sh,
-      # so the images still used by long-lived branches are kept. A deleted tag that is needed
-      # again is copied back from the internal registry by robot-test.yml.
+      # keeps the 10 most recent, those younger than 30 days and those tagged branch-*
       - name: Delete old versions of ${{ matrix.image }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PACKAGE: ${{ matrix.image }}
-          # schedule: no inputs, so real deletion with the defaults
+          # schedule: no inputs, real run with the defaults
           DRY_RUN: ${{ inputs.dry_run == true }}
           KEEP: ${{ inputs.keep || '10' }}
           MIN_AGE_DAYS: ${{ inputs.min_age_days || '30' }}
