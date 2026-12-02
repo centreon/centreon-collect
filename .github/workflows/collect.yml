@@ -38,6 +38,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/collect.yml"
+      - ".github/workflows/robot-test.yml"
       - ".version"
       - ".version.centreon-collect"
       - bbdo/**
