@@ -19,10 +19,10 @@ do
     $my_python -m grpc_tools.protoc -I../../bbdo --python_out=. --grpc_python_out=. `basename $file`
 done
 $my_python ../../broker/grpc/generate_proto.py -f grpc_stream.proto -c /tmp/not_used.cc -d ../../bbdo
-$my_python -m grpc_tools.protoc -I. -I../../bbdo -I../../opentelemetry-proto --python_out=. --grpc_python_out=. grpc_stream.proto
+$my_python -m grpc_tools.protoc -I. -I../../bbdo -Iopentelemetry-proto --python_out=. --grpc_python_out=. grpc_stream.proto
 
-$my_python -m grpc_tools.protoc -I../../opentelemetry-proto --python_out=. --grpc_python_out=. opentelemetry/proto/collector/metrics/v1/metrics_service.proto
-$my_python -m grpc_tools.protoc -I../../opentelemetry-proto --python_out=. --grpc_python_out=. opentelemetry/proto/metrics/v1/metrics.proto
-$my_python -m grpc_tools.protoc -I../../opentelemetry-proto --python_out=. --grpc_python_out=. opentelemetry/proto/common/v1/common.proto
-$my_python -m grpc_tools.protoc -I../../opentelemetry-proto --python_out=. --grpc_python_out=. opentelemetry/proto/resource/v1/resource.proto
+$my_python -m grpc_tools.protoc -Iopentelemetry-proto --python_out=. --grpc_python_out=. opentelemetry/proto/collector/metrics/v1/metrics_service.proto
+$my_python -m grpc_tools.protoc -Iopentelemetry-proto --python_out=. --grpc_python_out=. opentelemetry/proto/metrics/v1/metrics.proto
+$my_python -m grpc_tools.protoc -Iopentelemetry-proto --python_out=. --grpc_python_out=. opentelemetry/proto/common/v1/common.proto
+$my_python -m grpc_tools.protoc -Iopentelemetry-proto --python_out=. --grpc_python_out=. opentelemetry/proto/resource/v1/resource.proto
 cd ..
