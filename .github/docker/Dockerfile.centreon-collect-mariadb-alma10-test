@@ -38,6 +38,9 @@ dnf install --best -y \
     sudo \
     zstd
 
+# Requires of the packages under test: the robot jobs install them offline
+dnf install -y gnutls libgcrypt libssh2 logrotate lua mariadb-connector-c openssl-libs perl-interpreter sudo zlib
+
 echo "install robot and dependencies"
 pip3 install -U setuptools wheel
 #we fix 7.4.2 version due to a bug in 7.5 version of Grep File

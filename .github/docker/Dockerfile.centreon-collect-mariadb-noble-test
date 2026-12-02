@@ -35,6 +35,9 @@ apt-get -y install \
     zip \
     zstd
 
+# Requires of the packages under test: the robot jobs install them offline
+apt-get -y install libgcrypt20 libgnutls30 liblua5.4-0 libmariadb3 libssh2-1 logrotate lua5.4 perl-base sudo zlib1g
+
 apt-get clean
 
 apt-get update

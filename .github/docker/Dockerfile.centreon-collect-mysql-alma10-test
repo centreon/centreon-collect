@@ -47,6 +47,9 @@ dnf install --best -y \
     tcpdump \
     zstd
 
+# Requires of the packages under test: the robot jobs install them offline
+dnf install -y gnutls libgcrypt libssh2 logrotate lua mariadb-connector-c openssl-libs perl-interpreter sudo zlib
+
 dnf clean all
 
 echo "install robot and dependencies"
