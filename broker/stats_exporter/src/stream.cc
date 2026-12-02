@@ -25,6 +25,10 @@
 using namespace com::centreon::broker;
 using namespace com::centreon::broker::stats_exporter;
 
+/* The registry is saved at most this often while the stream runs, and at
+ * stop. */
+static constexpr std::chrono::seconds k_save_interval(300);
+
 /**
  * @brief Construct the stream; start() arms its timer.
  *
@@ -75,7 +79,7 @@ void stream::_schedule() {
 }
 
 /**
- * @brief Export and arm the next export.
+ * @brief Export, save the registry if it is time, and arm the next export.
  * Runs on the asio pool: no exception leaves it.
  *
  * @param ec operation_aborted when the timer is cancelled by stop()
@@ -85,6 +89,7 @@ void stream::_on_timer(const boost::system::error_code& ec) {
     return;
   try {
     export_now();
+    _registry->save(k_save_interval);
   } catch (const std::exception& e) {
     SPDLOG_LOGGER_ERROR(_logger, "stats_exporter: export failed: {}", e.what());
   }
@@ -126,8 +131,9 @@ bool stream::export_now() {
     s.identity = _source->identity();
     s.pool_size = _source->pool_size();
     _source->stats(&s.processing, &s.sql);
-    _registry->observe_peers(_source->peers());
-    s.pollers = _registry->snapshot(s.now, _conf->stale_after);
+    _registry->observe_peers(_source->peers(), s.now);
+    s.pollers =
+        _registry->snapshot(s.now, _conf->stale_after, _conf->forget_after);
     request = metrics_builder::build(s, &nb_points);
   } catch (...) {
     absl::MutexLock l(_protect);
@@ -212,14 +218,22 @@ int stream::flush() {
 }
 
 /**
- * @brief Cancel the export timer.
+ * @brief Cancel the export timer and save the poller registry.
  *
  * @return 0: every event was acknowledged by write()
  */
 int32_t stream::stop() {
-  absl::MutexLock l(_protect);
-  _stopped = true;
-  _timer.cancel();
+  {
+    absl::MutexLock l(_protect);
+    _stopped = true;
+    _timer.cancel();
+  }
+  try {
+    _registry->save();
+  } catch (const std::exception& e) {
+    SPDLOG_LOGGER_ERROR(_logger, "stats_exporter: cannot save the pollers: {}",
+                        e.what());
+  }
   return 0;
 }
 

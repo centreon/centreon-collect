@@ -21,6 +21,10 @@
 
 #include "bbdo/neb.pb.h"
 
+namespace com::centreon::broker {
+class persistent_cache;
+}
+
 namespace com::centreon::broker::stats_exporter {
 
 /**
@@ -79,6 +83,8 @@ struct poller_record {
   time_t last_heartbeat = 0;
   /* Broker time of the last Instance event with running = false. */
   time_t last_stop = 0;
+  /* Broker time of the last event of the poller or of its connection. */
+  time_t last_seen = 0;
   /* Set by poller_registry::snapshot. */
   poller_health health = poller_health::ok;
 };
@@ -95,8 +101,10 @@ struct registry_snapshot {
  * and InstanceStatus events and from the peer registry.
  *
  * The peer registry forgets a poller as soon as it disconnects, so the
- * registry keeps every peer seen since start. Shared by the streams of the
- * endpoint; every member is thread safe.
+ * registry keeps every peer seen since start, and every poller in the
+ * persistent cache of the endpoint, so that a poller still down after a
+ * restart of cbd is still exported. Shared by the streams of the endpoint;
+ * every member is thread safe.
  */
 class poller_registry {
   using peer_key = std::tuple<uint64_t, std::string, std::string>;
@@ -105,10 +113,15 @@ class poller_registry {
   absl::flat_hash_map<uint64_t, poller_record> _pollers
       ABSL_GUARDED_BY(_protect);
   absl::flat_hash_map<peer_key, peer_record> _peers ABSL_GUARDED_BY(_protect);
+  /* Pollers changed since the last save. */
+  bool _modified ABSL_GUARDED_BY(_protect) = false;
+  std::chrono::steady_clock::time_point _last_save ABSL_GUARDED_BY(_protect) =
+      std::chrono::steady_clock::time_point::min();
 
   /* Broker time when the registry was created: no poller is stale before
    * stale_after seconds after it. */
   const time_t _start;
+  const std::shared_ptr<persistent_cache> _cache;
   const std::shared_ptr<spdlog::logger> _logger;
 
   poller_record& _poller(uint64_t id) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_protect);
@@ -117,18 +130,25 @@ class poller_registry {
  public:
   using pointer = std::shared_ptr<poller_registry>;
 
-  poller_registry(time_t start, const std::shared_ptr<spdlog::logger>& logger);
+  poller_registry(time_t start,
+                  std::shared_ptr<persistent_cache> cache,
+                  const std::shared_ptr<spdlog::logger>& logger);
 
   void on_instance(const Instance& instance, time_t now)
       ABSL_LOCKS_EXCLUDED(_protect);
   void on_instance_status(const InstanceStatus& status, time_t now)
       ABSL_LOCKS_EXCLUDED(_protect);
-  void observe_peers(const std::vector<peer_view>& peers)
+  void observe_peers(const std::vector<peer_view>& peers, time_t now)
       ABSL_LOCKS_EXCLUDED(_protect);
-  registry_snapshot snapshot(time_t now, uint32_t stale_after)
+  registry_snapshot snapshot(time_t now,
+                             uint32_t stale_after,
+                             uint32_t forget_after)
       ABSL_LOCKS_EXCLUDED(_protect);
 
   size_t size() const ABSL_LOCKS_EXCLUDED(_protect);
+  size_t load() ABSL_LOCKS_EXCLUDED(_protect);
+  bool save(std::chrono::seconds min_interval = std::chrono::seconds(0))
+      ABSL_LOCKS_EXCLUDED(_protect);
 };
 
 }  // namespace com::centreon::broker::stats_exporter

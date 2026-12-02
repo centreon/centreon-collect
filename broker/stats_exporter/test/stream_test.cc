@@ -77,7 +77,7 @@ class stats_exporter_stream_test : public ::testing::Test {
     source = std::make_shared<fake_source>();
     auto logger = log_v2::instance().get(log_v2::STATS);
     const time_t now = std::time(nullptr);
-    registry = std::make_shared<poller_registry>(now, logger);
+    registry = std::make_shared<poller_registry>(now, nullptr, logger);
     io_context = std::make_shared<asio::io_context>();
     s = std::make_shared<stream>(std::make_shared<exporter_config>(), registry,
                                  source, exporter, io_context, logger, now);
