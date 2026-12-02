@@ -1414,3 +1414,37 @@ TEST(parser, uid_overrides_poller_id_2) {
   ASSERT_EQ(s.uid(), 123456789012345678ULL);
   ASSERT_EQ(s.original_poller_id(), 2ULL);
 }
+
+/* The top-level stats_exporter key of the 2023 exporter is accepted but
+ * ignored: it no longer loads a module that does not exist. */
+TEST(parser, statsExporterLegacyKeyIgnored) {
+  std::string config_file(misc::temp_path());
+  FILE* f = fopen(config_file.c_str(), "w");
+  ASSERT_TRUE(f);
+  std::string data{
+      "{\n"
+      "  \"centreonBroker\": {\n"
+      "    \"broker_id\": 1,\n"
+      "    \"broker_name\": \"central-broker-master\",\n"
+      "    \"poller_id\": 1,\n"
+      "    \"poller_name\": \"Central\",\n"
+      "    \"stats_exporter\": {\n"
+      "      \"export_interval\": 5,\n"
+      "      \"exporters\": [\n"
+      "        { \"protocol\": \"grpc\", \"url\": \"http://localhost:4317\" }\n"
+      "      ]\n"
+      "    }\n"
+      "  }\n"
+      "}\n"};
+  ASSERT_EQ(fwrite(data.c_str(), data.size(), 1, f), 1u);
+  fclose(f);
+
+  config::parser p;
+  config::state s{p.parse(config_file, false)};
+  ::remove(config_file.c_str());
+
+  const auto& modules = s.module_list();
+  ASSERT_EQ(std::find(modules.begin(), modules.end(), "15-stats_exporter.so"),
+            modules.end());
+  ASSERT_TRUE(s.endpoints().empty());
+}
