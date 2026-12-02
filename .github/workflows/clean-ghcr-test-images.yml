@@ -1,0 +1,51 @@
+name: clean-ghcr-test-images
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 0"
+
+jobs:
+  clean-ghcr-test-images:
+    if: github.repository == 'centreon/centreon-collect'
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - centreon-collect-mariadb-alma8-test
+          - centreon-collect-mariadb-alma9-test
+          - centreon-collect-mariadb-alma10-test
+          - centreon-collect-mysql-alma8-test
+          - centreon-collect-mysql-alma9-test
+          - centreon-collect-mysql-alma10-test
+          - centreon-collect-mariadb-bookworm-test
+          - centreon-collect-mariadb-bookworm-arm64-test
+          - centreon-collect-mariadb-trixie-test
+          - centreon-collect-mariadb-trixie-arm64-test
+          - centreon-collect-mariadb-jammy-test
+          - centreon-collect-mariadb-jammy-arm64-test
+          - centreon-collect-mariadb-noble-test
+          - centreon-collect-mariadb-noble-arm64-test
+    steps:
+      # keeps the most recent versions; a deleted tag is pushed again by robot-test.yml when needed
+      - name: Delete old versions of ${{ matrix.image }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGE: ${{ matrix.image }}
+          KEEP: 10
+        run: |
+          set -euo pipefail
+          API="orgs/centreon/packages/container/$PACKAGE/versions"
+          if ! versions=$(gh api --paginate "$API?per_page=100" --jq '.[] | [.created_at, .id] | @tsv'); then
+            echo "Package $PACKAGE not found or not readable, skipping"
+            exit 0
+          fi
+          echo "$versions" | sort -r | tail -n +"$((KEEP + 1))" | while IFS=$'\t' read -r created id; do
+            [[ -n "$id" ]] || continue
+            echo "Deleting $PACKAGE version $id ($created)"
+            gh api -X DELETE "$API/$id"
+          done
+        shell: bash
