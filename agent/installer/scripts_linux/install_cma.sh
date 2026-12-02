@@ -35,7 +35,8 @@
 #   -e, --endpoint       Poller endpoint (IP:PORT or DNS:PORT) [REQUIRED]
 #   -t, --token          Authentication token (can be entered interactively if not provided)
 #   -n, --host           Host name as defined in Centreon (default: system hostname)
-#   -v, --version        Centreon version (24.10 or 25.10, default: 24.10)
+#   -v, --version        Centreon version series, e.g. 26.10, 25.10 or 24.10 (default: 26.10)
+#                        "-latest" is accepted. The latest agent of the series is installed.
 #   -c, --encryption     Encryption mode: full, insecure, or no (default: no)
 #   -r, --reverse        Enable poller-initiated (reversed) connection mode
 #   -a, --ca       Path to CA certificate file (required if encryption=full/insecure, non-reverse)
@@ -83,7 +84,7 @@ readonly SCRIPT_NAME="$(basename "$0")"
 readonly SCRIPT_VERSION="1.0.0"
 
 # Default values
-DEFAULT_CENTREON_VERSION="25.10"
+DEFAULT_CENTREON_VERSION="26.10"
 DEFAULT_ENCRYPTION="full"
 DEFAULT_LOG_LEVEL="error"
 DEFAULT_LOG_TYPE="file"
@@ -171,7 +172,8 @@ REQUIRED OPTIONS:
 OPTIONAL OPTIONS:
     -t, --token <TOKEN>           Authentication token (can be entered interactively if not provided)
     -n, --host <NAME>             Host name as defined in Centreon (default: system hostname)
-    -v, --version <VERSION>       Centreon version: 24.10 or 25.10 (default: ${DEFAULT_CENTREON_VERSION})
+    -v, --version <VERSION>       Centreon version series, e.g. 26.10, 25.10 or 24.10 (default: ${DEFAULT_CENTREON_VERSION})
+                                  "-latest" is accepted. The latest agent of the series is installed.
     -c, --encryption <MODE>       Encryption mode: full, insecure, or no (default: ${DEFAULT_ENCRYPTION})
     -r, --reverse                 Enable poller-initiated (reversed) connection mode
     -a, --ca <PATH>               Path to CA certificate file (used with encryption=full/insecure)
@@ -241,6 +243,12 @@ validate_required_params() {
     else
         # Validate endpoint format (host:port)
         validate_endpoint_format "${ENDPOINT}" || errors=$((errors + 1))
+    fi
+
+    # Validate the version series: it selects the GitHub tags of the agent
+    if [[ ! "${CENTREON_VERSION}" =~ ^[0-9]+\.[0-9]+$ ]]; then
+        log_error "Invalid version: ${CENTREON_VERSION}. Expected a Centreon version series such as 26.10, 25.10 or 24.10"
+        errors=$((errors + 1))
     fi
 
     # Check if token is missing before generating config
@@ -647,8 +655,9 @@ get_latest_cma_version() {
         log_info "Searching for CMA tag in page ${page}..."
         page_content=$(github_api_call "${GITHUB_API_URL}/tags?per_page=100&page=${page}")
         
-        # Try to find the CMA tag in this page
-        cma_tag=$(echo "${page_content}" | grep name.*centreon-monitoring-agent-${centreon_version} | cut -d'"' -f4 | sort -rV | head -1)
+        # Keep <series>.<patch> tags only: 25.1 must not match 25.10.0
+        cma_tag=$(echo "${page_content}" | grep -o '"name": *"[^"]*"' | cut -d'"' -f4 \
+            | grep -E "^centreon-monitoring-agent-${centreon_version//./\\.}\.[0-9]+$" | sort -rV | head -1)
         
         # If we found the tag, exit the loop
         if [[ -n "${cma_tag}" ]]; then
@@ -1182,7 +1191,8 @@ parse_arguments() {
                 shift 2
                 ;;
             -v|--version)
-                CENTREON_VERSION="$2"
+                # Same syntax as install_cma.ps1, which accepts "26.10-latest"
+                CENTREON_VERSION="${2%-latest}"
                 shift 2
                 ;;
             -p|--components)

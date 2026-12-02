@@ -484,6 +484,20 @@ test_unknown_arguments() {
     run_test_with_message "Typo in option" 1 "Unknown option" \
         -e "localhost:4317" -t "token" --encription full -d
 }
+test_version() {
+    print_section "16. VERSION TESTS"
+
+    run_test "Version series" 0 \
+        -e "localhost:4317" -t "token" -v 25.10 -d
+    run_test "Version series with -latest" 0 \
+        -e "localhost:4317" -t "token" -v 25.10-latest -d
+    run_test_with_message "Version without minor" 1 "Invalid version" \
+        -e "localhost:4317" -t "token" -v 26 -d
+    run_test_with_message "Full agent version instead of a series" 1 "Invalid version" \
+        -e "localhost:4317" -t "token" -v 26.10.1 -d
+    run_test_with_message "Default version in help" 0 "(default: 26.10)" -h
+}
+
 #===============================================================================
 # Test JSON Output Generation
 #===============================================================================
@@ -737,6 +751,7 @@ main() {
     test_custom_check_file
     test_hostname
     test_unknown_arguments
+    test_version
     
     test_output_config_generation
     

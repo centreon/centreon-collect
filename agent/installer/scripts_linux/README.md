@@ -62,7 +62,7 @@ sequenceDiagram
     loop Paginated Search
         Script->>GitHub API: GET /repos/centreon/centreon-collect/tags?per_page=100&page={n}
         GitHub API-->>Script: List of tags
-        Script->>Script: Filter tags matching centreon-monitoring-agent-{version}, keep highest version
+        Script->>Script: Filter tags matching centreon-monitoring-agent-{version}.{patch}, keep highest version
     end
 
     Script->>Script: Build download URL
@@ -142,7 +142,7 @@ Preview what the script will do without making changes:
 | `-e, --endpoint`      | OpenTelemetry endpoint (host:port)                           | ✅        | -                                                |
 | `-t, --token`         | Authentication token                                         | ✅        | -                                                |
 | `-n, --host`          | Custom hostname for Centreon                                 | ❌        | System hostname                                  |
-| `-v, --version`       | Centreon version                                             | ❌        | 25.10                                            |
+| `-v, --version`       | Centreon version series (`-latest` accepted)                 | ❌        | 26.10                                            |
 | `-c, --encryption`    | Encryption mode: full, insecure, no                          | ❌        | full                                             |
 | `-r, --reverse`       | Enable reverse mode                                          | ❌        | false                                            |
 | `-a, --ca`            | CA certificate path                                          | ❌        | -                                                |
