@@ -84,7 +84,12 @@ jobs:
           GHCR_REF="ghcr.io/centreon/$IMAGE_TEST"
           SRC_REF="$REGISTRY_URL/$IMAGE_TEST"
 
-          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          for attempt in 1 2 3; do
+            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin && break
+            [[ $attempt -lt 3 ]] || exit 1
+            echo "Login failed (attempt $attempt/3)"
+            sleep $((attempt * 10))
+          done
 
           if docker buildx imagetools inspect "$GHCR_REF" > /dev/null 2>&1; then
             echo "$GHCR_REF already exists, nothing to push"
@@ -182,9 +187,9 @@ jobs:
         run: |
           set -euo pipefail
           GHCR_REF="ghcr.io/centreon/$IMAGE_TEST"
-          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          # login is retried too: ghcr can answer a transient error on login
           for attempt in 1 2 3; do
-            if docker pull "$GHCR_REF"; then
+            if echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin && docker pull "$GHCR_REF"; then
               echo "image=$GHCR_REF" >> "$GITHUB_OUTPUT"
               exit 0
             fi
