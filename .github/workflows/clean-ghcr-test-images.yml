@@ -30,23 +30,27 @@ on:
     - cron: "0 6 * * 0"
 
 jobs:
-  # the test images published by robot-test.yml / docker-collect-testing.yml, read from ghcr:
-  # no list to maintain when a distrib is added or removed
+  # the image names are derived from the build matrix of docker-collect-testing.yml (same formula as
+  # its IMAGE_NAME): no list to maintain here. GITHUB_TOKEN cannot list the org packages (HTTP 400).
   list-images:
     if: github.repository == 'centreon/centreon-collect'
     runs-on: ubuntu-26.04
     permissions:
-      packages: read
+      contents: read
     outputs:
       images: ${{ steps.list.outputs.images }}
     steps:
-      - name: List the ghcr test images
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/workflows/docker-collect-testing.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: List the test images
         id: list
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          images=$(gh api --paginate "orgs/centreon/packages?package_type=container&per_page=100"             --jq '.[] | select(.name | test("^centreon-collect-.+-test$")) | .name' | jq -R . | jq -cs 'sort')
+          images=$(yq -o=json '.jobs.dockerize.strategy.matrix.include' .github/workflows/docker-collect-testing.yml             | jq -c '[.[] | "centreon-collect-\(.database)-\(.distrib)\(if (.runner | test("arm")) then "-arm64" else "" end)-test"] | unique')
           echo "Images: $images"
           echo "images=$images" >> "$GITHUB_OUTPUT"
         shell: bash
