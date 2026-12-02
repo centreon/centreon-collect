@@ -611,75 +611,99 @@ readonly GITHUB_API_URL="https://api.github.com/repos/centreon/centreon-collect"
 readonly GITHUB_RELEASE_URL="https://github.com/centreon/centreon-collect/releases/download"
 
 # Helper function to make GitHub API calls with optional authentication
+# Prints the response body. Any failure stops the script: a failed call must
+# never be read as an empty result. Callers run it in a command substitution,
+# which ignores set -e, so they propagate the failure with "|| exit 1".
 # Usage: github_api_call <url>
 github_api_call() {
     local url="$1"
+    local curl_args=(-sSL -w '\n%{http_code}')
     local response
-    
+    local curl_exit=0
+    local status
+    local body
+    local message
+
     if [[ -n "${GITHUB_TOKEN}" ]]; then
         log_info "Using authenticated GitHub API request"
-        response=$(curl -sL -H "Authorization: token ${GITHUB_TOKEN}" "${url}")
-    else
-        response=$(curl -sL "${url}")
+        curl_args+=(-H "Authorization: token ${GITHUB_TOKEN}")
     fi
-    
-    # Check for rate limit error
-    if echo "${response}" | grep -q '"message":.*"API rate limit exceeded'; then
-        log_error "GitHub API rate limit exceeded."
-        log_error "To increase the rate limit, set the GITHUB_TOKEN environment variable:"
-        log_error "  export GITHUB_TOKEN=\"your_github_personal_access_token\""
-        log_error "  ${SCRIPT_NAME} [options]"
-        log_error ""
-        log_error "Create a token at: https://github.com/settings/tokens"
-        log_error "No special permissions are needed for public repositories."
-        die "GitHub API rate limit exceeded. Please use a GitHub token for authentication."
+
+    response=$(curl "${curl_args[@]}" "${url}") || curl_exit=$?
+    if [[ ${curl_exit} -ne 0 ]]; then
+        die "GitHub API call failed for ${url} (no response, curl exit code ${curl_exit})"
     fi
-    
-    echo "${response}"
+
+    # The last line is the HTTP status written by -w
+    status="${response##*$'\n'}"
+    body="${response%$'\n'*}"
+
+    if [[ "${status}" != "200" ]]; then
+        message=$(grep -m1 -o '"message": *"[^"]*"' <<< "${body}" | cut -d'"' -f4) || true
+        log_error "GitHub API call failed for ${url} (HTTP ${status})${message:+: ${message}}"
+        if [[ "${status}" == "403" || "${status}" == "429" ]]; then
+            if [[ -n "${GITHUB_TOKEN}" ]]; then
+                log_error "Check that GITHUB_TOKEN is valid, or retry later."
+            else
+                log_error "GitHub allows 60 unauthenticated API calls per hour per IP address: retry later,"
+                log_error "or set the GITHUB_TOKEN environment variable to raise the limit:"
+                log_error "  export GITHUB_TOKEN=\"your_github_personal_access_token\""
+                log_error "  sudo -E ${SCRIPT_NAME} [options]"
+                log_error "Create a token at: https://github.com/settings/tokens"
+                log_error "No special permissions are needed for public repositories."
+            fi
+        fi
+        exit 1
+    fi
+
+    printf '%s\n' "${body}"
 }
 
-# Get the latest CMA version from GitHub tags based on Centreon version
-# Usage: get_latest_cma_version <centreon_version>
-# Returns: The CMA version tag (e.g., "centreon-monitoring-agent-25.10.1")
+# Get the latest CMA version tag of a Centreon version series
+# Usage: get_latest_cma_version <series>   (e.g., "26.10")
+# Returns: The highest centreon-monitoring-agent-<series>.<patch> tag
+#          (e.g., "centreon-monitoring-agent-26.10.1")
 get_latest_cma_version() {
-    local centreon_version="$1"
-    
+    local series="$1"
+    local prefix="centreon-monitoring-agent-${series}."
+    local tag_regex="^${prefix//./\\.}[0-9]+$"
+
     # Search through paginated results to find the CMA tag
     # Keep searching until we find the tag or reach the last page (less than 100 items)
     local cma_tag=""
     local page=1
     local page_content
     local item_count
-    
+
     while [[ -z "${cma_tag}" ]]; do
         log_info "Searching for CMA tag in page ${page}..."
-        page_content=$(github_api_call "${GITHUB_API_URL}/tags?per_page=100&page=${page}")
-        
+        page_content=$(github_api_call "${GITHUB_API_URL}/tags?per_page=100&page=${page}") || exit 1
+
         # Keep <series>.<patch> tags only: 25.1 must not match 25.10.0
-        cma_tag=$(echo "${page_content}" | grep -o '"name": *"[^"]*"' | cut -d'"' -f4 \
-            | grep -E "^centreon-monitoring-agent-${centreon_version//./\\.}\.[0-9]+$" | sort -rV | head -1)
-        
+        cma_tag=$(grep -o '"name": *"[^"]*"' <<< "${page_content}" | cut -d'"' -f4 \
+            | grep -E "${tag_regex}" | sort -rV | head -1) || true
+
         # If we found the tag, exit the loop
         if [[ -n "${cma_tag}" ]]; then
             break
         fi
-        
+
         # Count items in this page (count "name" fields in the JSON array)
-        item_count=$(echo "${page_content}" | grep -c '"name":')
-        
+        item_count=$(grep -c '"name":' <<< "${page_content}") || true
+
         # If we found fewer than 100 items, this is the last page
         if [[ ${item_count} -lt 100 ]]; then
             log_info "Reached last page (${item_count} items)"
             break
         fi
-        
+
         page=$((page + 1))
     done
-    
+
     if [[ -z "${cma_tag}" ]]; then
-        die "Failed to find CMA version tag for ${latest_tag}. Please verify that a release exists for this version."
+        die "No ${prefix}<patch> tag found in centreon/centreon-collect: check the version given with --version (for example ${DEFAULT_CENTREON_VERSION})"
     fi
-    
+
     log_info "Latest CMA version: ${cma_tag}"
     echo "${cma_tag}"
 }
@@ -889,7 +913,7 @@ install_cma_agent() {
 
     # Get the latest CMA version from GitHub
     local cma_version
-    cma_version=$(get_latest_cma_version "${CENTREON_VERSION}")
+    cma_version=$(get_latest_cma_version "${CENTREON_VERSION}") || exit 1
     
     # Build download URL based on OS type
     local download_url
@@ -1301,5 +1325,8 @@ main() {
 
 }
 
-# Run main function with all arguments
-main "$@"
+# Run main function with all arguments, unless the script is sourced by its
+# tests to call its functions
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi
