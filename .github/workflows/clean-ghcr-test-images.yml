@@ -30,29 +30,37 @@ on:
     - cron: "0 6 * * 0"
 
 jobs:
-  clean-ghcr-test-images:
+  # the test images published by robot-test.yml / docker-collect-testing.yml, read from ghcr:
+  # no list to maintain when a distrib is added or removed
+  list-images:
     if: github.repository == 'centreon/centreon-collect'
+    runs-on: ubuntu-26.04
+    permissions:
+      packages: read
+    outputs:
+      images: ${{ steps.list.outputs.images }}
+    steps:
+      - name: List the ghcr test images
+        id: list
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          images=$(gh api --paginate "orgs/centreon/packages?package_type=container&per_page=100"             --jq '.[] | select(.name | test("^centreon-collect-.+-test$")) | .name' | jq -R . | jq -cs 'sort')
+          echo "Images: $images"
+          echo "images=$images" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+  clean-ghcr-test-images:
+    needs: [list-images]
+    if: needs.list-images.outputs.images != '[]'
     runs-on: ubuntu-26.04
     permissions:
       packages: write
     strategy:
       fail-fast: false
       matrix:
-        image:
-          - centreon-collect-mariadb-alma8-test
-          - centreon-collect-mariadb-alma9-test
-          - centreon-collect-mariadb-alma10-test
-          - centreon-collect-mysql-alma8-test
-          - centreon-collect-mysql-alma9-test
-          - centreon-collect-mysql-alma10-test
-          - centreon-collect-mariadb-bookworm-test
-          - centreon-collect-mariadb-bookworm-arm64-test
-          - centreon-collect-mariadb-trixie-test
-          - centreon-collect-mariadb-trixie-arm64-test
-          - centreon-collect-mariadb-jammy-test
-          - centreon-collect-mariadb-jammy-arm64-test
-          - centreon-collect-mariadb-noble-test
-          - centreon-collect-mariadb-noble-arm64-test
+        image: ${{ fromJson(needs.list-images.outputs.images) }}
     steps:
       # Deletes a version only if it is not among the 10 most recent, is older than 30 days
       # and has no branch-* tag. branch-<branch> tags are moved by ghcr-tag-test-image-branch.sh,
