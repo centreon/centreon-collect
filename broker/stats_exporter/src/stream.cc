@@ -190,7 +190,7 @@ int stream::write(const std::shared_ptr<io::data>& d) {
   switch (d->type()) {
     case neb::pb_instance::static_type():
       _registry->on_instance(
-          std::static_pointer_cast<neb::pb_instance>(d)->obj());
+          std::static_pointer_cast<neb::pb_instance>(d)->obj(), now);
       break;
     case neb::pb_instance_status::static_type():
       _registry->on_instance_status(
