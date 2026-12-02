@@ -10,7 +10,7 @@ maintainer: "Centreon <contact@centreon.com>"
 description: |
   Centreon Protobuf shared libraries for Centreon Collect products,
   including BBDO and Engine configuration protocol buffer libraries.
-  Commit: @COMMIT_HASH@
+  Commit: ${COMMIT_HASH}
 vendor: "Centreon"
 homepage: "https://www.centreon.com"
 license: "Apache-2.0"
