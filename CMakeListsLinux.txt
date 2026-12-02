@@ -42,6 +42,15 @@ option(DEBUG_ROBOT OFF)
 # monitoring agent
 option(ONLY_ROBOT_CMA OFF)
 
+# Smaller binaries: one section per function/data so that the linker drops the
+# unused ones, and inline functions kept out of the dynamic symbol tables.
+option(WITH_SMALL_BINARIES "Drop unused sections and hide inline functions." ON)
+if(WITH_SMALL_BINARIES)
+  add_compile_options(-ffunction-sections -fdata-sections)
+  add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fvisibility-inlines-hidden>)
+  add_link_options(-Wl,--gc-sections)
+endif()
+
 if(WITH_TSAN)
   set(CMAKE_CXX_FLAGS_DEBUG
       "${CMAKE_CXX_FLAGS_DEBUG} -fno-omit-frame-pointer -fsanitize=thread")
