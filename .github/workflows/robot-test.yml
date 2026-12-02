@@ -109,7 +109,6 @@ jobs:
           GHCR_REF: ghcr.io/centreon/${{ env.IMAGE_NAME }}:${{ inputs.test_img_version }}
           EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
-          BASE_REF: ${{ github.base_ref }}
         run: bash .github/scripts/ghcr-tag-test-image-branch.sh
         shell: bash
 
