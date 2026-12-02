@@ -26,6 +26,7 @@ set(TEST_DIR "${PROJECT_SOURCE_DIR}/stats_exporter/test")
 # The gRPC exporter comes from the otlp module (static library otlp_transport).
 include_directories(inc
   ${PROJECT_SOURCE_DIR}/otlp/inc
+  ${PROJECT_SOURCE_DIR}/neb/inc
   ${CMAKE_SOURCE_DIR}/common/grpc/inc
 )
 
@@ -36,6 +37,7 @@ set(SOURCES
   ${SRC_DIR}/factory.cc
   ${SRC_DIR}/main.cc
   ${SRC_DIR}/metrics_builder.cc
+  ${SRC_DIR}/poller_registry.cc
   ${SRC_DIR}/stream.cc
 )
 
@@ -46,6 +48,7 @@ set(HEADERS
   ${INC_DIR}/exporter_config.hh
   ${INC_DIR}/factory.hh
   ${INC_DIR}/metrics_builder.hh
+  ${INC_DIR}/poller_registry.hh
   ${INC_DIR}/stream.hh
 )
 
@@ -59,7 +62,7 @@ add_library("${STATS_EXPORTER}" SHARED
 set_target_properties("${STATS_EXPORTER}" PROPERTIES PREFIX ""
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/broker/lib")
 
-add_dependencies("${STATS_EXPORTER}" otlp_transport)
+add_dependencies("${STATS_EXPORTER}" otlp_transport pb_neb_lib)
 
 target_link_libraries("${STATS_EXPORTER}"
   otlp_transport
@@ -67,7 +70,7 @@ target_link_libraries("${STATS_EXPORTER}"
   pb_open_telemetry_lib
   centreon_grpc
   centreon_common
-  centreon_pb_bbdo fmt::fmt)
+  pb_neb_lib centreon_pb_bbdo fmt::fmt)
 
 target_precompile_headers(${STATS_EXPORTER} PRIVATE precomp_inc/precomp.hpp)
 
@@ -78,6 +81,7 @@ if(WITH_TESTING)
     ${TESTS_SOURCES}
     ${TEST_DIR}/factory_test.cc
     ${TEST_DIR}/metrics_builder_test.cc
+    ${TEST_DIR}/poller_registry_test.cc
     ${TEST_DIR}/stream_test.cc
     PARENT_SCOPE
   )

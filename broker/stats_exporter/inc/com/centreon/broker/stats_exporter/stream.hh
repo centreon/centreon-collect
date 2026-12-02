@@ -23,19 +23,22 @@
 #include "com/centreon/broker/otlp/otlp_exporter.hh"
 #include "com/centreon/broker/stats_exporter/broker_source.hh"
 #include "com/centreon/broker/stats_exporter/exporter_config.hh"
+#include "com/centreon/broker/stats_exporter/poller_registry.hh"
 
 namespace com::centreon::broker::stats_exporter {
 
 /**
  * @brief Output stream of a stats_exporter endpoint.
  *
- * The endpoint asks for no event: the stream exports Broker's own
- * statistics, and nothing is kept in retention while the collector is down.
- * A timer on the asio pool exports a snapshot of Broker every
- * export_interval seconds, one export in flight at a time.
+ * write() feeds the poller registry with the Instance and InstanceStatus
+ * events and acknowledges each one at once: it is stored, and nothing is
+ * kept in retention while the collector is down. A timer on the asio pool
+ * exports a snapshot of Broker and of the pollers every export_interval
+ * seconds, one export in flight at a time.
  */
 class stream : public io::stream, public std::enable_shared_from_this<stream> {
   const exporter_config::pointer _conf;
+  const poller_registry::pointer _registry;
   const std::shared_ptr<broker_source> _source;
   const std::shared_ptr<otlp::exporter_base> _exporter;
   const std::shared_ptr<spdlog::logger> _logger;
@@ -56,6 +59,7 @@ class stream : public io::stream, public std::enable_shared_from_this<stream> {
 
  public:
   stream(const exporter_config::pointer& conf,
+         const poller_registry::pointer& registry,
          const std::shared_ptr<broker_source>& source,
          const std::shared_ptr<otlp::exporter_base>& exporter,
          const std::shared_ptr<asio::io_context>& io_context,
