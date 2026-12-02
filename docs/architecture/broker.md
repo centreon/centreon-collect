@@ -12,7 +12,7 @@ Centreon Broker moves monitoring events. On each poller, `cbmod` runs inside Eng
 | Engine module | `broker/neb/` (`cbmod.cc`, NEB events, module `10-neb.so`); Engine side in `engine/src/broker.cc`, `engine/src/main.cc` | Runs inside `centengine`. Producers and `cbmod` change together |
 | Transports | `broker/tcp/` (`50-tcp`), `broker/grpc/` (`50-grpc`), `broker/tls/` (`60-tls`, GnuTLS); compression in `broker/core/src/compression/` | Stacked under the BBDO layer |
 | Database outputs | `broker/unified_sql/` (`20-unified_sql`); `broker/sql/` (`80-sql`) and `broker/storage/` (`20-storage`) for BBDO 2 only | Write `centreon_storage` |
-| Other outputs | `broker/rrd/` (`70-rrd`), `broker/bam/` (`20-bam`, types `bam` and `bam_bi`), `broker/lua/` (`70-lua`), `broker/graphite/`, `broker/influxdb/`, `broker/victoria_metrics/` (on the static `broker/http_tsdb/`), `broker/otlp/` (`70-otlp`), `broker/event_script/` (`80-event_script`), `broker/stats/` (`15-stats`) | One shared library each |
+| Other outputs | `broker/rrd/` (`70-rrd`), `broker/bam/` (`20-bam`, types `bam` and `bam_bi`), `broker/lua/` (`70-lua`), `broker/graphite/`, `broker/influxdb/`, `broker/victoria_metrics/` (on the static `broker/http_tsdb/`), `broker/otlp/` (`70-otlp`), `broker/stats_exporter/` (`15-stats_exporter`, Broker and poller health as OTLP, sharing the static `otlp_transport` of `broker/otlp/`), `broker/event_script/` (`80-event_script`), `broker/stats/` (`15-stats`) | One shared library each |
 | Optional | `broker/simu/` (`WITH_MODULE_SIMU`, on in CI), `broker/generator/` (`90-generator`, off), `broker/tls2/` (`60-tls2`, OpenSSL, off) | Not in packages unless enabled |
 | Watchdog | `broker/watchdog/` (`cbwd`) | Forks the `cbd` instances of `watchdog.json`, restarts them, forwards `SIGHUP` to those with `reload` set |
 | Contracts | `bbdo/*.proto`, `bbdo/events.hh`, legacy event mappings (`broker/neb/src/*.cc`, `bbdo/bam/`, `bbdo/storage/`, `bbdo/bbdo/`); `broker/core/src/broker.proto` | Read by peers of other versions, by retention files, by Lua scripts, by `ccc` and the Robot tests |
@@ -33,7 +33,7 @@ broker/
 ├─ <module>/               inc/com/centreon/broker/<module>/, src/, test/, precomp_inc/
 ├─ config/                 JSON templates (central-broker, central-rrd, central-module)
 ├─ test/                   ut_broker target (gtest), rpc_client
-└─ doc/                    broker-doc.md, doc-otlp.md
+└─ doc/                    broker-doc.md, doc-otlp.md, doc-stats-exporter.md
 ```
 
 - `cbd` (`broker/core/src/main.cc`) links the core with `--whole-archive` and `ENABLE_EXPORTS`, so that modules resolve core symbols from the executable.
@@ -153,5 +153,4 @@ Ask before writing code for:
 - An exception escaping a pool handler loses that thread for the life of the process.
 - Engine and Broker include each other's headers (`engine/inc` on the Broker include path, `cbmod.hh` in Engine globals); the SQL modules include `com/centreon/engine/host.hh`.
 - `cbd` and its modules are singletons (`config::applier::state`, `multiplexing::engine`, `io::events`, `mysql_manager`), which the unit tests share.
-- `stats_exporter` has sources and a parser entry (`15-stats_exporter.so`) but is not added to the build.
 - The gRPC API is unauthenticated.
