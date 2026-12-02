@@ -61,6 +61,8 @@ exporter_config::pointer factory::parse_config(const config::endpoint& cfg) {
   conf->export_timeout =
       get_uint(cfg, "export_timeout", conf->export_timeout, k_module);
   conf->stale_after = get_uint(cfg, "stale_after", conf->stale_after, k_module);
+  conf->forget_after =
+      get_uint(cfg, "forget_after", conf->forget_after, k_module);
 
   for (const auto& [key, value] :
        std::array<std::pair<std::string_view, uint32_t>, 3>{
@@ -74,12 +76,23 @@ exporter_config::pointer factory::parse_config(const config::endpoint& cfg) {
 }
 
 /**
+ * @brief Enable the persistent cache of the endpoint, whatever the "cache"
+ * setting: the connector keeps the known pollers in it.
+ *
+ * @param cfg endpoint configuration
+ */
+void factory::set_default_values(config::endpoint& cfg) const {
+  cfg.cache_enabled = true;
+}
+
+/**
  * @brief Create the connector of a stats_exporter output.
  *
  * @param cfg endpoint configuration
  * @param global_params unused
  * @param is_acceptor set to false: a stats_exporter output is a connector
- * @param cache unused
+ * @param cache persistent cache of the endpoint, it keeps the known pollers
+ * across restarts
  * @return the new connector
  * @throw msg_fmt if the configuration is invalid
  */
@@ -87,12 +100,12 @@ io::endpoint* factory::new_endpoint(
     config::endpoint& cfg,
     const std::map<std::string, std::string>& global_params [[maybe_unused]],
     bool& is_acceptor,
-    std::shared_ptr<persistent_cache> cache [[maybe_unused]]) const {
+    std::shared_ptr<persistent_cache> cache) const {
   is_acceptor = false;
   auto conf = parse_config(cfg);
   SPDLOG_LOGGER_INFO(log_v2::instance().get(log_v2::STATS),
                      "stats_exporter: endpoint '{}' exporting to {} every {} s",
                      cfg.name, conf->grpc->get_hostport(),
                      conf->export_interval);
-  return new connector(conf);
+  return new connector(conf, std::move(cache));
 }

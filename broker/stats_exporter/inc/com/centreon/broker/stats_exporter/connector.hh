@@ -27,15 +27,19 @@ namespace com::centreon::broker::stats_exporter {
 
 /**
  * @brief Endpoint of a stats_exporter output. It owns the poller registry,
- * so that the registry survives a reopening of the stream.
+ * so that the registry survives a reopening of the stream, and saves it in
+ * the persistent cache of the endpoint.
  */
 class connector : public io::endpoint {
   const exporter_config::pointer _conf;
   const time_t _start_time;
+  const std::string _cache_file;
   poller_registry::pointer _registry;
 
  public:
-  explicit connector(const exporter_config::pointer& conf);
+  explicit connector(const exporter_config::pointer& conf,
+                     std::shared_ptr<persistent_cache> cache = nullptr);
+  ~connector() noexcept override;
   connector(const connector&) = delete;
   connector& operator=(const connector&) = delete;
 

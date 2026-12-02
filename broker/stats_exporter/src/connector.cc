@@ -20,6 +20,7 @@
 
 #include "com/centreon/broker/neb/internal.hh"
 #include "com/centreon/broker/otlp/otlp_exporter.hh"
+#include "com/centreon/broker/persistent_cache.hh"
 #include "com/centreon/broker/stats_exporter/broker_source.hh"
 #include "com/centreon/broker/stats_exporter/stream.hh"
 #include "com/centreon/common/pool.hh"
@@ -39,18 +40,46 @@ static constexpr multiplexing::muxer_filter _stats_exporter_forbidden_filter =
     multiplexing::muxer_filter(_stats_exporter_filter).reverse();
 
 /**
- * @brief Construct the endpoint and its empty poller registry.
+ * @brief Construct the endpoint and load the pollers saved in its cache.
  *
  * @param conf endpoint configuration
+ * @param cache persistent cache of the endpoint, may be null
  */
-connector::connector(const exporter_config::pointer& conf)
+connector::connector(const exporter_config::pointer& conf,
+                     std::shared_ptr<persistent_cache> cache)
     : io::endpoint(false,
                    _stats_exporter_filter,
                    _stats_exporter_forbidden_filter),
       _conf(conf),
-      _start_time(std::time(nullptr)) {
-  _registry = std::make_shared<poller_registry>(
-      _start_time, log_v2::instance().get(log_v2::STATS));
+      _start_time(std::time(nullptr)),
+      _cache_file(cache ? cache->get_cache_file() : std::string()) {
+  auto logger = log_v2::instance().get(log_v2::STATS);
+  _registry =
+      std::make_shared<poller_registry>(_start_time, std::move(cache), logger);
+  try {
+    size_t loaded = _registry->load();
+    if (!_cache_file.empty())
+      SPDLOG_LOGGER_INFO(logger, "stats_exporter: {} pollers loaded from {}",
+                         loaded, _cache_file);
+  } catch (const std::exception& e) {
+    SPDLOG_LOGGER_ERROR(logger, "stats_exporter: fail to read cache {}: {}",
+                        _cache_file, e.what());
+  }
+}
+
+/**
+ * @brief Save the pollers. The streams are already stopped by the failover.
+ */
+connector::~connector() noexcept {
+  auto logger = log_v2::instance().get(log_v2::STATS);
+  try {
+    if (_registry->save())
+      SPDLOG_LOGGER_INFO(logger, "stats_exporter: {} pollers saved to {}",
+                         _registry->size(), _cache_file);
+  } catch (const std::exception& e) {
+    SPDLOG_LOGGER_ERROR(logger, "stats_exporter: fail to save cache {}: {}",
+                        _cache_file, e.what());
+  }
 }
 
 /**

@@ -65,15 +65,18 @@ TEST(stats_exporter_factory_test, defaults) {
   EXPECT_EQ(conf->export_interval, 30u);
   EXPECT_EQ(conf->export_timeout, 10u);
   EXPECT_EQ(conf->stale_after, 90u);
+  EXPECT_EQ(conf->forget_after, 7u * 24 * 3600);
 }
 
 TEST(stats_exporter_factory_test, values_are_read) {
   auto conf = factory::parse_config(make_cfg({{"export_interval", "15"},
                                               {"export_timeout", "5"},
-                                              {"stale_after", "120"}}));
+                                              {"stale_after", "120"},
+                                              {"forget_after", "0"}}));
   EXPECT_EQ(conf->export_interval, 15u);
   EXPECT_EQ(conf->export_timeout, 5u);
   EXPECT_EQ(conf->stale_after, 120u);
+  EXPECT_EQ(conf->forget_after, 0u);
 }
 
 TEST(stats_exporter_factory_test, endpoint_is_required) {
@@ -98,4 +101,12 @@ TEST(stats_exporter_factory_test, missing_tls_file_is_an_error) {
   std::string e = error_of(make_cfg(
       {{"encryption", "true"}, {"certificate", "/nonexistent/cert.pem"}}));
   EXPECT_NE(e.find("certificate"), std::string::npos) << e;
+}
+
+TEST(stats_exporter_factory_test, cache_is_always_enabled) {
+  factory f;
+  auto cfg = make_cfg({});
+  cfg.cache_enabled = false;
+  f.set_default_values(cfg);
+  EXPECT_TRUE(cfg.cache_enabled);
 }
