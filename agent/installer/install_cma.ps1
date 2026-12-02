@@ -163,6 +163,10 @@ function Get-LatestReleasedCMATag {
         }
     } | Sort-Object -Property Patch -Descending | Select-Object -First $maxCandidates
 
+    if (-not $candidates) {
+        throw "No $prefix<patch> tag found in $GitHubOwner/$GitHubRepo"
+    }
+
     foreach ($candidate in $candidates) {
         $releaseUrl = "https://api.github.com/repos/$GitHubOwner/$GitHubRepo/releases/tags/$($candidate.Name)"
         Write-Log "Checking release: $releaseUrl"
@@ -173,8 +177,21 @@ function Get-LatestReleasedCMATag {
             }
         }
         catch {
-            Write-Log "No release for $($candidate.Name): $_" -Level "WARNING"
-            continue
+            # Only a missing release moves on to an older tag: any other error
+            # (rate limit, network) would install an older agent silently.
+            $err = $_
+            $status = $null
+            if ($err.Exception.Response) { $status = [int]$err.Exception.Response.StatusCode }
+            if ($status -eq 404) {
+                Write-Log "No GitHub release for tag $($candidate.Name), skipped" -Level "WARNING"
+                continue
+            }
+            $statusText = if ($status) { "HTTP $status" } else { "no response" }
+            $hint = ""
+            if ($status -eq 403 -or $status -eq 429) {
+                $hint = " GitHub allows 60 unauthenticated API calls per hour per IP address: retry later."
+            }
+            throw "GitHub API call failed for $releaseUrl ($statusText): $err.$hint"
         }
 
         if ($release.prerelease) {
@@ -189,7 +206,8 @@ function Get-LatestReleasedCMATag {
         Write-Log "Release $($candidate.Name) has no $assetName, skipped" -Level "WARNING"
     }
 
-    throw "Could not find a released centreon-monitoring-agent for version $Series"
+    $names = ($candidates | ForEach-Object { $_.Name }) -join ", "
+    throw "None of the tags $names has a published GitHub release (not a pre-release) with its .exe installer; only the $maxCandidates highest $prefix<patch> tags are checked"
 }
 
 # Function to get the CMA version from a tag
@@ -218,16 +236,26 @@ function Get-CMAVersion {
         # tags endpoint reports: follow it (and nested tags) to the commit.
         $tagObject = $tagResponse.object
         $maxDepth = 5
-        while ($tagObject.type -eq "tag" -and $maxDepth -gt 0) {
-            Write-Log "Dereferencing annotated tag object: $($tagObject.sha)"
-            $tagObject = (Invoke-RestMethod -Uri $tagObject.url -Method Get -Headers @{
-                "Accept" = "application/vnd.github.v3+json"
-                "User-Agent" = "PowerShell-CentreonInstaller"
-            }).object
-            $maxDepth--
+        $depth = 0
+        while ($tagObject.type -eq "tag") {
+            if ($depth -ge $maxDepth) {
+                throw "Tag $TagName has more than $maxDepth nested annotated tags, stopped at tag object $($tagObject.sha)"
+            }
+            Write-Log "Dereferencing annotated tag object: $($tagObject.url)"
+            try {
+                $tagObject = (Invoke-RestMethod -Uri $tagObject.url -Method Get -Headers @{
+                    "Accept" = "application/vnd.github.v3+json"
+                    "User-Agent" = "PowerShell-CentreonInstaller"
+                }).object
+            }
+            catch {
+                throw "GitHub API call failed for $($tagObject.url): $_"
+            }
+            $depth++
         }
         if ($tagObject.type -ne "commit") {
-            throw "Tag $TagName does not resolve to a commit (object type: $($tagObject.type))"
+            $type = if ($tagObject.type) { $tagObject.type } else { "<none>" }
+            throw "Tag $TagName does not resolve to a commit (object type: $type, from $tagUrl)"
         }
         $commitSha = $tagObject.sha
 
