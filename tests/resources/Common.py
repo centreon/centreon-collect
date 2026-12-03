@@ -22,6 +22,7 @@
 
 import jwt
 from robot.api import logger
+import subprocess
 from subprocess import getoutput, Popen, DEVNULL
 import re
 import os
@@ -382,20 +383,36 @@ def ctn_get_hostname():
 
 
 def ctn_create_key_and_certificate(host: str, key: str, cert: str, with_san: bool = False):
+    """Create a self-signed certificate for host, and its private key.
+
+    Args:
+        host: common name of the certificate.
+        key: path of the key file; empty to keep only the certificate.
+        cert: path of the certificate file.
+        with_san: add host and 127.0.0.1 as subject alternative names.
+
+    Raises:
+        RuntimeError: openssl failed or did not create the files.
+    """
     if len(key) > 0:
         os.makedirs(os.path.dirname(key), mode=0o777, exist_ok=True)
     if len(cert) > 0:
         os.makedirs(os.path.dirname(cert), mode=0o777, exist_ok=True)
+    cmd = ["openssl", "req", "-new", "-newkey", "rsa:2048", "-days", "365",
+           "-nodes", "-x509"]
     if len(key) > 0:
-        if with_san:
-            getoutput(
-                f"openssl req -new -newkey rsa:2048 -days 365 -nodes -x509 -keyout {key} -out {cert} -addext \"subjectAltName=DNS:{host},IP:127.0.0.1\"")
-        else:
-            getoutput(
-                f"openssl req -new -newkey rsa:2048 -days 365 -nodes -x509 -keyout {key} -out {cert} -subj '/CN={host}'")
-    else:
-        getoutput(
-            f"openssl req -new -newkey rsa:2048 -days 365 -nodes -x509 -out {cert} -subj '/CN={host}'")
+        cmd += ["-keyout", key]
+    cmd += ["-out", cert, "-subj", f"/CN={host}"]
+    if len(key) > 0 and with_san:
+        cmd += ["-addext", f"subjectAltName=DNS:{host},IP:127.0.0.1"]
+    expected = [f for f in (key, cert) if len(f) > 0]
+    # subprocess.run is not imported by name: Robot would expose it as a keyword
+    # shadowing "Run" of the OperatingSystem library.
+    result = subprocess.run(cmd, stdin=DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True)
+    if result.returncode != 0 or not all(os.path.isfile(f) for f in expected):
+        raise RuntimeError(
+            f"openssl could not create {' and '.join(expected)}, code {result.returncode}: {result.stdout}")
 
 
 def ctn_create_certificate(host: str, cert: str):
