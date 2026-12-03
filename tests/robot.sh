@@ -6,6 +6,10 @@ getent group centreon-engine || groupadd centreon-engine
 ulimit -c unlimited
 sysctl -w kernel.core_pattern=/tmp/core-%e.%p.%h.%t
 
+# Without it, a process started by Robot can abort in the gRPC fork handlers
+# of the Python package (seen on alma9, Python 3.9).
+export GRPC_ENABLE_FORK_SUPPORT=0
+
 robot -L TRACE $*
 rep=$(date +%s)
 mkdir $rep
