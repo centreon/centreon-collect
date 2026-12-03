@@ -151,12 +151,32 @@ sub action_enginecommand {
     }
 
     my $fh;
+    my $refused = 0;
     eval {
         local $SIG{ALRM} = sub { die 'Timeout command' };
         alarm $self->{timeout};
         open($fh, ">", $command_file) or die "cannot open '$command_file': $!";
-        
+
         foreach my $command (@{$options{data}->{content}->{commands}}) {
+            my $error = gorgone::standard::misc::check_engine_command(command => $command);
+            if (defined($error)) {
+                $refused++;
+                $self->{logger}->writeLogError(
+                    "[engine] External command refused: $error, command: '" . (defined($command) ? $command : '') . "'"
+                );
+                $self->send_log(
+                    socket => $options{socket_log},
+                    code => GORGONE_ACTION_FINISH_KO,
+                    token => $options{token},
+                    logging => $options{data}->{logging},
+                    data => {
+                        message => "command refused: $error",
+                        command => $command
+                    }
+                );
+                next;
+            }
+
             $self->{logger}->writeLogInfo("[engine] Processing external command '" . $command . "'");
             print $fh $command . "\n";
             $self->send_log(
@@ -188,7 +208,20 @@ sub action_enginecommand {
         );
         return -1
     }
-    
+
+    if ($refused > 0) {
+        $self->send_log(
+            socket => $options{socket_log},
+            code => GORGONE_ACTION_FINISH_KO,
+            token => $options{token},
+            logging => $options{data}->{logging},
+            data => {
+                message => "commands processing has finished, $refused command(s) refused"
+            }
+        );
+        return -1;
+    }
+
     $self->send_log(
         socket => $options{socket_log},
         code => GORGONE_ACTION_FINISH_OK,

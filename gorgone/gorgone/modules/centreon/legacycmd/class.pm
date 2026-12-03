@@ -35,10 +35,6 @@ use EV;
 my %handlers = (TERM => {}, HUP => {});
 my ($connector);
 
-# Engine reads its command file with fgets() and at most 8190 bytes at once: the end of a
-# longer line is read as another command. Longer external commands are refused.
-use constant MAX_EXTERNAL_COMMAND_LENGTH => 8000;
-
 sub new {
     my ($class, %options) = @_;
     $connector = $class->SUPER::new(%options);
@@ -170,9 +166,7 @@ sub send_external_commands {
                 logging => $options{logging},
                 content => {
                     command_file => $self->{pollers}->{$target}->{command_file},
-                    commands => [
-                        join("\n", @{$self->{bulk_commands}->{$target}})
-                    ]
+                    commands => [ @{$self->{bulk_commands}->{$target}} ]
                 }
             }
         });
@@ -192,10 +186,10 @@ sub check_external_command {
     my ($self, %options) = @_;
 
     return undef if (!defined($options{param}));
-    return 'command longer than ' . MAX_EXTERNAL_COMMAND_LENGTH . ' characters'
-        if (length($options{param}) > MAX_EXTERNAL_COMMAND_LENGTH);
-    return 'line feed and NUL characters are forbidden'
-        if ($options{action} == 1 && $options{param} =~ /[\x00\n]/);
+    return gorgone::standard::misc::check_engine_command(command => $options{param})
+        if ($options{action} == 1);
+    return 'command longer than ' . gorgone::standard::misc::MAX_ENGINE_COMMAND_LENGTH . ' characters'
+        if (length($options{param}) > gorgone::standard::misc::MAX_ENGINE_COMMAND_LENGTH);
 
     return undef;
 }

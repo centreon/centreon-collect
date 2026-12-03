@@ -29,6 +29,25 @@ use File::Basename;
 use Try::Tiny;
 use Text::ParseWords;
 
+# Engine reads its command file with fgets() and at most 8190 bytes at once: the end of a
+# longer line is read and run as another command.
+use constant MAX_ENGINE_COMMAND_LENGTH => 8000;
+
+# An external command written to the Engine command file must stay one command for Engine,
+# which reads the file line by line: a line feed would make several commands, a NUL character
+# would truncate it, and a command too long to be read at once would be split.
+# Returns undef when the command can be written, the reason of the refusal otherwise.
+sub check_engine_command {
+    my (%options) = @_;
+
+    return 'command is missing' if (!defined($options{command}));
+    return 'command longer than ' . MAX_ENGINE_COMMAND_LENGTH . ' characters'
+        if (length($options{command}) > MAX_ENGINE_COMMAND_LENGTH);
+    return 'line feed and NUL characters are forbidden' if ($options{command} =~ /[\x00\n]/);
+
+    return undef;
+}
+
 sub reload_db_config {
     my ($logger, $config_file, $cdb, $csdb) = @_;
     my ($cdb_mod, $csdb_mod) = (0, 0);
