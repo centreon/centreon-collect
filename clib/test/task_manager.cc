@@ -99,9 +99,15 @@ TEST(ClibTaskManager, ExecuteRecurring) {
     task_test* t1(new task_test);
     tm.add(t1, timestamp(), 1, true, true);
 
-    ASSERT_EQ(tm.execute(timestamp::now()), 1u);
-    ASSERT_EQ(tm.execute(timestamp::now()), 1u);
-    ASSERT_EQ(tm.execute(timestamp::now()), 1u);
+    // Fixed times, not the clock: the task is due again one interval later,
+    // not before.
+    timestamp when(42);
+    ASSERT_EQ(tm.execute(when), 1u);
+    ASSERT_EQ(tm.execute(when), 0u);
+    when.add_useconds(1);
+    ASSERT_EQ(tm.execute(when), 1u);
+    when.add_useconds(1);
+    ASSERT_EQ(tm.execute(when), 1u);
   }
 
   {
