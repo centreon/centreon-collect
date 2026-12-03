@@ -77,10 +77,16 @@ jobs:
         run: |
           set -euo pipefail
           API="orgs/centreon/packages/container/$PACKAGE/versions"
-          if ! versions=$(gh api --paginate "$API?per_page=100" --jq '.[] | [.created_at, .id, (.metadata.container.tags | join(","))] | @tsv'); then
-            echo "Package $PACKAGE not found or not readable, skipping"
-            exit 0
+          # only a missing package is skipped, any other API error fails the job
+          if ! out=$(gh api "orgs/centreon/packages/container/$PACKAGE" --jq .id 2>&1); then
+            if [[ "$out" == *"HTTP 404"* ]]; then
+              echo "Package $PACKAGE not found, skipping"
+              exit 0
+            fi
+            echo "$out" >&2
+            exit 1
           fi
+          versions=$(gh api --paginate "$API?per_page=100" --jq '.[] | [.created_at, .id, (.metadata.container.tags | join(","))] | @tsv')
           cutoff=$(date -u -d "-$MIN_AGE_DAYS days" +%Y-%m-%dT%H:%M:%SZ)
           echo "$versions" | sort -r | tail -n +"$((KEEP + 1))" | while IFS=$'\t' read -r created id tags; do
             [[ -n "$id" ]] || continue
