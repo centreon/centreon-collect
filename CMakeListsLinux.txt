@@ -42,6 +42,15 @@ option(DEBUG_ROBOT OFF)
 # monitoring agent
 option(ONLY_ROBOT_CMA OFF)
 
+# Smaller binaries: one section per function/data so that the linker drops the
+# unused ones, and inline functions kept out of the dynamic symbol tables.
+option(WITH_SMALL_BINARIES "Drop unused sections and hide inline functions." ON)
+if(WITH_SMALL_BINARIES)
+  add_compile_options(-ffunction-sections -fdata-sections)
+  add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fvisibility-inlines-hidden>)
+  add_link_options(-Wl,--gc-sections)
+endif()
+
 if(WITH_TSAN)
   set(CMAKE_CXX_FLAGS_DEBUG
       "${CMAKE_CXX_FLAGS_DEBUG} -fno-omit-frame-pointer -fsanitize=thread")
@@ -199,6 +208,53 @@ add_subdirectory(agent)
 
 if(WITH_MALLOC_TRACE)
   add_subdirectory(malloc-trace)
+endif()
+
+# cbd and centengine export every symbol so that modules resolve them from the
+# executable. With this option they only export what the modules of this build
+# use, and the linker drops the rest: a module built elsewhere may not load.
+option(WITH_RESTRICTED_EXPORTS
+       "Export from cbd and centengine only the symbols used by in-tree modules."
+       OFF)
+if(WITH_RESTRICTED_EXPORTS)
+  function(collect_shared_targets dir out)
+    set(result)
+    get_property(targets DIRECTORY ${dir} PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(target ${targets})
+      get_target_property(type ${target} TYPE)
+      if(type STREQUAL "SHARED_LIBRARY" OR type STREQUAL "MODULE_LIBRARY")
+        list(APPEND result ${target})
+      endif()
+    endforeach()
+    get_property(subdirs DIRECTORY ${dir} PROPERTY SUBDIRECTORIES)
+    foreach(subdir ${subdirs})
+      collect_shared_targets(${subdir} sub_result)
+      list(APPEND result ${sub_result})
+    endforeach()
+    set(${out} ${result} PARENT_SCOPE)
+  endfunction()
+
+  collect_shared_targets(${CMAKE_SOURCE_DIR} SHARED_TARGETS)
+  set(SHARED_TARGET_FILES)
+  foreach(target ${SHARED_TARGETS})
+    list(APPEND SHARED_TARGET_FILES $<TARGET_FILE:${target}>)
+  endforeach()
+
+  set(DYNAMIC_LIST ${CMAKE_BINARY_DIR}/exported-symbols.list)
+  add_custom_command(
+    OUTPUT ${DYNAMIC_LIST}
+    COMMAND ${CMAKE_SOURCE_DIR}/cmake/gen-dynamic-list.sh ${DYNAMIC_LIST}
+            ${SHARED_TARGET_FILES}
+    DEPENDS ${SHARED_TARGETS} ${CMAKE_SOURCE_DIR}/cmake/gen-dynamic-list.sh
+    COMMENT "Listing the symbols used by the modules")
+  add_custom_target(exported_symbols DEPENDS ${DYNAMIC_LIST})
+
+  foreach(exe cbd centengine)
+    set_target_properties(${exe} PROPERTIES ENABLE_EXPORTS OFF)
+    add_dependencies(${exe} exported_symbols)
+    target_link_options(${exe} PRIVATE -Wl,--dynamic-list=${DYNAMIC_LIST})
+    set_property(TARGET ${exe} APPEND PROPERTY LINK_DEPENDS ${DYNAMIC_LIST})
+  endforeach()
 endif()
 
 add_custom_target(test-broker COMMAND tests/ut_broker)
