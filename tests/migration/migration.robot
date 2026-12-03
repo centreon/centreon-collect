@@ -33,7 +33,7 @@ MIGRATION
     ${contentCentral}    Create List    SQL: processing service status event
     ${result}    Ctn Find In Log With Timeout    ${centralLog}    ${start}    ${contentCentral}    60
     Should Be True    ${result}    No service status processed by the sql output for 60s
-    ${contentRRD}    Create List    RRD: output::write
+    ${contentRRD}    Create List    RRD: stream::write
     ${result}    Ctn Find In Log With Timeout    ${rrdLog}    ${start}    ${contentRRD}    60
     Should Be True    ${result}    No metric sent to rrd cbd for 30s
 
@@ -50,7 +50,7 @@ MIGRATION
     ${contentCentral}    Create List    unified_sql: processing service status event
     ${result}    Ctn Find In Log With Timeout    ${centralLog}    ${start}    ${contentCentral}    60
     Should Be True    ${result}    No service status processed by the unified_sql output for 60s
-    ${contentRRD}    Create List    RRD: output::write
+    ${contentRRD}    Create List    RRD: stream::write
     ${result}    Ctn Find In Log With Timeout    ${rrdLog}    ${start}    ${contentRRD}    30
     Should Be True    ${result}    No metric sent to rrd cbd by unified_sql for 30s
 
@@ -67,7 +67,7 @@ MIGRATION
     ${contentCentral}    Create List    status check result output:
     ${result}    Ctn Find In Log With Timeout    ${centralLog}    ${start}    ${contentCentral}    60
     Should Be True    ${result}    No pb service status processed by the unified_sql output with BBDO3 for 60s
-    ${contentRRD}    Create List    RRD: output::write
+    ${contentRRD}    Create List    RRD: stream::write
     ${result}    Ctn Find In Log With Timeout    ${rrdLog}    ${start}    ${contentRRD}    30
     Should Be True    ${result}    No metric sent to rrd cbd by unified_sql for 30s
 
@@ -88,7 +88,7 @@ MIGRATION
     ${contentCentral}    Create List    unified_sql: processing service status event
     ${result}    Ctn Find In Log With Timeout    ${centralLog}    ${start}    ${contentCentral}    60
     Should Be True    ${result}    No service status processed by the unified_sql output for 60s
-    ${contentRRD}    Create List    RRD: output::write
+    ${contentRRD}    Create List    RRD: stream::write
     ${result}    Ctn Find In Log With Timeout    ${rrdLog}    ${start}    ${contentRRD}    30
     Should Be True    ${result}    No metric sent to rrd cbd by unified_sql for 30s
 
@@ -103,7 +103,7 @@ MIGRATION
     ${contentCentral}    Create List    SQL: processing service status event
     ${result}    Ctn Find In Log With Timeout    ${centralLog}    ${start}    ${contentCentral}    200
     Should Be True    ${result}    No service status processed by the sql output for 200s
-    ${contentRRD}    Create List    RRD: output::write
+    ${contentRRD}    Create List    RRD: stream::write
     ${result}    Ctn Find In Log With Timeout    ${rrdLog}    ${start}    ${contentRRD}    30
     Should Be True    ${result}    No metric sent to rrd cbd for 30s
 
