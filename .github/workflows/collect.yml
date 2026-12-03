@@ -112,7 +112,7 @@ jobs:
       nightly_manual_trigger: ${{ inputs.nightly_manual_trigger || inputs.robot_pattern != '^((?!cma).)*$' || false }}
 
   check-version-consistency:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: [get-environment]
     if: |
       needs.get-environment.outputs.skip_workflow == 'false' &&
@@ -586,7 +586,7 @@ jobs:
     uses: ./.github/workflows/set-pull-request-skip-label.yml
 
   clear-branch-cache:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # The delivery jobs restore the package caches: clear them only once they are done.
     needs: [get-environment, deliver-rpm-pulp, deliver-deb-pulp]
     env:
@@ -613,7 +613,7 @@ jobs:
         shell: bash
 
   create-jira-nightly-ticket:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: [get-environment, deliver-rpm-pulp, deliver-deb-pulp]
     # Disabled unless the NIGHTLY_JIRA_TICKETS_ENABLED organization variable is set to 'true'
     if: |

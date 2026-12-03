@@ -20,7 +20,7 @@ on:
 
 jobs:
   action-lint:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
@@ -33,7 +33,7 @@ jobs:
         uses: centreon/github-actions/lint/workflows@lint/v1
 
   yaml-lint:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:

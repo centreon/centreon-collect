@@ -58,7 +58,7 @@ jobs:
   test-image-to-ghcr:
     # copies the test image from the internal registry to ghcr.io once per version;
     # the robot jobs pull it only from ghcr.io
-    runs-on: ${{ contains(inputs.image, 'arm') && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    runs-on: ${{ contains(inputs.image, 'arm') && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
     permissions:
       contents: read
       packages: write
@@ -128,7 +128,7 @@ jobs:
 
   robot-test-list:
     needs: [test-image-to-ghcr]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       features: ${{ steps.list-features.outputs.features }}
 
@@ -152,7 +152,7 @@ jobs:
 
   robot-test:
     needs: [robot-test-list]
-    runs-on: ${{ contains(inputs.image, 'arm') && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    runs-on: ${{ contains(inputs.image, 'arm') && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
 
     strategy:
       fail-fast: false
@@ -312,7 +312,7 @@ jobs:
   robot-test-report:
     needs: [robot-test]
     if: ${{ failure() }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
