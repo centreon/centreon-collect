@@ -48,7 +48,7 @@ jobs:
   test-image-to-ghcr:
     # copies the test image from the internal registry to ghcr.io once per version;
     # the robot jobs pull it only from ghcr.io
-    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
     permissions:
       contents: read
       packages: write
@@ -118,7 +118,7 @@ jobs:
         shell: bash
 
   robot-test-list:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       test_group_name: robot_test-${{ inputs.distrib }}-${{ inputs.database_type }}-${{ inputs.arch }}${{ contains(inputs.tests_params, 'grpc') && '-grpc' || '' }}
       features: ${{ steps.list-features.outputs.features }}
@@ -158,7 +158,7 @@ jobs:
       ! cancelled() &&
       ! contains(needs.*.result, 'cancelled')
     needs: [robot-test-list, test-image-to-ghcr]
-    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
 
     strategy:
       fail-fast: false
@@ -328,7 +328,7 @@ jobs:
     if: |
       failure() &&
       ! contains(needs.*.result, 'cancelled')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

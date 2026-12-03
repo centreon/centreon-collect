@@ -47,7 +47,7 @@ jobs:
   check-inputs:
     needs: [dependency-scan]
     if: ${{ github.repository == 'centreon/centreon-collect' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     env:
       RELEASE_BRANCH: ${{ inputs.release_branch }}
       RELEASE_NUMBER: ${{ inputs.release_number }}
@@ -102,7 +102,7 @@ jobs:
   check-testing-bundle:
     needs: [check-inputs]
     if: ${{ github.repository == 'centreon/centreon-collect' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       id-token: write
@@ -163,7 +163,7 @@ jobs:
   release:
     needs: [check-inputs, check-testing-bundle]
     if: ${{ github.repository == 'centreon/centreon-collect' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       new_release_bundle_tag: ${{ steps.build_release_bundle_tag.outputs.new_release_bundle_tag }}
 

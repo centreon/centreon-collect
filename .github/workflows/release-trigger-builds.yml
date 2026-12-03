@@ -54,7 +54,7 @@ env:
 jobs:
   release-trigger-builds:
     if: github.repository == 'centreon/centreon-collect'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       actions: write
@@ -182,7 +182,7 @@ jobs:
   record-and-dispatch:
     needs: [release-trigger-builds]
     if: needs.release-trigger-builds.outputs.mode == 'testing' && needs.release-trigger-builds.outputs.stopped != 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       actions: write
