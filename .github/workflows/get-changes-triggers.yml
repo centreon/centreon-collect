@@ -41,7 +41,7 @@ on:
 
 jobs:
   get-triggers:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       trigger_unit_testing: ${{ github.event_name == 'workflow_dispatch' && steps.get_dispatch_triggers.outputs.trigger_unit_testing || steps.get_triggers.outputs.trigger_unit_testing || 'true' }}
       trigger_packaging: ${{ github.event_name == 'workflow_dispatch' && steps.get_dispatch_triggers.outputs.trigger_packaging || steps.get_triggers.outputs.trigger_packaging || 'true' }}
