@@ -20,7 +20,7 @@
 # a cbd instance. It is useful to test the validity of BBDO packets sent by
 # centengine.
 import Common
-from robot_grpc import grpc
+import grpc
 import math
 from google.protobuf import empty_pb2
 from google.protobuf.timestamp_pb2 import Timestamp

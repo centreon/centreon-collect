@@ -103,7 +103,6 @@ Test Teardown       Ctn Stop Engine Broker And Save Logs
 - Look for an existing keyword before writing one; extend it with an optional argument rather than duplicating it.
 - A keyword that waits takes a `timeout` argument in seconds and returns a boolean; the test asserts on it.
 - Robot turns every public function of a library module into a keyword, imported ones included: import the module (`import subprocess`), not the function (`from subprocess import run` would shadow `Run`).
-- A resource module gets gRPC with `from robot_grpc import grpc`, never `import grpc`. Robot hosts gRPC servers and starts every process under test; with the gRPC fork handlers, a child can abort before executing its command (Python < 3.10).
 - Robot-level shared keywords and variables go to `tests/resources/*.resource`.
 - Formatting: `robottidy --overwrite tests` for Robot, autopep8 for Python.
 
@@ -113,8 +112,11 @@ Setup (Robot Framework, Python modules, `opentelemetry-proto`, `init-proto.sh`, 
 
 ```bash
 ./robot.sh broker-engine/cma.robot            # one suite, TRACE logs, results in a dated directory
+export GRPC_ENABLE_FORK_SUPPORT=0             # needed when robot is called directly, see below
 robot -t BEOTEL_CENTREON_AGENT_CHECK_HOST broker-engine/cma.robot   # one case
 ```
+
+Robot always runs with `GRPC_ENABLE_FORK_SUPPORT=0`. Robot hosts gRPC servers (the OTLP collector) and starts every process under test; with the gRPC fork handlers of the Python package, a child can abort before executing its command (seen on alma9, Python 3.9), and the test fails at random. Every script that starts Robot exports the variable: `tests/robot.sh`, `.github/scripts/collect-test-robot.sh` and `.github/scripts/wsl-collect-test-robot.sh`. A new launcher does the same. The variable has no effect on Engine and Broker: their gRPC is built without these handlers.
 
 ## Centreon Monitoring Agent
 

@@ -7,7 +7,7 @@ import psutil
 import boto3
 from git import Repo
 from unqlite import UnQLite
-from robot_grpc import grpc
+import grpc
 from google.protobuf import duration_pb2 as google_dot_protobuf_dot_duration__pb2
 from cpuinfo import get_cpu_info
 from robot.api import logger

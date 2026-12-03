@@ -34,7 +34,7 @@ from robot.api import logger
 import json
 import glob
 import os.path
-from robot_grpc import grpc
+import grpc
 import broker_pb2
 import broker_pb2_grpc
 from google.protobuf import empty_pb2

@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from robot_grpc import grpc
+import grpc
 from opentelemetry.proto.collector.metrics.v1 import metrics_service_pb2
 from opentelemetry.proto.collector.metrics.v1 import metrics_service_pb2_grpc
 

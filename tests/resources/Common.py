@@ -41,7 +41,7 @@ from datetime import datetime, timedelta
 import pymysql.cursors
 from robot.libraries.BuiltIn import BuiltIn, RobotNotRunningError
 from concurrent import futures
-from robot_grpc import grpc
+import grpc
 import grpc_stream_pb2_grpc
 
 

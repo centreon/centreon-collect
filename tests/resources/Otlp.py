@@ -27,7 +27,7 @@ import time
 # Read when the process creates its first gRPC channel or server.
 os.environ.setdefault("GRPC_ENABLE_FORK_SUPPORT", "false")
 
-from robot_grpc import grpc
+import grpc
 from google.protobuf.json_format import Parse
 import grpc_stream_pb2
 import grpc_stream_pb2_grpc
