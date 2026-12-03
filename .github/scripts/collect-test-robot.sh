@@ -78,4 +78,7 @@ cd tests
 ./init-proto.sh
 
 echo "####################### Run Centreon Collect Robot Tests #######################"
+# Without it, a process started by Robot can abort in the gRPC fork handlers
+# (docs/testing.md).
+export GRPC_ENABLE_FORK_SUPPORT=0
 robot -e unstable $test_file
