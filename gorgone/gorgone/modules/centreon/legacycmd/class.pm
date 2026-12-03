@@ -35,6 +35,10 @@ use EV;
 my %handlers = (TERM => {}, HUP => {});
 my ($connector);
 
+# Engine reads its command file with fgets() and at most 8190 bytes at once: the end of a
+# longer line is read as another command. Longer external commands are refused.
+use constant MAX_EXTERNAL_COMMAND_LENGTH => 8000;
+
 sub new {
     my ($class, %options) = @_;
     $connector = $class->SUPER::new(%options);
@@ -178,11 +182,37 @@ sub send_external_commands {
     }
 }
 
+# An external command must stay one command for Engine, which reads its command file line by
+# line: a command too long to be read at once is refused, whatever its origin. A command
+# received through the API (action 1) is a single value: a line feed in it would become
+# several commands, a NUL character would truncate it. The centcore files are read line by
+# line, so their commands cannot contain a line feed.
+# Returns undef when the command can be sent, the reason of the refusal otherwise.
+sub check_external_command {
+    my ($self, %options) = @_;
+
+    return undef if (!defined($options{param}));
+    return 'command longer than ' . MAX_EXTERNAL_COMMAND_LENGTH . ' characters'
+        if (length($options{param}) > MAX_EXTERNAL_COMMAND_LENGTH);
+    return 'line feed and NUL characters are forbidden'
+        if ($options{action} == 1 && $options{param} =~ /[\x00\n]/);
+
+    return undef;
+}
+
 sub add_external_command {
     my ($self, %options) = @_;
 
     $options{param} =~ s/[\Q$self->{gorgone_illegal_characters}\E]//g
-        if (defined($self->{gorgone_illegal_characters}) && $self->{gorgone_illegal_characters} ne '');
+        if (defined($options{param}) && defined($self->{gorgone_illegal_characters}) && $self->{gorgone_illegal_characters} ne '');
+
+    my $error = $self->check_external_command(param => $options{param}, action => $options{action});
+    if (defined($error)) {
+        my $message = "external command refused for target '" . $options{target} . "': " . $error;
+        $self->{logger}->writeLogError('[legacycmd] ' . $message . ", command: '" . $options{param} . "'");
+        return (-1, $message);
+    }
+
     if ($options{action} == 1) {
         $self->send_internal_action({
             action => 'ENGINECOMMAND',
@@ -205,6 +235,8 @@ sub add_external_command {
             $self->send_external_commands(%options);
         }
     }
+
+    return 0;
 }
 
 sub execute_cmd {
@@ -221,14 +253,13 @@ sub execute_cmd {
     $self->{logger}->writeLogInfo($msg);
 
     if ($options{cmd} eq 'EXTERNALCMD') {
-        $self->add_external_command(
+        return $self->add_external_command(
             action => $options{action},
             param => $options{param},
             target => $options{target},
             token => $options{token},
             logging => $options{logging}
         );
-        return 0;
     }
 
     $self->send_external_commands(target => $options{target})
