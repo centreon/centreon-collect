@@ -77,7 +77,7 @@ One `asio::io_context` (`g_io_context`) runs on the main thread: scheduler, chec
 | Other thread | Boundary |
 |---|---|
 | gRPC callbacks (`bireactor::OnReadDone`, `OnWriteDone`, `OnDone`) | Post incoming requests and the reactor release to the `io_context` |
-| Reversed mode: `streaming_server::Import`, `server_reactor::on_error` (gRPC threads) | `Import` creates the `server_reactor`, its scheduler (`scheduler::load` arms the first timers) and the JWT timer on the gRPC thread; `on_error`, called from `OnReadDone` / `OnWriteDone`, runs `shutdown()`, which stops the scheduler on that thread under `_protect` |
+| Reversed mode: `streaming_server::Import`, `server_reactor::on_error` (gRPC threads) | `Import` creates the `server_reactor`, its scheduler and the JWT timer on the gRPC thread; the scheduler posts its first `update()`, which builds the checks and arms the timers, to the `io_context`; `on_error`, called from `OnReadDone` / `OnWriteDone`, runs `shutdown()`, which stops the scheduler on that thread under `_protect` |
 | `drive_size_thread` (`src/drive_size.cc`), `check_files_thread` (Windows) | Run blocking file-system calls, post results back |
 | Windows Event Log subscription callback | Fills `event_container` under `absl::Mutex` |
 | Child processes | Complete through asio (`common/process`) |

@@ -21,7 +21,6 @@
 #include "centreon_agent/agent_impl.hh"
 #include "com/centreon/engine/broker.hh"
 #include "com/centreon/engine/globals.hh"
-#include "com/centreon/engine/timeperiod.hh"
 #include "com/centreon/engine/timezone_locker.hh"
 #include "com/centreon/exceptions/msg_fmt.hh"
 #include "common/crypto/base64.hh"
@@ -46,6 +45,8 @@ agent_impl_base::instance_container* agent_impl_base::_configured_instance =
 absl::btree_set<std::shared_ptr<agent_impl_base>>*
     agent_impl_base::_no_configured_instance =
         new absl::btree_set<std::shared_ptr<agent_impl_base>>;
+std::optional<bool> agent_impl_base::_event_handler_enabled;
+agent_impl_base::host_serv_event_enabled agent_impl_base::_serv_event_enabled;
 
 absl::Mutex* agent_impl_base::_instances_m = new absl::Mutex;
 
@@ -99,15 +100,62 @@ void agent_impl_base::all_agent_calc_and_send_config_if_needed(
  * @param serv_id
  */
 void agent_impl_base::force_check(uint64_t host_id, uint64_t serv_id) {
-  absl::MutexLock l(*_instances_m);
-  auto& host_serv_index = _configured_instance->get<0>();
-  auto search = host_serv_index.find(std::make_pair(host_id, serv_id));
-  if (search == host_serv_index.end()) {
-    throw exceptions::msg_fmt(
-        "No agent that checks service {} of host {} connected", serv_id,
-        host_id);
+  std::shared_ptr<agent_impl_base> to_force;
+  {
+    absl::MutexLock l(*_instances_m);
+    auto& host_serv_index = _configured_instance->get<0>();
+    auto search = host_serv_index.find(std::make_pair(host_id, serv_id));
+    if (search == host_serv_index.end()) {
+      throw exceptions::msg_fmt(
+          "No agent that checks service {} of host {} connected", serv_id,
+          host_id);
+    }
+    to_force = search->connection;
   }
-  search->connection->_force_check(host_id, serv_id);
+  to_force->_force_check(host_id, serv_id);
+}
+
+/**
+ * @brief store the event handler state forced by an external command, so that
+ * the next configurations sent to agents take it into account, and send it to
+ * every configured agent (global switch) or to the agent that checks the host
+ * or service
+ *
+ * @param host_id host of the object, 0 with service_id 0 for the global switch
+ * @param service_id service of the object, 0 for a host
+ * @param enable true to enable event handlers, false to disable them
+ * @return number of agent connections the state was sent to
+ */
+size_t agent_impl_base::enable_event_handler(uint64_t host_id,
+                                             uint64_t service_id,
+                                             bool enable) {
+  std::set<std::shared_ptr<agent_impl_base>> to_update;
+  {
+    absl::MutexLock l(*_instances_m);
+    // index 1 is sorted by connection and holds one element per host/service
+    // checked by the connection: send the message once per connection
+    if (!host_id && !service_id) {
+      _event_handler_enabled = enable;
+      pointer last = nullptr;
+      for (const auto& cma : _configured_instance->get<1>()) {
+        if (cma.connection != last) {
+          to_update.insert(cma.connection);
+          last = cma.connection;
+        }
+      }
+    } else {
+      _serv_event_enabled[{host_id, service_id}] = enable;
+      auto& host_serv_index = _configured_instance->get<0>();
+      auto search = host_serv_index.find(std::make_pair(host_id, service_id));
+      if (search != host_serv_index.end()) {
+        to_update.insert(search->connection);
+      }
+    }
+  }
+  for (auto& agent : to_update) {
+    agent->_enable_event_handler(host_id, service_id, enable);
+  }
+  return to_update.size();
 }
 
 /**
@@ -207,21 +255,24 @@ void agent_impl<bireactor_class>::calc_and_send_config_if_needed(
   command_manager::instance().enqueue(std::move(to_call));
 }
 
-static bool add_command_to_agent_conf(
-    const std::string& cmd_name,
-    const std::string& cmd_line,
-    const std::string& service,
-    uint64_t host_id,
-    uint64_t service_id,
-    uint32_t check_interval,
-    uint32_t retry_interval,
-    uint32_t max_attempts,
-    const std::string& check_period_name,
-    const std::string& timezone,
-    com::centreon::agent::AgentConfiguration* cnf,
-    const std::shared_ptr<spdlog::logger>& logger,
-    const std::string& peer,
-    bool encrypt_credentials) {
+bool com::centreon::engine::modules::opentelemetry::centreon_agent::detail::
+    add_command_to_agent_conf(const std::string& cmd_name,
+                              const std::string& cmd_line,
+                              const std::string& service,
+                              uint64_t host_id,
+                              uint64_t service_id,
+                              uint32_t check_interval,
+                              uint32_t retry_interval,
+                              uint32_t max_attempts,
+                              const std::string& check_period_name,
+                              const std::string& timezone,
+                              const std::string& global_event_handler,
+                              const std::string& event_handler,
+                              bool event_handler_enable,
+                              com::centreon::agent::AgentConfiguration* cnf,
+                              const std::shared_ptr<spdlog::logger>& logger,
+                              const std::string& peer,
+                              bool encrypt_credentials) {
   std::string plugins_cmdline = boost::trim_copy(cmd_line);
 
   if (plugins_cmdline.empty()) {
@@ -268,6 +319,24 @@ static bool add_command_to_agent_conf(
     serv->set_utc_offset(static_cast<int32_t>(tmv.tm_gmtoff));
     serv->set_dst_active(tmv.tm_isdst > 0);
   }
+  if (!global_event_handler.empty()) {
+    if (encrypt_credentials && credentials_decrypt) {
+      serv->set_global_event_handler(
+          "encrypt::" + credentials_decrypt->encrypt(global_event_handler));
+    } else {
+      serv->set_global_event_handler(global_event_handler);
+    }
+  }
+  if (!event_handler.empty()) {
+    if (encrypt_credentials && credentials_decrypt) {
+      serv->set_event_handler("encrypt::" +
+                              credentials_decrypt->encrypt(event_handler));
+    } else {
+      serv->set_event_handler(event_handler);
+    }
+  }
+
+  serv->set_event_handler_enabled(event_handler_enable);
 
   return true;
 }
@@ -349,11 +418,21 @@ void agent_impl<bireactor_class>::_calc_and_send_config_if_needed() {
               uint32_t check_interval, uint32_t retry_interval,
               uint32_t max_attempts, const std::string& check_period_name,
               const std::string& timezone,
+              const std::string& global_event_handler,
+              const std::string& event_handler, bool event_handler_enabled,
               const std::shared_ptr<spdlog::logger>& logger) {
-            return add_command_to_agent_conf(
+            auto is_event_handler_enabled =
+                _is_event_handler_enabled(host_id, service_id);
+            bool serv_event_handler_enabled(is_event_handler_enabled
+                                                ? *is_event_handler_enabled
+                                                : event_handler_enabled);
+
+            return detail::add_command_to_agent_conf(
                 cmd_name, cmd_line, service, host_id, service_id,
                 check_interval, retry_interval, max_attempts, check_period_name,
-                timezone, cnf, logger, peer, crypt_credentials);
+                timezone, global_event_handler, event_handler,
+                serv_event_handler_enabled, cnf, logger, peer,
+                crypt_credentials);
           },
           _whitelist_cache, _logger);
       if (command_added == e_get_otel_commands_ret::no_cma_service) {
@@ -377,6 +456,13 @@ void agent_impl<bireactor_class>::_calc_and_send_config_if_needed() {
       }
     }
     _serialize_timeperiods(cnf);
+
+    // an ENABLE/DISABLE_EVENT_HANDLERS external command overrides the
+    // configuration until the next one
+    auto is_event_handler_enabled = _is_event_handler_enabled();
+    cnf->set_event_handler_enabled(is_event_handler_enabled
+                                       ? *is_event_handler_enabled
+                                       : pb_config.enable_event_handlers());
 
     if (!_last_sent_config ||
         !::google::protobuf::util::MessageDifferencer::Equals(
@@ -646,6 +732,49 @@ void agent_impl<bireactor_class>::_force_check(uint64_t host_id,
   auto force = to_agent->mutable_force_check();
   force->set_host_id(host_id);
   force->set_serv_id(serv_id);
+  _write(to_agent);
+}
+
+/**
+ * @brief send an EnableEventHandler message to the agent and update the last
+ * sent configuration, so that the next configuration computation does not
+ * send it again
+ *
+ * @tparam bireactor_class
+ * @param host_id host of the object, 0 with service_id 0 for the global switch
+ * @param service_id service of the object, 0 for a host
+ * @param enable true to enable event handlers, false to disable them
+ */
+template <class bireactor_class>
+void agent_impl<bireactor_class>::_enable_event_handler(uint64_t host_id,
+                                                        uint64_t service_id,
+                                                        bool enable) {
+  std::shared_ptr<agent::MessageToAgent> to_agent =
+      std::make_shared<agent::MessageToAgent>();
+
+  {
+    absl::MutexLock l(_protect);
+    if (_last_sent_config) {
+      // the last sent config may still be serialized by gRPC: update a copy
+      _last_sent_config =
+          std::make_shared<agent::MessageToAgent>(*_last_sent_config);
+      if (!host_id && !service_id) {
+        _last_sent_config->mutable_config()->set_event_handler_enabled(enable);
+      } else {
+        for (auto& serv :
+             *_last_sent_config->mutable_config()->mutable_services()) {
+          if (serv.host_id() == host_id && serv.service_id() == service_id) {
+            serv.set_event_handler_enabled(enable);
+            break;
+          }
+        }
+      }
+    }
+  }
+  auto mess = to_agent->mutable_enable_event_handler();
+  mess->set_host_id(host_id);
+  mess->set_service_id(service_id);
+  mess->set_enable(enable);
   _write(to_agent);
 }
 

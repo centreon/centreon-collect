@@ -144,8 +144,14 @@ void scheduler::_start() {
   _next_send_time_point = std::chrono::system_clock::now();
   _check_time_step =
       time_step(_next_send_time_point, std::chrono::milliseconds(100));
-  update(_conf);
   _start_custom_checks_watcher();
+  // reversed mode: called from a gRPC thread; update() touches the checks and
+  // the event_handler_enable singleton, so it runs on the io_context thread
+  asio::post(*_io_context, [me = shared_from_this()]() {
+    if (me->_alive) {
+      me->update(me->_conf);
+    }
+  });
 }
 
 /**
@@ -291,7 +297,7 @@ void scheduler::_start_waiting_check() {
       SPDLOG_LOGGER_DEBUG(
           _logger,
           "timeperiod check: service='{}' period='{}' now={} in_period={}",
-          to_check->second->get_service(),
+          to_check->second->get_service_description(),
           period_name.empty() ? "(none)" : period_name, now_t, in_period);
       if (!in_period) {
         // next_valid_time_in_period_by_name returns now_t (= orig) when no
@@ -310,7 +316,8 @@ void scheduler::_start_waiting_check() {
               _logger,
               "service '{}': outside period '{}', next open at {} ({}s from "
               "now)",
-              deferred->get_service(), period_name, next_t, next_t - now_t);
+              deferred->get_service_description(), period_name, next_t,
+              next_t - now_t);
           slot.increment_to_after_min(
               std::chrono::system_clock::from_time_t(next_t));
         } else {
@@ -324,15 +331,15 @@ void scheduler::_start_waiting_check() {
               _logger,
               "service '{}': period '{}' has no active time in the next "
               "year, deferring by one year",
-              deferred->get_service(), period_name);
+              deferred->get_service_description(), period_name);
           slot.increment_to_after_min(now + one_year);
         }
         save_defer_checks.push_back(std::pair(deferred, slot.get_step_index()));
         continue;
       }
-      SPDLOG_LOGGER_DEBUG(_logger,
-                          "service '{}': inside period '{}', starting check",
-                          to_check->second->get_service(), period_name);
+      SPDLOG_LOGGER_DEBUG(
+          _logger, "service '{}': inside period '{}', starting check",
+          to_check->second->get_service_description(), period_name);
       _start_check(to_check->second);
       to_check = _waiting_check_queue.erase(to_check);
     }
@@ -356,6 +363,16 @@ void scheduler::on_engine_request(const engine_to_agent_request_ptr& request) {
     update(request);
   } else if (request->has_force_check()) {
     force_check(request);
+  } else if (request->has_enable_event_handler()) {
+    SPDLOG_LOGGER_DEBUG(
+        _logger, "event handlers of {}/{} {} by engine",
+        request->enable_event_handler().host_id(),
+        request->enable_event_handler().service_id(),
+        request->enable_event_handler().enable() ? "enabled" : "disabled");
+    event_handler_enable::instance().set(
+        request->enable_event_handler().host_id(),
+        request->enable_event_handler().service_id(),
+        request->enable_event_handler().enable());
   }
 }
 
@@ -369,6 +386,9 @@ void scheduler::on_engine_request(const engine_to_agent_request_ptr& request) {
  */
 void scheduler::update(const engine_to_agent_request_ptr& conf) {
   _waiting_check_queue.clear();
+  event_handler_enable::instance().reset();
+  event_handler_enable::instance().set(0, 0,
+                                       conf->config().event_handler_enabled());
   _active_check = 0;
   size_t nb_check = conf->config().services().size();
 
@@ -397,6 +417,8 @@ void scheduler::update(const engine_to_agent_request_ptr& conf) {
     // first we group checks by check_interval
     std::map<uint32_t, std::vector<Service*>> group_serv;
     for (auto& serv : *conf->mutable_config()->mutable_services()) {
+      event_handler_enable::instance().set(serv.host_id(), serv.service_id(),
+                                           serv.event_handler_enabled());
       if (serv.check_interval() == 0) {
         serv.set_check_interval(300);  // five minutes by default
       }
@@ -489,7 +511,14 @@ void scheduler::update(const engine_to_agent_request_ptr& conf) {
                 const std::list<std::string>& outputs) {
               me->_check_handler(check, status, perfdata, outputs);
             },
-            statistics, _credentials_decrypt);
+            statistics, _credentials_decrypt, "",
+            [me = weak_from_this()](const std::string& command_line,
+                                    const std::shared_ptr<check>& service) {
+              auto sched = me.lock();
+              if (sched) {
+                sched->_run_event_handler(command_line, service);
+              }
+            });
         last_inserted_iter = _waiting_check_queue.emplace_hint(
             last_inserted_iter, step_index, check_to_schedule);
         next += first_inter_check_delay;
@@ -547,9 +576,10 @@ void scheduler::force_check(const engine_to_agent_request_ptr& request) {
          to_check != _waiting_check_queue.end();
          ++to_check) {
       if (to_check->second->get_service_id() == force.serv_id() &&
-          to_check->second->get_host_id() == force.host_id()) {
+          to_check->second->get_host_id() == force.host_id() &&
+          !to_check->second->get_event_handler_checker()) {
         SPDLOG_LOGGER_INFO(_logger, "force check of service {} {}@{}",
-                           to_check->second->get_service(),
+                           to_check->second->get_service_description(),
                            to_check->second->get_service_id(),
                            to_check->second->get_host_id());
         _start_check(to_check->second);
@@ -573,10 +603,11 @@ void scheduler::_start_check(const check::pointer& check) {
   ++_active_check;
   if (_logger->level() <= spdlog::level::trace) {
     SPDLOG_LOGGER_TRACE(_logger, "start check for service {} command {}",
-                        check->get_service(), check->get_command_line());
+                        check->get_service_description(),
+                        check->get_command_line());
   } else {
     SPDLOG_LOGGER_DEBUG(_logger, "start check for service {}",
-                        check->get_service());
+                        check->get_service_description());
   }
   check->start_check(std::chrono::seconds(_conf->config().check_timeout()));
 }
@@ -600,13 +631,13 @@ void scheduler::_check_handler(
     return;
   }
 
-  SPDLOG_LOGGER_DEBUG(_logger,
-                      "end check for service {} command {}, status {} {} "
-                      "CA:{}/{} , outputs: {}",
-                      check->get_service(), check->get_command_line(), status,
-                      check->get_status_confirmed() ? "HARD" : "SOFT",
-                      check->get_current_attempt(), check->get_max_attempts(),
-                      outputs.front());
+  SPDLOG_LOGGER_DEBUG(
+      _logger,
+      "end check for service {} command {}, status {} {} "
+      "CA:{}/{} , outputs: {}",
+      check->get_service_description(), check->get_command_line(), status,
+      check->get_status_confirmed() ? "HARD" : "SOFT",
+      check->get_current_attempt(), check->get_max_attempts(), outputs.front());
 
   if (_conf->config().use_exemplar()) {
     _store_result_in_metrics_and_exemplars(check, status, perfdata, outputs);
@@ -616,6 +647,21 @@ void scheduler::_check_handler(
 
   --_active_check;
 
+  _insert_in_queue(check);
+}
+
+/**
+ * @brief insert a check into the waiting check queue
+ *
+ * The next start timepoint of the check is first pushed after now (following
+ * its normal or retry cadence according to its confirmed status), then the
+ * check is stored in the first free slot at or after that timepoint. Slots
+ * are one _check_time_step long, so at most one check starts per slot.
+ * When the scheduler is stopped, the check is simply dropped.
+ *
+ * @param check check to schedule, not in the queue
+ */
+void scheduler::_insert_in_queue(const check::pointer& check) {
   if (_alive) {
     time_point now = std::chrono::system_clock::now();
 
@@ -632,9 +678,9 @@ void scheduler::_check_handler(
     SPDLOG_LOGGER_DEBUG(_logger,
                         "next check expected at {} for {}, slot time "
                         "{} [index : {}] , check insert at index {}",
-                        check->get_start_expected(), check->get_service(),
-                        slot_search.value(), slot_search.get_step_index(),
-                        steps);
+                        check->get_start_expected(),
+                        check->get_service_description(), slot_search.value(),
+                        slot_search.get_step_index(), steps);
   }
 }
 
@@ -670,7 +716,7 @@ void scheduler::_store_result_in_metrics(
     [[maybe_unused]] const std::list<com::centreon::common::perfdata>& perfdata,
     [[maybe_unused]] const std::list<std::string>& outputs) {
   // auto scope_metrics =
-  //     get_scope_metrics(check->get_host(), check->get_service());
+  //     get_scope_metrics(check->get_host(), check->get_service_description());
   // unsigned now = std::chrono::duration_cast<std::chrono::nanoseconds>(
   //                    std::chrono::system_clock::now().time_since_epoch())
   //                    .count();
@@ -705,13 +751,13 @@ void scheduler::_store_result_in_metrics_and_exemplars(
     const std::list<com::centreon::common::perfdata>& perfdata,
     const std::list<std::string>& outputs) {
   // we don't want to erase existing previous metrics, so we send right now
-  auto exist = _serv_to_scope_metrics.find(check->get_service());
+  auto exist = _serv_to_scope_metrics.find(check->get_service_description());
   if (exist != _serv_to_scope_metrics.end()) {
     _metric_sender(_current_request);
     _init_export_request();
   }
 
-  auto& scope_metrics = _get_scope_metrics(check->get_service());
+  auto& scope_metrics = _get_scope_metrics(check->get_service_description());
   uint64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
                      std::chrono::system_clock::now().time_since_epoch())
                      .count();
@@ -929,16 +975,24 @@ void scheduler::_add_exemplar(
 }
 
 /**
- * @brief build a check object from command lline
+ * @brief build a check object from the service command line
+ *
+ * Native checks (json command line) are parsed and executed by the agent
+ * itself, other command lines run as plugin processes.
  *
  * @param io_context
  * @param logger logger that will be used by the check
- * @param start_expected timepoint of first check
- * @param service
- * @param cmd_name
- * @param cmd_line
+ * @param first_start_expected timepoint of first check
+ * @param service service to check
  * @param conf conf given by engine
  * @param handler handler that will be called on check completion
+ * @param stat statistics of the checks
+ * @param credentials_decrypt key used to decrypt the encrypted command lines,
+ * null when command lines are not encrypted
+ * @param event_handler_cmd_line event handler command line to build the check
+ * from, empty to build a regular check from the service command line
+ * @param event_handler_executor callback the check calls to execute its own
+ * event handlers; a no-op for an event handler pseudo check
  * @return std::shared_ptr<check>
  */
 std::shared_ptr<check> scheduler::default_check_builder(
@@ -949,26 +1003,26 @@ std::shared_ptr<check> scheduler::default_check_builder(
     const engine_to_agent_request_ptr& conf,
     check::completion_handler&& handler,
     const checks_statistics::pointer& stat,
-    const std::shared_ptr<common::crypto::aes256>& credentials_decrypt) {
-  std::string command_line;
+    const std::shared_ptr<common::crypto::aes256>& credentials_decrypt,
+    const std::string& event_handler_cmd_line,
+    check::command_executor&& event_handler_executor) {
+  std::string command_line = event_handler_cmd_line.empty()
+                                 ? service.command_line()
+                                 : event_handler_cmd_line;
   // has to decrypt cmd_line
-  if (credentials_decrypt &&
-      !service.command_line().compare(0, 9, "encrypt::")) {
-    try {
-      command_line = credentials_decrypt->decrypt(
-          std::string_view(service.command_line()).substr(9));
-    } catch (const std::exception& e) {
-      SPDLOG_LOGGER_ERROR(logger,
-                          "Fail to decrypt command line for service {} : {}",
-                          service.service_description(), e.what());
-      return check_dummy::load(
-          io_context, logger, first_start_expected, service,
-          fmt::format("Unable to decrypt command line {}", e.what()), conf,
-          std::move(handler), stat);
-    }
-  } else {
-    command_line = service.command_line();
+  try {
+    check::decrypt_command_line(command_line, credentials_decrypt);
+  } catch (const std::exception& e) {
+    SPDLOG_LOGGER_ERROR(logger,
+                        "Fail to decrypt command line for service {} : {}",
+                        service.service_description(), e.what());
+    return check_dummy::load(
+        io_context, logger, first_start_expected, service,
+        fmt::format("Unable to decrypt command line {}", e.what()), conf,
+        std::move(handler), stat, credentials_decrypt,
+        std::move(event_handler_executor));
   }
+
   using namespace std::literals;
   // test native checks where cmd_line is a json
   try {
@@ -999,56 +1053,69 @@ std::shared_ptr<check> scheduler::default_check_builder(
       if (check_type == "cpu_percentage"sv) {
         result = std::make_shared<check_cpu>(
             io_context, logger, first_start_expected, service, *args, conf,
-            std::move(handler), stat);
+            std::move(handler), stat, credentials_decrypt,
+            std::move(event_handler_executor));
       } else if (check_type == "health"sv) {
         result = std::make_shared<check_health>(
             io_context, logger, first_start_expected, service, *args, conf,
-            std::move(handler), stat);
+            std::move(handler), stat, credentials_decrypt,
+            std::move(event_handler_executor));
       } else if (check_type == "custom"sv) {
         result = std::make_shared<check_custom>(
             io_context, logger, first_start_expected, service, *args, conf,
-            std::move(handler), stat, credentials_decrypt);
+            std::move(handler), stat, credentials_decrypt,
+            std::move(event_handler_executor));
 #ifdef _WIN32
       } else if (check_type == "uptime"sv) {
         result = std::make_shared<check_uptime>(
             io_context, logger, first_start_expected, service, *args, conf,
-            std::move(handler), stat);
+            std::move(handler), stat, credentials_decrypt,
+            std::move(event_handler_executor));
       } else if (check_type == "storage"sv) {
         result = std::make_shared<check_drive_size>(
             io_context, logger, first_start_expected, service, *args, conf,
-            std::move(handler), stat);
+            std::move(handler), stat, credentials_decrypt,
+            std::move(event_handler_executor));
       } else if (check_type == "memory"sv) {
         result = std::make_shared<check_memory>(
             io_context, logger, first_start_expected, service, *args, conf,
-            std::move(handler), stat);
+            std::move(handler), stat, credentials_decrypt,
+            std::move(event_handler_executor));
       } else if (check_type == "service"sv) {
         result = std::make_shared<check_service>(
             io_context, logger, first_start_expected, service, *args, conf,
-            std::move(handler), stat);
+            std::move(handler), stat, credentials_decrypt,
+            std::move(event_handler_executor));
       } else if (check_type == "network"sv) {
         result = std::make_shared<check_network>(
             io_context, logger, first_start_expected, service, *args, conf,
-            std::move(handler), stat);
+            std::move(handler), stat, credentials_decrypt,
+            std::move(event_handler_executor));
       } else if (check_type == "counter"sv) {
         result = std::make_shared<check_counter>(
             io_context, logger, first_start_expected, service, *args, conf,
-            std::move(handler), stat);
+            std::move(handler), stat, credentials_decrypt,
+            std::move(event_handler_executor));
       } else if (check_type == "tasksched"sv) {
         result = std::make_shared<check_sched>(
             io_context, logger, first_start_expected, service, *args, conf,
-            std::move(handler), stat);
+            std::move(handler), stat, credentials_decrypt,
+            std::move(event_handler_executor));
       } else if (check_type == "files"sv) {
         result = std::make_shared<check_files>(
             io_context, logger, first_start_expected, service, *args, conf,
-            std::move(handler), stat);
+            std::move(handler), stat, credentials_decrypt,
+            std::move(event_handler_executor));
       } else if (check_type == "eventlog_nscp"sv) {
         result = check_event_log::load(io_context, logger, first_start_expected,
                                        service, *args, conf, std::move(handler),
-                                       stat);
+                                       stat, credentials_decrypt,
+                                       std::move(event_handler_executor));
       } else if (check_type == "process_nscp"sv) {
         result = std::make_shared<check_process>(
             io_context, logger, first_start_expected, service, *args, conf,
-            std::move(handler), stat);
+            std::move(handler), stat, credentials_decrypt,
+            std::move(event_handler_executor));
 #endif
       } else {
         throw exceptions::msg_fmt("command {}, unknown native check:{}",
@@ -1063,11 +1130,106 @@ std::shared_ptr<check> scheduler::default_check_builder(
       SPDLOG_LOGGER_ERROR(logger, "unexpected error: {}", e.what());
       return check_dummy::load(io_context, logger, first_start_expected,
                                service, std::string(e.what()), conf,
-                               std::move(handler), stat);
+                               std::move(handler), stat, credentials_decrypt,
+                               std::move(event_handler_executor));
     }
   } catch (const std::exception&) {
+  }
+
+  // not a json native check: a plugin command line
+  try {
     return check_exec::load(io_context, logger, first_start_expected, service,
                             command_line, conf, std::move(handler), stat,
-                            credentials_decrypt);
+                            credentials_decrypt,
+                            std::move(event_handler_executor));
+  } catch (const std::exception& e) {
+    // a malformed command line (unbalanced quote...) must not escape the
+    // builder: it is also called for event handlers, inside a completion
+    // handler run by io_context
+    if (event_handler_cmd_line.empty()) {
+      SPDLOG_LOGGER_ERROR(logger, "service {} command {}: bad command line: {}",
+                          service.service_description(), service.command_name(),
+                          e.what());
+    } else {
+      SPDLOG_LOGGER_ERROR(logger,
+                          "service {} ({}/{}): bad event handler command "
+                          "line: {}",
+                          service.service_description(), service.host_id(),
+                          service.service_id(), e.what());
+    }
+    return check_dummy::load(
+        io_context, logger, first_start_expected, service,
+        fmt::format("bad command line: {}", e.what()), conf, std::move(handler),
+        stat, credentials_decrypt, std::move(event_handler_executor));
+  }
+}
+
+/**
+ * @brief execute an event handler of a check
+ *
+ * Called through the command_executor given to checks: a check that has to
+ * run its global or per host/service event handler resolves its macros
+ * (HOSTSTATE, SERVICESTATETYPE, SERVICEATTEMPT...) and delegates here the
+ * execution of the resulting command line.
+ * The handler is turned into a pseudo check by _check_builder (so the command
+ * line, possibly encrypt::-prefixed, is handled by the same build path as any
+ * check) and queued by _insert_in_queue: it starts like a regular check and
+ * counts against max_concurrent_checks.
+ * Its completion handler only releases that concurrency slot, status, outputs
+ * and perfdata of an event handler are dropped, and the pseudo check is given
+ * a no-op command executor so that it cannot trigger nested event handlers.
+ *
+ * @param command_line event handler command line to execute
+ * @param service the check that raised the event
+ */
+void scheduler::_run_event_handler(const std::string& command_line,
+                                   const std::shared_ptr<check>& service) {
+  if (service->get_conf() != _conf) {
+    SPDLOG_LOGGER_DEBUG(
+        _logger,
+        "service {} ({}/{}): check of a previous configuration, event handler "
+        "dropped",
+        service->get_service_description(), service->get_host_id(),
+        service->get_service_id());
+    return;
+  }
+  time_step next_slot(_check_time_step);
+  next_slot.increment_to_after_now();
+
+  // called from a check completion handler: no exception may reach io_context
+  try {
+    auto event_handler_check = _check_builder(
+        _io_context, _logger, next_slot.value(), service->get_service(),
+        service->get_conf(),
+        [me = weak_from_this()](
+            const check::pointer& checker, unsigned status,
+            const std::list<com::centreon::common::perfdata>&,
+            const std::list<std::string>& outputs) {
+          auto sched = me.lock();
+          if (!sched)
+            return;
+          SPDLOG_LOGGER_DEBUG(sched->_logger,
+                              "service {} ({}/{}): event handler ended, "
+                              "status {}",
+                              checker->get_service_description(),
+                              checker->get_host_id(), checker->get_service_id(),
+                              status);
+          // a failure output may embed the command line: TRACE only
+          SPDLOG_LOGGER_TRACE(sched->_logger,
+                              "service {} ({}/{}): event handler output: {}",
+                              checker->get_service_description(),
+                              checker->get_host_id(), checker->get_service_id(),
+                              outputs.empty() ? "" : outputs.front());
+          if (sched->_conf == checker->get_conf() && sched->_active_check > 0)
+            --sched->_active_check;
+        },
+        std::make_shared<checks_statistics>(), _credentials_decrypt,
+        command_line, [](const std::string&, const std::shared_ptr<check>&) {});
+    event_handler_check->set_event_handler_checker(true);
+    _insert_in_queue(event_handler_check);
+  } catch (const std::exception& e) {
+    SPDLOG_LOGGER_ERROR(_logger,
+                        "service {}: event handler won't be executed: {}",
+                        service->get_service_description(), e.what());
   }
 }

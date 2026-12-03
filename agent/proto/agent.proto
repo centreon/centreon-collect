@@ -46,6 +46,7 @@ message MessageToAgent {
     opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceResponse
         otel_response = 2;
     ForceCheck force_check = 3;
+    EnableEventHandler enable_event_handler = 4;
   }
 }
 
@@ -104,6 +105,8 @@ message AgentConfiguration {
   string salt = 10;
   // timeperiod definitions referenced by services' check_period_name
   repeated com.centreon.engine.configuration.Timeperiod timeperiods = 11;
+  // Engine enable_event_handlers: false (default) runs no event handler at all
+  bool event_handler_enabled = 12;
 }
 
 // Service (poller configuration definition)
@@ -121,12 +124,30 @@ message Service {
   string timezone = 10;
   optional sint32 utc_offset = 11;
   optional bool dst_active = 12;
+  // global host or service event handler command line, possibly encrypt::
+  // prefixed; empty (default): none. The state macros ($SERVICESTATE$,
+  // $HOSTSTATETYPE$...) are resolved by the agent
+  string global_event_handler = 13;
+  // event handler command line of the host or service, same format
+  string event_handler = 14;
+  // event_handler_enabled of the host or service: false (default) runs neither
+  // event handler of this object
+  bool event_handler_enabled = 15;
 }
 
 // message used by engine to make agent do a force check
 message ForceCheck {
   uint64 host_id = 1;
   uint64 serv_id = 2;
+}
+
+// message used by engine to update agent event handler authorization
+// it overrides conf value
+// when host_id = 0 and service_id = 0, this update global event handler authorization
+message EnableEventHandler {
+  bool enable = 1;
+  uint64 host_id = 2;
+  uint64 service_id = 3;
 }
 
 // Request to get CA root certificate from engine
