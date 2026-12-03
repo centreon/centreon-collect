@@ -50,7 +50,7 @@ on:
 jobs:
   test-image-to-cache:
     if: ${{ inputs.store_docker_image_in_cache == true }}
-    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
     env:
       IMAGE_NAME: centreon-collect-${{ inputs.database_type }}-${{ inputs.distrib }}${{ inputs.arch == 'arm64' && '-arm64' || '' }}-test
     steps:
@@ -87,7 +87,7 @@ jobs:
           key: ${{ env.IMAGE_NAME }}:${{ inputs.test_img_version }}
 
   robot-test-list:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       test_group_name: robot_test-${{ inputs.distrib }}-${{ inputs.database_type }}-${{ inputs.arch }}${{ contains(inputs.tests_params, 'grpc') && '-grpc' || '' }}
       features: ${{ steps.list-features.outputs.features }}
@@ -127,7 +127,7 @@ jobs:
       ! cancelled() &&
       ! contains(needs.*.result, 'cancelled')
     needs: [robot-test-list, test-image-to-cache]
-    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
 
     strategy:
       fail-fast: false
@@ -259,7 +259,7 @@ jobs:
     if: |
       failure() &&
       ! contains(needs.*.result, 'cancelled')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
 

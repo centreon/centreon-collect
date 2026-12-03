@@ -59,31 +59,31 @@ jobs:
             image: packaging-centreon-collect-alma8
             distrib: el8
             lua_version: 5.3
-            runner: ubuntu-24.04
+            runner: ubuntu-26.04
             arch: amd64
           - package_extension: rpm
             image: packaging-centreon-collect-alma9
             distrib: el9
             lua_version: 5.4
-            runner: ubuntu-24.04
+            runner: ubuntu-26.04
             arch: amd64
           - package_extension: deb
             image: packaging-centreon-collect-bookworm
             distrib: bookworm
             lua_version: 5.3
-            runner: ubuntu-24.04
+            runner: ubuntu-26.04
             arch: amd64
           # - package_extension: deb
           #   image: packaging-centreon-collect-ubuntu-jammy
           #   distrib: jammy
           #   lua_version: 5.3
-          #   runner: ubuntu-24.04
+          #   runner: ubuntu-26.04
           #   arch: amd64
           - package_extension: deb
             image: packaging-centreon-collect-bookworm-arm64
             distrib: bookworm
             lua_version: 5.3
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-26.04-arm
             arch: arm64
 
     runs-on: ${{ matrix.runner }}
