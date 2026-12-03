@@ -106,7 +106,7 @@ jobs:
       labels: ${{ inputs.labels || '' }}
 
   check-version-consistency:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: [get-environment]
     if: |
       needs.get-environment.outputs.skip_workflow == 'false' &&
@@ -366,7 +366,7 @@ jobs:
       ! cancelled() &&
       ! contains(needs.*.result, 'failure') &&
       ! contains(needs.*.result, 'cancelled')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     env:
       project: centreon-poller
     strategy:
@@ -464,7 +464,7 @@ jobs:
       ! cancelled() &&
       ! contains(needs.*.result, 'failure') &&
       ! contains(needs.*.result, 'cancelled')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       id-token: write
@@ -640,7 +640,7 @@ jobs:
       ! cancelled() &&
       needs.get-environment.result == 'success' &&
       needs.dockerize-engine-broker.result == 'success'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -705,7 +705,7 @@ jobs:
       ! cancelled() &&
       needs.get-environment.result == 'success' &&
       needs.dockerize-engine-broker.result == 'success'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -767,7 +767,7 @@ jobs:
       always() &&
       needs.get-environment.result == 'success' &&
       (needs.docker-boot-test.result != 'skipped' || needs.docker-config-wiring-test.result != 'skipped')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
@@ -801,7 +801,7 @@ jobs:
       ! cancelled() &&
       needs.get-environment.result == 'success' &&
       needs.dockerize-engine-broker.result == 'success'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -956,7 +956,7 @@ jobs:
       ! contains(needs.*.result, 'failure') &&
       ! contains(needs.*.result, 'cancelled') &&
       (needs.dockerize-engine-broker.outputs.additional_tag != '' || needs.dockerize-engine-broker.outputs.version_tag != '')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     strategy:
@@ -1374,7 +1374,7 @@ jobs:
     uses: ./.github/workflows/set-pull-request-skip-label.yml
 
   clear-branch-cache:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # The delivery jobs restore the package caches: clear them only once they are done.
     needs: [get-environment, deliver-rpm-pulp, deliver-deb-pulp]
     env:
@@ -1401,7 +1401,7 @@ jobs:
         shell: bash
 
   create-jira-nightly-ticket:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: [get-environment, deliver-rpm-pulp, deliver-deb-pulp]
     # Disabled unless the NIGHTLY_JIRA_TICKETS_ENABLED organization variable is set to 'true'
     if: |
