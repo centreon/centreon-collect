@@ -1,5 +1,5 @@
 /**
- * Copyright 2011-2014 Centreon
+ * Copyright 2011-2014, 2026 Centreon
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -48,7 +48,6 @@ connector::connector()
     : io::endpoint(false, _rrd_stream_filter, _rrd_forbidden_filter),
       _cache_size(16),
       _cached_port(0),
-      _ignore_update_errors(true),
       _write_metrics(true),
       _write_status(true) {}
 
@@ -99,16 +98,6 @@ void connector::set_cached_local(std::string const& local_socket) {
  */
 void connector::set_cached_net(uint16_t port) noexcept {
   _cached_port = port;
-}
-
-/**
- *  Set if update errors must be checked or not (2.4.0-compatible
- *  behavior).
- *
- *  @param[in] ignore Set to true to ignore update errors.
- */
-void connector::set_ignore_update_errors(bool ignore) noexcept {
-  _ignore_update_errors = ignore;
 }
 
 /**
