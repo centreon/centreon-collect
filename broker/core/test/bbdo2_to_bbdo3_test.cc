@@ -30,10 +30,12 @@
 #include "bbdo/storage/metric_mapping.hh"
 #include "com/centreon/broker/bam/internal.hh"
 #include "com/centreon/broker/neb/custom_variable.hh"
+#include "com/centreon/broker/neb/downtime.hh"
 #include "com/centreon/broker/neb/host.hh"
 #include "com/centreon/broker/neb/host_group.hh"
 #include "com/centreon/broker/neb/host_group_member.hh"
 #include "com/centreon/broker/neb/instance.hh"
+#include "com/centreon/broker/neb/instance_configuration.hh"
 #include "com/centreon/broker/neb/internal.hh"
 #include "com/centreon/broker/neb/service.hh"
 #include "com/centreon/broker/neb/service_group.hh"
@@ -672,4 +674,93 @@ TEST(bbdo2_to_bbdo3, inherited_downtime) {
   EXPECT_EQ(pb_bbdo3.source_id, bbdo2->source_id);
 
   BOOST_PP_SEQ_FOR_EACH(comp_pb, , (ba_id)(in_downtime));
+}
+
+/* BAM converts the BBDO 2 downtimes and instance configurations at its
+ * entry, to handle only their protobuf form. */
+TEST(bbdo2_to_bbdo3, downtime) {
+  auto bbdo2 = std::make_shared<neb::downtime>();
+  bbdo2->destination_id = rand();
+  bbdo2->source_id = rand();
+  bbdo2->internal_id = 42;
+  bbdo2->poller_id = 3;
+  bbdo2->host_id = 12;
+  bbdo2->service_id = 25;
+  bbdo2->author = "admin";
+  bbdo2->comment = "maintenance";
+  bbdo2->downtime_type = 1;
+  bbdo2->entry_time = 1000;
+  bbdo2->start_time = 1100;
+  bbdo2->end_time = 4700;
+  bbdo2->duration = 3600;
+  bbdo2->fixed = true;
+  bbdo2->triggered_by = 0;
+  bbdo2->was_started = true;
+  bbdo2->was_cancelled = false;
+  bbdo2->actual_start_time = 1100;
+  bbdo2->actual_end_time = 2000;
+  bbdo2->deletion_time = 2000;
+
+  std::shared_ptr<io::data> bbdo_3 = bbdo2_to_bbdo3(bbdo2);
+
+  ASSERT_NE(bbdo_3, nullptr);
+  ASSERT_EQ(bbdo_3->type(), neb::pb_downtime::static_type());
+  const auto& pb_bbdo3 = *static_cast<neb::pb_downtime*>(bbdo_3.get());
+  const auto& pb = pb_bbdo3.obj();
+  EXPECT_EQ(pb_bbdo3.destination_id, bbdo2->destination_id);
+  EXPECT_EQ(pb_bbdo3.source_id, bbdo2->source_id);
+  EXPECT_EQ(pb.id(), 42u);
+  EXPECT_EQ(pb.instance_id(), 3u);
+  EXPECT_EQ(pb.host_id(), 12u);
+  EXPECT_EQ(pb.service_id(), 25u);
+  EXPECT_EQ(pb.author(), "admin");
+  EXPECT_EQ(pb.comment_data(), "maintenance");
+  EXPECT_EQ(static_cast<int>(pb.type()), 1);
+  EXPECT_EQ(pb.entry_time(), 1000);
+  EXPECT_EQ(pb.start_time(), 1100u);
+  EXPECT_EQ(pb.end_time(), 4700u);
+  EXPECT_EQ(pb.duration(), 3600u);
+  EXPECT_TRUE(pb.fixed());
+  EXPECT_TRUE(pb.started());
+  EXPECT_FALSE(pb.cancelled());
+  EXPECT_EQ(pb.actual_start_time(), 1100u);
+  EXPECT_EQ(pb.actual_end_time(), 2000u);
+  EXPECT_EQ(pb.deletion_time(), 2000u);
+}
+
+/* A running downtime has no end: the protobuf form must say so the way
+ * BAM reads it (0 or -1, see time_is_undefined()). */
+TEST(bbdo2_to_bbdo3, downtime_running) {
+  auto bbdo2 = std::make_shared<neb::downtime>();
+  bbdo2->internal_id = 7;
+  bbdo2->was_started = true;
+  bbdo2->actual_start_time = 1100;
+
+  std::shared_ptr<io::data> bbdo_3 = bbdo2_to_bbdo3(bbdo2);
+
+  ASSERT_EQ(bbdo_3->type(), neb::pb_downtime::static_type());
+  const auto& pb = static_cast<neb::pb_downtime*>(bbdo_3.get())->obj();
+  EXPECT_TRUE(pb.actual_end_time() == 0 ||
+              pb.actual_end_time() == static_cast<uint64_t>(-1));
+  EXPECT_TRUE(pb.deletion_time() == 0 ||
+              pb.deletion_time() == static_cast<uint64_t>(-1));
+}
+
+TEST(bbdo2_to_bbdo3, instance_configuration) {
+  auto bbdo2 = std::make_shared<neb::instance_configuration>();
+  bbdo2->destination_id = rand();
+  bbdo2->source_id = rand();
+  bbdo2->loaded = true;
+  bbdo2->poller_id = 3;
+
+  std::shared_ptr<io::data> bbdo_3 = bbdo2_to_bbdo3(bbdo2);
+
+  ASSERT_NE(bbdo_3, nullptr);
+  ASSERT_EQ(bbdo_3->type(), neb::pb_instance_configuration::static_type());
+  const auto& pb_bbdo3 =
+      *static_cast<neb::pb_instance_configuration*>(bbdo_3.get());
+  EXPECT_EQ(pb_bbdo3.destination_id, bbdo2->destination_id);
+  EXPECT_EQ(pb_bbdo3.source_id, bbdo2->source_id);
+  EXPECT_TRUE(pb_bbdo3.obj().loaded());
+  EXPECT_EQ(pb_bbdo3.obj().poller_id(), 3u);
 }
