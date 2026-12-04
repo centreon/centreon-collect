@@ -431,7 +431,7 @@ jobs:
             "REGISTRY_URL=${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}"
             "FROM_IMAGE_VERSION=${{ steps.from_image_version.outputs.from_image_version }}"
           pull: true
-          outputs: type=image,push=${{ github.event.pull_request.head.repo.fork != true }},oci-mediatypes=true,compression=zstd,force-compression=true
+          outputs: type=image,push=${{ github.event.pull_request.head.repo.fork != true }},oci-mediatypes=true,compression=zstd,compression-level=9,force-compression=true
           load: true
           tags: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/gorgone-testing-${{ matrix.operating_system }}:${{ steps.docker-tag.outputs.tag }}
 

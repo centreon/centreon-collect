@@ -77,7 +77,7 @@ jobs:
             "NODE_VERSION=24"
             "PNPM_VERSION=10.24.0"
           pull: true
-          outputs: type=image,push=true,oci-mediatypes=true,compression=zstd,force-compression=true
+          outputs: type=image,push=true,oci-mediatypes=true,compression=zstd,compression-level=9,force-compression=true
           tags: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/gorgone-testing-dependencies-${{ matrix.distrib }}:${{ needs.get-environment.outputs.stability == 'unstable' && needs.get-environment.outputs.major_version || steps.docker-tag.outputs.tag }}
           secrets: |
             "PULP_INTERNAL_REPO_USERNAME=${{ secrets.PULP_INTERNAL_REPO_USERNAME }}"
