@@ -430,6 +430,11 @@ jobs:
             package_extension: deb
             runner: centreon-ubuntu-26.04-xlarge
             arch: amd64
+          - image: packaging-centreon-collect-vcpkg-noble-arm64
+            distrib: noble
+            package_extension: deb
+            runner: centreon-ubuntu-26.04-arm-xlarge
+            arch: arm64
 
     name: package ${{ matrix.distrib }} ${{ contains(matrix.runner, 'arm') && ' arm' || '' }}
 
