@@ -3840,6 +3840,28 @@ def ctn_process_service_check_result_with_metrics(hst: str, svc: str, state: int
     ctn_process_service_check_result(hst, svc, state, full_output, config)
 
 
+def ctn_process_service_check_result_at(hst: str, svc: str, state: int, output: str, check_time: int, config='config0'):
+    """
+    Send a service check result with a given check time, through gRPC. The
+    metrics and the status of the result are dated with this time.
+
+    Args:
+        hst (str): Host name of the service.
+        svc (str): Service description of the service.
+        state (int): State of the check to set.
+        output (str): The output, with its perfdata after a '|'.
+        check_time (int): The check time, in seconds since the epoch.
+        config (str, optional): Defaults to 'config0' (useful in case of several Engine running).
+    """
+    ts = Timestamp()
+    ts.FromSeconds(int(check_time))
+    port = 50001 + int(config[6:])
+    with grpc.insecure_channel(f"127.0.0.1:{port}") as channel:
+        stub = engine_pb2_grpc.EngineStub(channel)
+        stub.ProcessServiceCheckResult(engine_pb2.Check(
+            host_name=hst, svc_desc=svc, check_time=ts, output=output, code=int(state)))
+
+
 def ctn_process_service_check_result_with_big_metrics(hst: str, svc: str, state: int, output: str, metrics: int, config='config0', metric_name='metric'):
     """
     Send a service check result with metrics but their values are to big to fit into a float.
