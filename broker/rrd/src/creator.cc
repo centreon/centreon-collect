@@ -1,5 +1,5 @@
 /**
- * Copyright 2013-2024 Centreon
+ * Copyright 2013-2026 Centreon
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,7 +32,6 @@
 #include "bbdo/storage/metric.hh"
 #include "com/centreon/broker/rrd/creator.hh"
 #include "com/centreon/broker/rrd/exceptions/open.hh"
-#include "com/centreon/common/perfdata.hh"
 #include "common/log_v2/log_v2.hh"
 
 using namespace com::centreon::broker;
@@ -45,7 +44,7 @@ using com::centreon::common::log_v2::log_v2;
  *  @param[in] tmpl_path  The template path.
  *  @param[in] cache_size The maximum number of cache element.
  */
-creator::creator(std::string const& tmpl_path, uint32_t cache_size)
+creator::creator(const std::string& tmpl_path, uint32_t cache_size)
     : _cache_size(cache_size), _tmpl_path(tmpl_path) {
   SPDLOG_LOGGER_DEBUG(
       log_v2::instance().get(log_v2::RRD),
@@ -86,11 +85,11 @@ void creator::clear() {
  *  @param[in] without_cache  We force the creation of the file (needed by the
  * rebuild).
  */
-void creator::create(std::string const& filename,
+void creator::create(const std::string& filename,
                      uint32_t length,
                      time_t from,
                      uint32_t step,
-                     short value_type,
+                     Metric_ValueType value_type,
                      bool without_cache) {
   // Fill template informations.
   if (!step)
@@ -159,12 +158,43 @@ void creator::create(std::string const& filename,
 }
 
 /**
+ * @brief Create an RRD file without template, whose last update is exactly
+ * @p last_update, optionally filled with the data of other RRD files
+ * (rrd_create --source).
+ *
+ * @param filename   Path to the RRD file, overwritten if it exists.
+ * @param length     Duration in seconds that the RRD file should retain.
+ * @param last_update Last update of the new file: only a point after it is
+ *                   accepted, and the data of the sources after it are not
+ *                   copied.
+ * @param step       Interval of the data in seconds.
+ * @param value_type Type of the metric.
+ * @param fine_only  Create only the finest archive, not the hourly one.
+ * @param sources    RRD files whose data are copied in the new file. When
+ *                   several of them have a known value for a row, the first
+ *                   one wins.
+ */
+void creator::create_exact(const std::string& filename,
+                           uint32_t length,
+                           time_t last_update,
+                           uint32_t step,
+                           Metric_ValueType value_type,
+                           bool fine_only,
+                           const std::vector<std::string>& sources) {
+  if (!step)
+    step = 5 * 60;
+  if (!length)
+    length = 31 * 24 * 60 * 60;
+  _open(filename, length, last_update, step, value_type, fine_only, sources);
+}
+
+/**
  *  Duplicate file.
  *
  *  @param[in] filename The file name to save data.
  *  @param[in] in_fd    The fd informations to duplicate file.
  */
-void creator::_duplicate(std::string const& filename, fd_info const& in_fd) {
+void creator::_duplicate(const std::string& filename, fd_info const& in_fd) {
   int out_fd(open(filename.c_str(), O_CREAT | O_TRUNC | O_WRONLY,
                   S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH));
   if (out_fd < 0) {
@@ -206,12 +236,17 @@ void creator::_duplicate(std::string const& filename, fd_info const& in_fd) {
  *  @param[in] from       Timestamp of the first record.
  *  @param[in] step       Time interval between each record.
  *  @param[in] value_type Type of the metric.
+ *  @param[in] fine_only  Create only the finest archive.
+ *  @param[in] sources    RRD files whose data are copied in the new file, the
+ *                        first one wins when several know a row.
  */
-void creator::_open(std::string const& filename,
+void creator::_open(const std::string& filename,
                     uint32_t length,
                     time_t from,
                     uint32_t step,
-                    short value_type) {
+                    Metric_ValueType value_type,
+                    bool fine_only,
+                    const std::vector<std::string>& sources) {
   /* Find step of RRD file if already existing. */
   /* XXX : why is it here ?
   rrd_info_t* rrdinfo(rrd_info_r(_filename));
@@ -235,13 +270,13 @@ void creator::_open(std::string const& filename,
   {
     const char* tt;
     switch (value_type) {
-      case common::perfdata::absolute:
+      case Metric_ValueType_ABSOLUTE:
         tt = "ABSOLUTE";
         break;
-      case common::perfdata::counter:
+      case Metric_ValueType_COUNTER:
         tt = "COUNTER";
         break;
-      case common::perfdata::derive:
+      case Metric_ValueType_DERIVE:
         tt = "DERIVE";
         break;
       default:
@@ -260,7 +295,7 @@ void creator::_open(std::string const& filename,
 
   // Aggregate RRA.
   std::string rra2;
-  if (step < 3600) {
+  if (step < 3600 && !fine_only) {
     rra2 = fmt::format("RRA:AVERAGE:0.5:3600:{}", length / 3600 + 1);
     argv[argc++] = rra2.c_str();
   }
@@ -274,7 +309,13 @@ void creator::_open(std::string const& filename,
 
   // Create RRD file.
   rrd_clear_error();
-  if (rrd_create_r(filename.c_str(), 1, from, argc, argv))
+  std::vector<const char*> srcs;
+  for (const std::string& src : sources)
+    srcs.push_back(src.c_str());
+  srcs.push_back(nullptr);
+  if (rrd_create_r2(filename.c_str(), 1, from, 0,
+                    sources.empty() ? nullptr : srcs.data(), nullptr, argc,
+                    argv))
     throw exceptions::open("RRD: could not create file '{}: {}", filename,
                            rrd_get_error());
 
@@ -303,7 +344,7 @@ void creator::_open(std::string const& filename,
 void creator::_read_write(int out_fd,
                           int in_fd,
                           ssize_t size,
-                          std::string const& filename) {
+                          const std::string& filename) {
   // Reset position of in_fd.
   if (lseek(in_fd, 0, SEEK_SET) == (off_t)-1) {
     char const* msg(strerror(errno));
@@ -357,7 +398,7 @@ void creator::_sendfile(int out_fd,
                         int in_fd,
                         off_t already_transfered,
                         ssize_t size,
-                        std::string const& filename) {
+                        const std::string& filename) {
   ssize_t total(already_transfered);
   while (total < size) {
     already_transfered = total;
