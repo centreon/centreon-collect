@@ -32,6 +32,7 @@ from subprocess import getoutput
 import subprocess as subp
 from robot.api import logger
 import json
+import math
 import glob
 import os.path
 import grpc
@@ -2776,6 +2777,59 @@ def ctn_compare_rrd_status_average_value(index_id, value: int):
         logger.console(
             f"It was impossible to get the average value from the file {VAR_ROOT}/lib/centreon/statuss/{index_id}.rrd from the last 30 days")
         return True
+
+
+def ctn_rrd_update(path: str, t: int, value: str, daemon: str = ""):
+    """
+    Write a point in an RRD file with rrdtool, as another writer would.
+
+    Args:
+        path (str): The RRD file.
+        t (int): Time of the point, in seconds since the epoch.
+        value (str): Value of the point, as rrdtool reads it.
+        daemon (str, optional): Socket of rrdcached; empty to write the file directly.
+
+    Returns:
+        True on success.
+    """
+    opt = f"--daemon unix:{daemon} " if daemon else ""
+    res = subp.run(f"rrdtool update {opt}{path} {int(t)}:{value}",
+                   shell=True, capture_output=True, text=True)
+    if res.returncode != 0:
+        logger.console(f"rrdtool update of {path} failed: {res.stderr}")
+    return res.returncode == 0
+
+
+def ctn_get_rrd_max_value(path: str, start: int, end: int):
+    """
+    Get the biggest value of the AVERAGE archive of an RRD file between two
+    times, the unknown values being skipped.
+
+    Args:
+        path (str): The RRD file.
+        start (int): Start of the range, in seconds since the epoch.
+        end (int): End of the range, in seconds since the epoch.
+
+    Returns:
+        The biggest value, or None if they are all unknown or the file can't be read.
+    """
+    res = getoutput(
+        f"rrdtool fetch {path} AVERAGE --start={int(start)} --end={int(end)}")
+    retval = None
+    for line in res.split('\n'):
+        if ':' not in line:
+            continue
+        value = line.split(':', 1)[1].strip().replace(',', '.')
+        try:
+            v = float(value)
+        except ValueError:
+            continue
+        if math.isnan(v):
+            continue
+        if retval is None or v > retval:
+            retval = v
+    logger.console(f"max value of {path} between {start} and {end}: {retval}")
+    return retval
 
 
 def ctn_check_sql_connections_count_with_grpc(port, count, timeout=TIMEOUT):
