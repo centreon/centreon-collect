@@ -44,6 +44,11 @@ class ba : public computable, public service_listener {
   const uint32_t _service_id;
   const bool _generate_virtual_status;
   bool _in_downtime;
+  /* A downtime set on the BA itself runs (see service_book). */
+  bool _own_downtime = false;
+  /* The central Engine is stopped or announces its downtimes again: the
+   * inherited downtime is not set nor removed in Engine. */
+  bool _inherited_commands_suspended = false;
   timestamp _last_kpi_update;
   std::unique_ptr<pb_inherited_downtime> _inherited_downtime;
 
@@ -52,6 +57,7 @@ class ba : public computable, public service_listener {
   void _open_new_event(io::stream* visitor,
                        com::centreon::broker::bam::state service_hard_state);
   void _compute_inherited_downtime(io::stream* visitor);
+  bool _update_in_downtime();
   void _commit_initial_events(io::stream* visitor);
 
  protected:
@@ -137,10 +143,12 @@ class ba : public computable, public service_listener {
   void set_downtime_behaviour(configuration::ba::downtime_behaviour value);
   void set_state_source(configuration::ba::state_source source);
   void visit(io::stream* visitor);
-  void service_update(std::shared_ptr<neb::downtime> const& dt,
-                      io::stream* visitor) override;
-  void service_update(std::shared_ptr<neb::pb_downtime> const& dt,
-                      io::stream* visitor) override;
+  void downtime_update(bool in_downtime,
+                       time_t at,
+                       io::stream* visitor = nullptr) override;
+  void suspend_inherited_downtime_commands(bool suspended) override;
+  void reconcile_inherited_downtime(size_t engine_bam_downtimes,
+                                    io::stream* visitor = nullptr) override;
   void save_inherited_downtime(persistent_cache& cache) const;
   void set_inherited_downtime(inherited_downtime const& dwn);
   void set_inherited_downtime(pb_inherited_downtime const& dwn);
