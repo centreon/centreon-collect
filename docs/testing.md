@@ -59,52 +59,9 @@ cmake --build build --target ut_<component>
 - CI runs `robot -e unstable`: a case tagged `unstable` is skipped, and a suite whose path contains `unstable` is not run at all. Tagging a case `unstable` hides it from CI; it is a temporary measure with a Jira ticket, never a way to merge a failing test.
 - `tests/README.md` lists the tests; it is generated from the `[Documentation]` of each case by `tests/update-doc.py` (run from `tests/`).
 
-### Writing a suite
+### Writing suites and keywords
 
-```robot
-*** Settings ***
-Documentation       <What the suite covers>
-
-Resource            ../resources/import.resource
-Library             ../resources/Agent.py           # extra keyword libraries if needed
-
-Suite Setup         Ctn Clean Before Suite
-Suite Teardown      Ctn Clean After Suite
-Test Setup          Ctn Stop Processes
-Test Teardown       Ctn Stop Engine Broker And Save Logs
-
-*** Test Cases ***
-<SUITE_PREFIX><NUMBER_OR_NAME>
-    [Documentation]    Given <state>
-    ...    When <action>
-    ...    Then <expected result>
-    [Tags]    <component>    <feature>    MON-12345
-    Ctn Config Engine    ${1}
-    Ctn Config Broker    central
-    ...
-    ${start}    Get Current Date
-    Ctn Start Broker
-    Ctn Start Engine
-    ${result}    Ctn Find In Log With Timeout    ${engineLog0}    ${start}    ${content}    60
-    Should Be True    ${result}    <message naming what was expected>
-```
-
-- Copy the `*** Settings ***` of a neighbouring suite of the same area: setup and teardown stop the processes and save their logs for the CI report.
-- Test case name: upper case, with the prefix used by the suite, unique in the repository.
-- `[Documentation]` in Given / When / Then form. `[Tags]`: the components involved, the feature, and the Jira key of the change.
-- Each case configures what it needs from scratch (`Ctn Config ...`, `Ctn Clear Retention`); a case never depends on the previous one.
-- Wait on a condition with a timeout: `Ctn Find In Log With Timeout`, `Ctn Check ... With Timeout`, `Ctn Wait For ...`. Use `Sleep` only when the product itself defines a delay that must elapse, with a comment saying which.
-- Every assertion carries a message that says what was expected (`Should Be True    ${result}    <message>`).
-- Do not grep a log line that is not stable on purpose; when a test greps a log message, changing that message changes the test in the same pull request.
-
-### Keywords
-
-- Python keywords live in `tests/resources/<Component>.py` (`Common.py`, `Engine.py`, `Broker.py`, `Agent.py`...). A function `ctn_<name>` is called `Ctn <Name>` from Robot. Every new keyword has the `ctn_` prefix and a docstring.
-- Look for an existing keyword before writing one; extend it with an optional argument rather than duplicating it.
-- A keyword that waits takes a `timeout` argument in seconds and returns a boolean; the test asserts on it.
-- Robot turns every public function of a library module into a keyword, imported ones included: import the module (`import subprocess`), not the function (`from subprocess import run` would shadow `Run`).
-- Robot-level shared keywords and variables go to `tests/resources/*.resource`.
-- Formatting: `robottidy --overwrite tests` for Robot, autopep8 for Python.
+Conventions: [`conventions/tests.md`](conventions/tests.md) (formatting, suite layout, case names, documentation and tags, waits, assertions, keywords).
 
 ### Running locally
 
