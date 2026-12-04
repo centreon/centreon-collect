@@ -1,5 +1,5 @@
 /**
- * Copyright 2011-2022 Centreon
+ * Copyright 2011-2022, 2026 Centreon
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -80,8 +80,6 @@ io::endpoint* factory::new_endpoint(
     const std::map<std::string, std::string>& global_params [[maybe_unused]],
     bool& is_acceptor,
     std::shared_ptr<persistent_cache> cache [[maybe_unused]]) const {
-  auto logger = log_v2::instance().get(log_v2::RRD);
-
   // Local socket path.
   std::string path{find_param(cfg, "path", false)};
 
@@ -144,21 +142,6 @@ io::endpoint* factory::new_endpoint(
   // Get status RRD path.
   std::string status_path{write_status ? find_param(cfg, "status_path") : ""};
 
-  // Ignore update errors (2.4.0-compatible behavior).
-  bool ignore_update_errors;
-  {
-    auto it = cfg.params.find("ignore_update_errors");
-    if (it != cfg.params.end()) {
-      if (!absl::SimpleAtob(it->second, &ignore_update_errors)) {
-        logger->error(
-            "factory: cannot parse the 'ignore_update_errors' boolean: the "
-            "content is '{}'",
-            it->second);
-        ignore_update_errors = true;
-      }
-    } else
-      ignore_update_errors = true;
-  }
 
   // Create endpoint.
   std::unique_ptr<rrd::connector> endp{std::make_unique<rrd::connector>()};
@@ -173,7 +156,6 @@ io::endpoint* factory::new_endpoint(
   endp->set_cache_size(cache_size);
   endp->set_write_metrics(write_metrics);
   endp->set_write_status(write_status);
-  endp->set_ignore_update_errors(ignore_update_errors);
   is_acceptor = false;
   return endp.release();
 }
