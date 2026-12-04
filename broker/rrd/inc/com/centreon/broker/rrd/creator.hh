@@ -49,7 +49,7 @@ class creator {
     time_t from;
     uint32_t length;
     uint32_t step;
-    short value_type;
+    Metric_ValueType value_type;
   };
 
   struct fd_info {
@@ -58,22 +58,24 @@ class creator {
     std::string path;
   };
 
-  void _duplicate(std::string const& filename, fd_info const& in_fd);
-  void _open(std::string const& filename,
+  void _duplicate(const std::string& filename, fd_info const& in_fd);
+  void _open(const std::string& filename,
              uint32_t length,
              time_t from,
              uint32_t step,
-             short value_type);
+             Metric_ValueType value_type,
+             bool fine_only = false,
+             const std::vector<std::string>& sources = {});
   void _read_write(int out_fd,
                    int in_fd,
                    ssize_t size,
-                   std::string const& filename);
+                   const std::string& filename);
 #ifdef __linux__
   void _sendfile(int out_fd,
                  int in_fd,
                  off_t already_transferred,
                  ssize_t size,
-                 std::string const& filename);
+                 const std::string& filename);
 #endif  // Linux
 
   uint32_t _cache_size;
@@ -81,17 +83,24 @@ class creator {
   std::string _tmpl_path;
 
  public:
-  creator(std::string const& tmpl_path, uint32_t cache_size);
+  creator(const std::string& tmpl_path, uint32_t cache_size);
   creator(creator const&) = delete;
   ~creator();
   creator& operator=(creator const&) = delete;
   void clear();
-  void create(std::string const& filename,
+  void create(const std::string& filename,
               uint32_t length,
               time_t from,
               uint32_t step,
-              short value_type,
+              Metric_ValueType value_type,
               bool without_cache = false);
+  void create_exact(const std::string& filename,
+                    uint32_t length,
+                    time_t last_update,
+                    uint32_t step,
+                    Metric_ValueType value_type,
+                    bool fine_only,
+                    const std::vector<std::string>& sources);
 };
 }  // namespace rrd
 

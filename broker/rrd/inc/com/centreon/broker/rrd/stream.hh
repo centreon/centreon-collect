@@ -1,5 +1,5 @@
 /**
- * Copyright 2011-2013 Centreon
+ * Copyright 2011-2013, 2026 Centreon
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,10 +20,12 @@
 #define CCB_RRD_STREAM_HH
 
 #include "bbdo/rebuild_message.pb.h"
+#include "bbdo/storage.pb.h"
 #include "com/centreon/broker/io/stream.hh"
 #include "com/centreon/broker/rrd/backend.hh"
 #include "com/centreon/broker/rrd/cached.hh"
 #include "com/centreon/broker/rrd/lib.hh"
+#include "com/centreon/broker/rrd/retention_manager.hh"
 
 namespace com::centreon::broker {
 
@@ -32,21 +34,23 @@ namespace rrd {
  *  @class stream stream.hh "com/centreon/broker/rrd/stream.hh"
  *  @brief RRD stream class.
  *
- *  Write RRD files.
+ *  Write RRD files. A point older than the last update of its file is not
+ *  lost: it goes to the retention, which merges it later into the file (see
+ *  retention_manager and write()).
  */
 template <typename T>
 class stream : public io::stream {
-  using rebuild_cache =
-      std::unordered_map<std::string, std::list<std::shared_ptr<io::data>>>;
+  /// Metrics or statuses being rebuilt, with the last time written by the
+  /// rebuild.
+  using rebuild_cache = absl::flat_hash_map<uint64_t, uint64_t>;
 
   using rebuild_metric_to_index =
       boost::container::flat_map<uint64_t, uint64_t>;
 
-  bool _ignore_update_errors;
-  std::string _metrics_path;
+  std::filesystem::path _metrics_path;
   rebuild_cache _metrics_rebuild;
   rebuild_metric_to_index _metrics_to_index_rebuild;
-  std::string _status_path;
+  std::filesystem::path _status_path;
   rebuild_cache _status_rebuild;
   const bool _write_metrics;
   const bool _write_status;
@@ -55,27 +59,38 @@ class stream : public io::stream {
   /* Loggers */
   std::shared_ptr<spdlog::logger> _logger;
 
+  /// Declared after _backend, which it flushes: destroyed first.
+  std::unique_ptr<retention_manager> _retention;
+
   void _rebuild_data(const RebuildMessage& rm);
+  void _process_metric(const Metric& m);
+  void _process_status(const Status& s);
+  void _write_point(const retention_manager::key& k,
+                    const retention_manager::file_params& params,
+                    const retention_point& p);
+  void _remove(const retention_manager::key& k);
+  void _end_rebuild(const retention_manager::key& k, uint64_t last_rebuilt);
+  std::filesystem::path _path(const retention_manager::key& k) const;
 
  public:
-  stream(std::string const& metrics_path,
-         std::string const& status_path,
+  stream(std::filesystem::path metrics_path,
+         std::filesystem::path status_path,
          uint32_t cache_size,
-         bool ignore_update_errors,
+         const retention_config& retention_cfg,
          bool write_metrics = true,
          bool write_status = true);
-  stream(std::string const& metrics_path,
-         std::string const& status_path,
+  stream(std::filesystem::path metrics_path,
+         std::filesystem::path status_path,
          uint32_t cache_size,
-         bool ignore_update_errors,
          std::string const& local,
+         const retention_config& retention_cfg,
          bool write_metrics = true,
          bool write_status = true);
-  stream(std::string const& metrics_path,
-         std::string const& status_path,
+  stream(std::filesystem::path metrics_path,
+         std::filesystem::path status_path,
          uint32_t cache_size,
-         bool ignore_update_errors,
          unsigned short port,
+         const retention_config& retention_cfg,
          bool write_metrics = true,
          bool write_status = true);
   stream(const stream&) = delete;
@@ -84,7 +99,12 @@ class stream : public io::stream {
   bool read(std::shared_ptr<io::data>& d, time_t deadline) override;
   void update() override;
   int32_t write(std::shared_ptr<io::data> const& d) override;
-  int32_t stop() override { return 0; }
+  int flush() override;
+  int32_t stop() override;
+  void statistics(nlohmann::json& tree) const override;
+
+  /** For the tests. */
+  retention_manager& retention() { return *_retention; }
 };
 
 }  // namespace rrd

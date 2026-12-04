@@ -1,5 +1,5 @@
 /**
- * Copyright 2011-2013 Centreon
+ * Copyright 2011-2013, 2026 Centreon
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,9 +22,21 @@
 #include "com/centreon/broker/rrd/backend.hh"
 #include "com/centreon/broker/rrd/creator.hh"
 
-namespace com::centreon::broker {
+namespace com::centreon::broker::rrd {
 
-namespace rrd {
+/**
+ * @brief Layout of an RRD file created by creator, as read by lib::info().
+ */
+struct rrd_params {
+  /// Interval of the data in seconds: creator creates files with a base step
+  /// of 1 s, the interval is the number of steps per row of the finest archive.
+  uint32_t interval = 0;
+  /// Retention in seconds, without the extra row creator adds.
+  uint32_t rrd_len = 0;
+  /// Type of the data source: GAUGE, DERIVE, COUNTER, ...
+  Metric_ValueType value_type = Metric_ValueType_GAUGE;
+};
+
 /**
  *  @class lib lib.hh "com/centreon/broker/rrd/lib.hh"
  *  @brief Handle RRD file access through librrd.
@@ -33,8 +45,11 @@ namespace rrd {
  *  librrd.
  */
 class lib : public backend {
+  creator _creator;
+  std::filesystem::path _filename;
+
  public:
-  lib(std::string const& tmpl_path, uint32_t cache_size);
+  lib(std::filesystem::path tmpl_path, uint32_t cache_size);
   lib(lib const& l) = delete;
   ~lib() = default;
   lib& operator=(lib const& l) = delete;
@@ -42,23 +57,22 @@ class lib : public backend {
   void clean() override;
   void close() override;
   void commit() override;
-  void open(std::string const& filename) override;
-  void open(std::string const& filename,
+  void open(const std::filesystem::path& filename) override;
+  void open(const std::filesystem::path& filename,
             uint32_t length,
             time_t from,
             uint32_t step,
-            short value_type = 0,
+            Metric_ValueType value_type = Metric_ValueType_GAUGE,
             bool without_cache = false) override;
-  void remove(std::string const& filename) override;
-  void update(time_t t, std::string const& value) override;
+  void remove(const std::filesystem::path& filename) override;
+  update_result update(time_t t, const std::string& value) override;
   void update(const std::deque<std::string>& pts) override;
 
- private:
-  creator _creator;
-  std::string _filename;
+  static time_t last_update(const std::filesystem::path& filename);
+  static rrd_params info(const std::filesystem::path& filename);
+  static void update_or_throw(const std::filesystem::path& filename,
+                              const std::vector<std::string>& pts);
 };
-}  // namespace rrd
-
-}  // namespace com::centreon::broker
+}  // namespace com::centreon::broker::rrd
 
 #endif  // !CCB_RRD_LIB_HH

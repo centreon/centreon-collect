@@ -1,5 +1,5 @@
 /**
- * Copyright 2011-2015,2017, 2020-2022 Centreon
+ * Copyright 2011-2015,2017, 2020-2026 Centreon
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,47 +17,82 @@
  */
 
 #include "com/centreon/broker/rrd/stream.hh"
-#include "com/centreon/broker/rrd/internal.hh"
 
+#include <absl/container/btree_map.h>
+#include <absl/container/btree_set.h>
 #include <absl/strings/str_join.h>
 #include <fmt/format.h>
-
-#include <cassert>
-#include <cstdlib>
-#include <iomanip>
+#include <fmt/ranges.h>
+#include <fmt/std.h>
 
 #include "bbdo/storage/metric.hh"
 #include "bbdo/storage/remove_graph.hh"
 #include "bbdo/storage/status.hh"
+#include "com/centreon/broker/bbdo2_to_bbdo3.hh"
 #include "com/centreon/broker/exceptions/shutdown.hh"
-#include "com/centreon/broker/io/events.hh"
 #include "com/centreon/broker/rrd/exceptions/open.hh"
 #include "com/centreon/broker/rrd/exceptions/update.hh"
+#include "com/centreon/broker/rrd/internal.hh"
 #include "com/centreon/common/perfdata.hh"
-#include "common/log_v2/log_v2.hh"
+#include "com/centreon/common/pool.hh"
 
 using namespace com::centreon::broker;
 using namespace com::centreon::broker::rrd;
 
-namespace com::centreon::broker::rrd {
+namespace {
 
+/**
+ * @brief Return the keys of a map, in its iteration order.
+ *
+ * @tparam map_type The type of the map.
+ * @param data The map whose keys are extracted.
+ *
+ * @return A vector of the keys.
+ */
 template <class map_type>
-std::vector<typename map_type::key_type> keys_of_map(const map_type& data) {
+std::vector<typename map_type::key_type> _keys_of_map(const map_type& data) {
   std::vector<typename map_type::key_type> ret;
+  ret.reserve(data.size());
   for (const auto& key_val : data) {
     ret.push_back(key_val.first);
   }
   return ret;
 }
 
+/**
+ * @brief Return the values of a map, sorted and without duplicates.
+ *
+ * @tparam map_type The type of the map.
+ * @param data The map whose values are extracted.
+ *
+ * @return A set of the values.
+ */
 template <class map_type>
-std::set<typename map_type::mapped_type> values_of_map(const map_type& data) {
-  std::set<typename map_type::mapped_type> ret;
+absl::btree_set<typename map_type::mapped_type> _values_of_map(
+    const map_type& data) {
+  absl::btree_set<typename map_type::mapped_type> ret;
   for (const auto& key_val : data) {
     ret.insert(key_val.second);
   }
   return ret;
 }
+
+/**
+ * @brief The retention of a stream: its merges run on the shared pool and
+ * flush the files through the backend of the stream.
+ */
+template <typename T>
+std::unique_ptr<retention_manager> _make_retention(const retention_config& cfg,
+                                                   T& backend) {
+  return std::make_unique<retention_manager>(
+      cfg,
+      [&backend](const std::filesystem::path& path) { backend.flush(path); },
+      common::pool::io_context());
+}
+
+}  // namespace
+
+namespace com::centreon::broker::rrd {
 
 /**
  *  Standard constructor.
@@ -67,27 +102,28 @@ std::set<typename map_type::mapped_type> values_of_map(const map_type& data) {
  *  @param[in] status_path          Path in which status RRD files
  *                                  should be written.
  *  @param[in] cache_size           The maximum number of cache element.
- *  @param[in] ignore_update_errors Set to true to ignore update errors.
+ *  @param[in] retention_cfg        Thresholds of the retention of the points
+ *                                  older than their RRD file.
  *  @param[in] write_metrics        Set to true if metrics graph must be
  *                                  written.
  *  @param[in] write_status         Set to true if status graph must be
  *                                  written.
  */
 template <>
-stream<lib>::stream(std::string const& metrics_path,
-                    std::string const& status_path,
+stream<lib>::stream(std::filesystem::path metrics_path,
+                    std::filesystem::path status_path,
                     uint32_t cache_size,
-                    bool ignore_update_errors,
+                    const retention_config& retention_cfg,
                     bool write_metrics,
                     bool write_status)
     : io::stream("RRD"),
-      _ignore_update_errors(ignore_update_errors),
       _metrics_path(metrics_path),
       _status_path(status_path),
       _write_metrics(write_metrics),
       _write_status(write_status),
       _backend(!metrics_path.empty() ? metrics_path : status_path, cache_size),
-      _logger{log_v2::instance().get(log_v2::RRD)} {}
+      _logger{log_v2::instance().get(log_v2::RRD)},
+      _retention{_make_retention(retention_cfg, _backend)} {}
 
 /**
  *  Local socket constructor.
@@ -95,8 +131,8 @@ stream<lib>::stream(std::string const& metrics_path,
  *  @param[in] metrics_path         See standard constructor.
  *  @param[in] status_path          See standard constructor.
  *  @param[in] cache_size           The maximum number of cache element.
- *  @param[in] ignore_update_errors Set to true to ignore update errors.
  *  @param[in] local                Local socket connection parameters.
+ *  @param[in] retention_cfg        See standard constructor.
  *  @param[in] write_metrics        Set to true if metrics graph must be
  *                                  written.
  *  @param[in] write_status         Set to true if status graph must be
@@ -104,15 +140,14 @@ stream<lib>::stream(std::string const& metrics_path,
  */
 template <>
 stream<cached<asio::local::stream_protocol::socket>>::stream(
-    std::string const& metrics_path,
-    std::string const& status_path,
+    std::filesystem::path metrics_path,
+    std::filesystem::path status_path,
     uint32_t cache_size,
-    bool ignore_update_errors,
-    std::string const& local,
+    const std::string& local,
+    const retention_config& retention_cfg,
     bool write_metrics,
     bool write_status)
     : io::stream("RRD"),
-      _ignore_update_errors(ignore_update_errors),
       _metrics_path(metrics_path),
       _status_path(status_path),
       _write_metrics(write_metrics),
@@ -120,6 +155,7 @@ stream<cached<asio::local::stream_protocol::socket>>::stream(
       _backend(metrics_path, cache_size),
       _logger{log_v2::instance().get(log_v2::RRD)} {
   _backend.connect_local(local);
+  _retention = _make_retention(retention_cfg, _backend);
 }
 
 /**
@@ -128,29 +164,31 @@ stream<cached<asio::local::stream_protocol::socket>>::stream(
  *  @param[in] metrics_path         See standard constructor.
  *  @param[in] status_path          See standard constructor.
  *  @param[in] cache_size           The maximum number of cache element.
- *  @param[in] ignore_update_errors Set to true to ignore update errors.
  *  @param[in] port                 rrdcached listening port.
+ *  @param[in] retention_cfg        See standard constructor.
  *  @param[in] write_metrics        Set to true if metrics graph must be
  *                                  written.
  *  @param[in] write_status         Set to true if status graph must be
  *                                  written.
  */
 template <>
-stream<cached<asio::ip::tcp::socket>>::stream(std::string const& metrics_path,
-                                              std::string const& status_path,
-                                              uint32_t cache_size,
-                                              bool ignore_update_errors,
-                                              unsigned short port,
-                                              bool write_metrics,
-                                              bool write_status)
+stream<cached<asio::ip::tcp::socket>>::stream(
+    std::filesystem::path metrics_path,
+    std::filesystem::path status_path,
+    uint32_t cache_size,
+    unsigned short port,
+    const retention_config& retention_cfg,
+    bool write_metrics,
+    bool write_status)
     : io::stream("RRD"),
-      _ignore_update_errors(ignore_update_errors),
       _metrics_path(metrics_path),
       _status_path(status_path),
       _write_metrics(write_metrics),
       _write_status(write_status),
-      _backend(metrics_path, cache_size) {
+      _backend(metrics_path, cache_size),
+      _logger{log_v2::instance().get(log_v2::RRD)} {
   _backend.connect_remote("localhost", port);
+  _retention = _make_retention(retention_cfg, _backend);
 }
 }  // namespace com::centreon::broker::rrd
 
@@ -180,7 +218,191 @@ void stream<T>::update() {
 }
 
 /**
+ * @brief Path of the RRD file of a metric or a status.
+ *
+ * @param k The metric or status.
+ *
+ * @return <metrics_path>/<metric_id>.rrd or <status_path>/<index_id>.rrd.
+ */
+template <typename T>
+std::filesystem::path stream<T>::_path(const retention_manager::key& k) const {
+  return (k.second ? _status_path : _metrics_path) /
+         fmt::format("{}.rrd", k.first);
+}
+
+/**
+ * @brief Write a point of a metric or a status in its RRD file, created if
+ * needed, or in the retention.
+ *
+ * - The retention knows the last update L of the file after a refusal: a
+ *   point before L goes to the buffer of the metric without a write attempt,
+ *   a point at L is a duplicate.
+ * - Otherwise the point is written. If RRD refuses it, L is in the refusal: a
+ *   point at L is a duplicate, logged as an ERROR: Engine should never send
+ *   the same point twice. A point before L is a late point: a WARNING, once
+ *   per episode since the next ones are buffered without a write attempt,
+ *   then the point goes to the buffer, to be merged into the file later.
+ *
+ * Writes wait for the end of a merge of the same file.
+ *
+ * @param k The metric or status.
+ * @param params The parameters to create its RRD file.
+ * @param p The point (the Engine state for a status).
+ */
+template <typename T>
+void stream<T>::_write_point(const retention_manager::key& k,
+                             const retention_manager::file_params& params,
+                             const retention_point& p) {
+  std::filesystem::path path = _path(k);
+  retention_manager::file_lock lock(_retention.get(), k);
+  switch (_retention->route(k, p.time)) {
+    case retention_manager::route_decision::duplicate:
+      SPDLOG_LOGGER_ERROR(_logger,
+                          "RRD: ignored update error in file '{}': time {} is "
+                          "the last update time of the file",
+                          path.string(), p.time);
+      return;
+    case retention_manager::route_decision::buffer:
+      SPDLOG_LOGGER_DEBUG(_logger, "RRD: late point at {} for '{}' buffered",
+                          p.time, path.string());
+      _retention->add(k, params, p, 0);
+      return;
+    case retention_manager::route_decision::write:
+      break;
+  }
+
+  try {
+    _backend.open(path);
+  } catch (const exceptions::open&) {
+    _backend.open(path, params.rrd_len, p.time - 1, params.interval,
+                  params.value_type);
+  }
+  std::string value = rrd_value(p.value, params.value_type, k.second);
+  SPDLOG_LOGGER_TRACE(_logger, "RRD: update '{}' with {}:{}", path.string(),
+                      p.time, value);
+  update_result result = _backend.update(p.time, value);
+  if (result.written) {
+    _retention->written(k, p.time);
+    return;
+  }
+  if (!result.refused)
+    return;
+  if (result.last_update == static_cast<time_t>(p.time)) {
+    SPDLOG_LOGGER_ERROR(_logger,
+                        "RRD: ignored update error in file '{}': time {} is "
+                        "the last update time of the file",
+                        path.string(), p.time);
+    return;
+  }
+  if (result.last_update)
+    SPDLOG_LOGGER_WARN(_logger,
+                       "RRD: late point at {} for '{}', older than its last "
+                       "update {}: buffered for merge",
+                       p.time, path.string(), result.last_update);
+  else
+    SPDLOG_LOGGER_WARN(_logger,
+                       "RRD: late point at {} for '{}', the last update of the "
+                       "file can't be read in the refusal: buffered for merge",
+                       p.time, path.string());
+  _retention->add(k, params, p, result.last_update);
+}
+
+/**
+ * @brief Handle a metric point: route it to its RRD file (see _write_point()),
+ * or set it aside until the end of the rebuild of this file.
+ *
+ * Without interval, the metric is taken as checked every 60 seconds.
+ *
+ * @param m The metric point.
+ */
+template <typename T>
+void stream<T>::_process_metric(const Metric& m) {
+  SPDLOG_LOGGER_DEBUG(_logger, "RRD: new pb data for metric {} (time {})",
+                      m.metric_id(), m.time());
+  retention_manager::key k{m.metric_id(), false};
+  retention_manager::file_params params{
+      static_cast<uint32_t>(m.interval() ? m.interval() : 60),
+      static_cast<uint32_t>(m.rrd_len()), m.value_type()};
+  retention_point p{m.time(), m.value()};
+  if (_metrics_rebuild.contains(m.metric_id())) {
+    SPDLOG_LOGGER_DEBUG(_logger,
+                        "RRD: metric {} is being rebuilt, data at {} postponed",
+                        m.metric_id(), m.time());
+    _retention->add(k, params, p, 0, true);
+  } else
+    _write_point(k, params, p);
+}
+
+/**
+ * @brief Handle a status point: route it to its RRD file (see _write_point()),
+ * or set it aside until the end of the rebuild of this file.
+ *
+ * The point keeps the Engine state, an unknown state being stored as 3; the
+ * value written to the file (100, 75, 0 or unknown) is computed at write time.
+ * Without interval, the service is taken as checked every 60 seconds.
+ *
+ * @param s The status point.
+ */
+template <typename T>
+void stream<T>::_process_status(const Status& s) {
+  SPDLOG_LOGGER_DEBUG(_logger,
+                      "RRD: new pb status data for index {} (state {})",
+                      s.index_id(), s.state());
+  retention_manager::key k{s.index_id(), true};
+  retention_manager::file_params params{s.interval() ? s.interval() : 60,
+                                        s.rrd_len(), Metric_ValueType_GAUGE};
+  // An unknown state is kept as 3, so that each state takes one byte in the
+  // buffer files.
+  retention_point p{s.time(), static_cast<double>(std::min<uint32_t>(
+                                  static_cast<uint32_t>(s.state()), 3))};
+  if (_status_rebuild.contains(s.index_id())) {
+    SPDLOG_LOGGER_DEBUG(_logger,
+                        "RRD: status {} is being rebuilt, data at {} postponed",
+                        s.index_id(), s.time());
+    _retention->add(k, params, p, 0, true);
+  } else
+    _write_point(k, params, p);
+}
+
+/**
+ * @brief Remove the RRD file of a metric or status and its retention, after
+ * the end of its merge if one runs.
+ */
+template <typename T>
+void stream<T>::_remove(const retention_manager::key& k) {
+  retention_manager::file_lock lock(_retention.get(), k);
+  _retention->remove(k);
+  _backend.remove(_path(k));
+}
+
+/**
+ * @brief End of the rebuild of a metric or status: the points received during
+ * the rebuild are written again. A point at the last time written by the
+ * rebuild is already in the file and dropped; an older one goes to the
+ * retention like any late point, since data_bin may not contain it.
+ */
+template <typename T>
+void stream<T>::_end_rebuild(const retention_manager::key& k,
+                             uint64_t last_rebuilt) {
+  retention_manager::rebuilt_points postponed = _retention->take_rebuilt(k);
+  for (const retention_point& p : postponed.points) {
+    if (p.time == last_rebuilt) {
+      SPDLOG_LOGGER_DEBUG(_logger,
+                          "RRD: postponed data at {} of '{}' already written "
+                          "by the rebuild, ignored",
+                          p.time, _path(k).string());
+      continue;
+    }
+    _write_point(k, postponed.params, p);
+  }
+}
+
+/**
  *  Write an event.
+ *
+ *  Points are written by _write_point(). Events of a metric or status being
+ *  rebuilt are kept in the retention until the end of the rebuild. After each
+ *  event, the retention may start a merge.
  *
  *  @param[in] d Data to write.
  *
@@ -189,229 +411,27 @@ void stream<T>::update() {
 template <typename T>
 int stream<T>::write(std::shared_ptr<io::data> const& d) {
   SPDLOG_LOGGER_TRACE(_logger, "RRD: stream::write.");
-  // Check that data exists.
-  if (!validate(d, "RRD"))
-    return 1;
-
+  _retention->event_received();
   switch (d->type()) {
-    case storage::pb_metric::static_type():
-      if (_write_metrics) {
-        // Debug message.
-        std::shared_ptr<storage::pb_metric> e(
-            std::static_pointer_cast<storage::pb_metric>(d));
-        auto& m = e->obj();
-        SPDLOG_LOGGER_DEBUG(_logger, "RRD: new pb data for metric {} (time {})",
-                            m.metric_id(), m.time());
-
-        // Metric path.
-        std::string metric_path(
-            fmt::format("{}{}.rrd", _metrics_path, m.metric_id()));
-
-        // Check that metric is not being rebuilt.
-        rebuild_cache::iterator it = _metrics_rebuild.find(metric_path);
-        if (it == _metrics_rebuild.end()) {
-          // Write metrics RRD.
-          try {
-            _backend.open(metric_path);
-          } catch (exceptions::open const& b) {
-            time_t interval(m.interval() ? m.interval() : 60);
-            assert(m.rrd_len());
-            _backend.open(metric_path, m.rrd_len(), m.time() - 1, interval,
-                          m.value_type());
-          }
-          std::string v;
-          switch (m.value_type()) {
-            case Metric_ValueType_GAUGE:
-              v = fmt::format("{:f}", m.value());
-              SPDLOG_LOGGER_TRACE(_logger,
-                                  "RRD: update metric {} of type GAUGE with {}",
-                                  m.metric_id(), v);
-              break;
-            case Metric_ValueType_COUNTER:
-              v = fmt::format("{}", static_cast<uint64_t>(m.value()));
-              SPDLOG_LOGGER_TRACE(
-                  _logger, "RRD: update metric {} of type COUNTER with {}",
-                  m.metric_id(), v);
-              break;
-            case Metric_ValueType_DERIVE:
-              v = fmt::format("{}", static_cast<int64_t>(m.value()));
-              SPDLOG_LOGGER_TRACE(
-                  _logger, "RRD: update metric {} of type DERIVE with {}",
-                  m.metric_id(), v);
-              break;
-            case Metric_ValueType_ABSOLUTE:
-              v = fmt::format("{}", static_cast<uint64_t>(m.value()));
-              SPDLOG_LOGGER_TRACE(
-                  _logger, "RRD: update metric {} of type ABSOLUTE with {}",
-                  m.metric_id(), v);
-              break;
-            default:
-              v = fmt::format("{:f}", m.value());
-              SPDLOG_LOGGER_TRACE(_logger,
-                                  "RRD: update metric {} of type {} with {}",
-                                  m.metric_id(), m.value_type(), v);
-              break;
-          }
-          _backend.update(m.time(), v);
-        } else
-          // Cache value.
-          it->second.push_back(d);
-      }
-      break;
     case storage::metric::static_type():
-      if (_write_metrics) {
-        // Debug message.
-        std::shared_ptr<storage::metric> e(
-            std::static_pointer_cast<storage::metric>(d));
-        SPDLOG_LOGGER_DEBUG(_logger, "RRD: new data for metric {} (time {}) {}",
-                            e->metric_id, e->time,
-                            e->is_for_rebuild ? "for rebuild" : "");
-
-        // Metric path.
-        std::string metric_path(
-            fmt::format("{}{}.rrd", _metrics_path, e->metric_id));
-
-        // Check that metric is not being rebuilt.
-        rebuild_cache::iterator it = _metrics_rebuild.find(metric_path);
-        if (e->is_for_rebuild || it == _metrics_rebuild.end()) {
-          // Write metrics RRD.
-          try {
-            _backend.open(metric_path);
-          } catch (exceptions::open const& b) {
-            time_t interval(e->interval ? e->interval : 60);
-            assert(e->rrd_len);
-            _backend.open(metric_path, e->rrd_len, e->time - 1, interval,
-                          e->value_type);
-          }
-          std::string v;
-          switch (e->value_type) {
-            case common::perfdata::gauge:
-              v = fmt::format("{:f}", e->value);
-              SPDLOG_LOGGER_TRACE(_logger,
-                                  "RRD: update metric {} of type GAUGE with {}",
-                                  e->metric_id, v);
-              break;
-            case common::perfdata::counter:
-              v = fmt::format("{}", static_cast<uint64_t>(e->value));
-              SPDLOG_LOGGER_TRACE(
-                  _logger, "RRD: update metric {} of type COUNTER with {}",
-                  e->metric_id, v);
-              break;
-            case common::perfdata::derive:
-              v = fmt::format("{}", static_cast<int64_t>(e->value));
-              SPDLOG_LOGGER_TRACE(
-                  _logger, "RRD: update metric {} of type DERIVE with {}",
-                  e->metric_id, v);
-              break;
-            case common::perfdata::absolute:
-              v = fmt::format("{}", static_cast<uint64_t>(e->value));
-              SPDLOG_LOGGER_TRACE(
-                  _logger, "RRD: update metric {} of type ABSOLUTE with {}",
-                  e->metric_id, v);
-              break;
-            default:
-              v = fmt::format("{:f}", e->value);
-              SPDLOG_LOGGER_TRACE(_logger,
-                                  "RRD: update metric {} of type {} with {}",
-                                  e->metric_id, e->value_type, v);
-              break;
-          }
-          _backend.update(e->time, v);
-        } else
-          // Cache value.
-          it->second.push_back(d);
-      }
+      if (_write_metrics)
+        _process_metric(
+            std::static_pointer_cast<storage::pb_metric>(bbdo2_to_bbdo3(d))
+                ->obj());
       break;
-    case storage::pb_status::static_type():
-      if (_write_status) {
-        // Debug message.
-        std::shared_ptr<storage::pb_status> e(
-            std::static_pointer_cast<storage::pb_status>(d));
-        const auto& s = e->obj();
-        SPDLOG_LOGGER_DEBUG(_logger,
-                            "RRD: new pb status data for index {} (state {})",
-                            s.index_id(), s.state());
-
-        // Status path.
-        std::string status_path(
-            fmt::format("{}{}.rrd", _status_path, s.index_id()));
-
-        // Check that status is not begin rebuild.
-        rebuild_cache::iterator it(_status_rebuild.find(status_path));
-        if (it == _status_rebuild.end()) {
-          // Write status RRD.
-          try {
-            _backend.open(status_path);
-          } catch (exceptions::open const& b) {
-            time_t interval(s.interval() ? s.interval() : 60);
-            assert(s.rrd_len());
-            _backend.open(status_path, s.rrd_len(), s.time() - 1, interval);
-          }
-          std::string value;
-          switch (s.state()) {
-            case 0:
-              value = "100";
-              break;
-            case 1:
-              value = "75";
-              break;
-            case 2:
-              value = "0";
-              break;
-            default:
-              value = "U";
-              break;
-          }
-	  _backend.update(s.time(), value);
-        } else
-          // Cache value.
-          it->second.push_back(d);
-      }
+    case storage::pb_metric::static_type():
+      if (_write_metrics)
+        _process_metric(std::static_pointer_cast<storage::pb_metric>(d)->obj());
       break;
     case storage::status::static_type():
-      if (_write_status) {
-        // Debug message.
-        std::shared_ptr<storage::status> e(
-            std::static_pointer_cast<storage::status>(d));
-        SPDLOG_LOGGER_DEBUG(
-            _logger, "RRD: new status data for index {} (state {}) {}",
-            e->index_id, e->state, e->is_for_rebuild ? "for rebuild" : "");
-
-        // Status path.
-        std::string status_path(
-            fmt::format("{}{}.rrd", _status_path, e->index_id));
-
-        // Check that status is not begin rebuild.
-        rebuild_cache::iterator it(_status_rebuild.find(status_path));
-        if (e->is_for_rebuild || it == _status_rebuild.end()) {
-          // Write status RRD.
-          try {
-            _backend.open(status_path);
-          } catch (exceptions::open const& b) {
-            time_t interval(e->interval ? e->interval : 60);
-            assert(e->rrd_len);
-            _backend.open(status_path, e->rrd_len, e->time - 1, interval);
-          }
-          std::string value;
-          switch (e->state) {
-            case 0:
-              value = "100";
-              break;
-            case 1:
-              value = "75";
-              break;
-            case 2:
-              value = "0";
-              break;
-            default:
-              value = "U";
-              break;
-          }
-	  _backend.update(e->time, value);
-        } else
-          // Cache value.
-          it->second.push_back(d);
-      }
+      if (_write_status)
+        _process_status(
+            std::static_pointer_cast<storage::pb_status>(bbdo2_to_bbdo3(d))
+                ->obj());
+      break;
+    case storage::pb_status::static_type():
+      if (_write_status)
+        _process_status(std::static_pointer_cast<storage::pb_status>(d)->obj());
       break;
     case storage::pb_rebuild_message::static_type(): {
       SPDLOG_LOGGER_DEBUG(_logger, "RRD: RebuildMessage received");
@@ -425,24 +445,18 @@ int stream<T>::write(std::shared_ptr<io::data> const& d) {
           }
           SPDLOG_LOGGER_INFO(
               _logger, "RRD: Starting to rebuild metrics ({}) status ({})",
-              fmt::join(keys_of_map(e->obj().metric_to_index_id()), ","),
-              fmt::join(values_of_map(e->obj().metric_to_index_id()), ","));
-          // Rebuild is starting.
+              fmt::join(_keys_of_map(e->obj().metric_to_index_id()), ","),
+              fmt::join(_values_of_map(e->obj().metric_to_index_id()), ","));
+          // Rebuild is starting: the files and their retention are removed.
           _metrics_to_index_rebuild.reserve(
               e->obj().metric_to_index_id().size());
           for (auto& m : e->obj().metric_to_index_id()) {
-            std::string path{fmt::format("{}{}.rrd", _metrics_path, m.first)};
-            /* Creation of metric caches */
-            _metrics_rebuild[path];
-            /* File removed */
-            _backend.remove(path);
-            // creation of status caches
-            path = fmt::format("{}{}.rrd", _status_path, m.second);
-            if (_status_rebuild.find(path) == _status_rebuild.end()) {
-              _status_rebuild[path];
+            _metrics_rebuild[m.first] = 0;
+            _remove({m.first, false});
+            if (!_status_rebuild.contains(m.second)) {
+              _status_rebuild[m.second] = 0;
               _metrics_to_index_rebuild[m.first] = m.second;
-              /* File removed */
-              _backend.remove(path);
+              _remove({m.second, true});
             }
           }
           break;
@@ -461,36 +475,28 @@ int stream<T>::write(std::shared_ptr<io::data> const& d) {
           }
           SPDLOG_LOGGER_INFO(
               _logger, "RRD: Finishing to rebuild metrics ({}) status ({})",
-              fmt::join(keys_of_map(e->obj().metric_to_index_id()), ","),
-              fmt::join(values_of_map(e->obj().metric_to_index_id()), ","));
+              fmt::join(_keys_of_map(e->obj().metric_to_index_id()), ","),
+              fmt::join(_values_of_map(e->obj().metric_to_index_id()), ","));
           // Rebuild is ending.
           for (auto& m : e->obj().metric_to_index_id()) {
-            std::string path{fmt::format("{}{}.rrd", _metrics_path, m.first)};
-            auto it = _metrics_rebuild.find(path);
-            std::list<std::shared_ptr<io::data>> l;
+            auto it = _metrics_rebuild.find(m.first);
             if (it != _metrics_rebuild.end()) {
-              l = std::move(it->second);
+              uint64_t last_rebuilt = it->second;
               _metrics_rebuild.erase(it);
-              while (!l.empty()) {
-                write(l.front());
-                l.pop_front();
-              }
+              _end_rebuild({m.first, false}, last_rebuilt);
             }
-            path = fmt::format("{}{}.rrd", _status_path, m.second);
-            it = _status_rebuild.find(path);
+            it = _status_rebuild.find(m.second);
             if (it != _status_rebuild.end()) {
-              l = std::move(it->second);
+              uint64_t last_rebuilt = it->second;
               _status_rebuild.erase(it);
-              while (!l.empty()) {
-                write(l.front());
-                l.pop_front();
-              }
+              _end_rebuild({m.second, true}, last_rebuilt);
             }
             _metrics_to_index_rebuild.erase(m.first);
           }
           break;
         default:
-          _logger->error(
+          SPDLOG_LOGGER_ERROR(
+              _logger,
               "RRD: Bad 'state' value in rebuild message: it can only contain "
               "START, DATA or END");
           break;
@@ -501,44 +507,64 @@ int stream<T>::write(std::shared_ptr<io::data> const& d) {
       std::shared_ptr<storage::pb_remove_graph_message> e{
           std::static_pointer_cast<storage::pb_remove_graph_message>(d)};
       for (auto& m : e->obj().metric_ids()) {
-        std::string path{fmt::format("{}{}.rrd", _metrics_path, m)};
-        /* File removed */
-        SPDLOG_LOGGER_INFO(_logger, "RRD: removing {} file", path);
-        _backend.remove(path);
+        SPDLOG_LOGGER_INFO(_logger, "RRD: removing {} file",
+                           _path({m, false}).string());
+        _remove({m, false});
       }
       for (auto& i : e->obj().index_ids()) {
-        std::string path{fmt::format("{}{}.rrd", _status_path, i)};
-        /* File removed */
-        SPDLOG_LOGGER_INFO(_logger, "RRD: removing {} file", path);
-        _backend.remove(path);
+        SPDLOG_LOGGER_INFO(_logger, "RRD: removing {} file",
+                           _path({i, true}).string());
+        _remove({i, true});
       }
     } break;
     case storage::remove_graph::static_type(): {
       SPDLOG_LOGGER_INFO(_logger, "storage::remove_graph");
-      // Debug message.
       std::shared_ptr<storage::remove_graph> e(
           std::static_pointer_cast<storage::remove_graph>(d));
       SPDLOG_LOGGER_DEBUG(_logger, "RRD: remove graph request for {} {}",
                           e->is_index ? "index" : "metric", e->id);
-
-      // Generate path.
-      std::string path(fmt::format(
-          "{}{}.rrd", e->is_index ? _status_path : _metrics_path, e->id));
-
-      // Remove data from cache.
-      rebuild_cache& cache(e->is_index ? _status_rebuild : _metrics_rebuild);
-      rebuild_cache::iterator it(cache.find(path));
-      if (it != cache.end())
-        cache.erase(it);
-
-      // Remove file.
-      _backend.remove(path);
+      (e->is_index ? _status_rebuild : _metrics_rebuild).erase(e->id);
+      _remove({e->id, e->is_index});
     } break;
     default:
-      _logger->warn("RRD: unknown BBDO message received of type {}", d->type());
+      SPDLOG_LOGGER_WARN(
+          _logger, "RRD: unknown BBDO message received of type {}", d->type());
   }
 
+  _retention->evaluate();
   return 1;
+}
+
+/**
+ * @brief Called by the failover when its queue is empty, and at least once a
+ * second when nothing comes: the retention may start a merge, so that buffers
+ * are merged without traffic.
+ *
+ * @return 0, write() acknowledges every event.
+ */
+template <typename T>
+int stream<T>::flush() {
+  _retention->evaluate();
+  return 0;
+}
+
+/**
+ * @brief Stop the merges and write the buffers to disk.
+ *
+ * @return 0, write() acknowledges every event.
+ */
+template <typename T>
+int32_t stream<T>::stop() {
+  _retention->stop();
+  return 0;
+}
+
+/**
+ * @brief Statistics of the stream: those of its retention.
+ */
+template <typename T>
+void stream<T>::statistics(nlohmann::json& tree) const {
+  _retention->statistics(tree);
 }
 
 /**
@@ -555,18 +581,18 @@ void stream<T>::_rebuild_data(const RebuildMessage& rm) {
   struct status_data {
     uint32_t check_interval = 60;
     uint32_t rrd_retention = 0;
-    std::map<uint64_t /*time*/, const char* /* "{}:[100,75,0]" */>
+    absl::btree_map<uint64_t /*time*/, const char* /* "{}:[100,75,0]" */>
         time_to_value;
   };
   using index_id_to_status_values =
-      std::map<uint64_t /*index_id*/, status_data>;
+      absl::flat_hash_map<uint64_t /*index_id*/, status_data>;
 
   index_id_to_status_values status_values;
 
   auto fill_status_request = [&](uint64_t index_id, uint32_t check_interval,
                                  uint32_t rrd_retention,
                                  const com::centreon::broker::Point& pt) {
-    if (!index_id)
+    if (!index_id || pt.status() > 2)
       return;
     status_data& to_update = status_values[index_id];
     if (to_update.check_interval < check_interval)
@@ -591,7 +617,7 @@ void stream<T>::_rebuild_data(const RebuildMessage& rm) {
   for (auto& p : rm.timeserie()) {
     std::deque<std::string> query;
     SPDLOG_LOGGER_DEBUG(_logger, "RRD: Rebuilding metric {}", p.first);
-    std::string path{fmt::format("{}{}.rrd", _metrics_path, p.first)};
+    auto path = _metrics_path / fmt::format("{}.rrd", p.first);
     auto index_id_search = _metrics_to_index_rebuild.find(p.first);
     uint64_t index_id = 0;
     if (index_id_search != _metrics_to_index_rebuild.end()) {
@@ -646,12 +672,21 @@ void stream<T>::_rebuild_data(const RebuildMessage& rm) {
         _backend.open(path);
       } catch (const exceptions::open& b) {
         /* Here, the file is created. */
-        _backend.open(path, p.second.rrd_retention(), start_time, interval,
-                      p.second.data_source_type(), true);
+        _backend.open(
+            path, p.second.rrd_retention(), start_time, interval,
+            static_cast<Metric_ValueType>(p.second.data_source_type()), true);
       }
       SPDLOG_LOGGER_TRACE(_logger, "{} points added to file '{}'", query.size(),
                           path);
       _backend.update(query);
+
+      auto rebuild_it = _metrics_rebuild.find(p.first);
+      if (rebuild_it != _metrics_rebuild.end()) {
+        for (auto& pt : p.second.pts()) {
+          if (static_cast<uint64_t>(pt.ctime()) > rebuild_it->second)
+            rebuild_it->second = pt.ctime();
+        }
+      }
 
     } else
       SPDLOG_LOGGER_TRACE(_logger, "Nothing to rebuild in '{}'", path);
@@ -660,8 +695,8 @@ void stream<T>::_rebuild_data(const RebuildMessage& rm) {
   for (const auto& by_index_status_values : status_values) {
     SPDLOG_LOGGER_DEBUG(_logger, "RRD: Rebuilding status {}",
                         by_index_status_values.first);
-    std::string status_path{
-        fmt::format("{}{}.rrd", _status_path, by_index_status_values.first)};
+    auto status_path =
+        _status_path / fmt::format("{}.rrd", by_index_status_values.first);
 
     time_t start_time =
         by_index_status_values.second.time_to_value.begin()->first -
@@ -674,8 +709,8 @@ void stream<T>::_rebuild_data(const RebuildMessage& rm) {
     } catch (const exceptions::open& b) {
       /* Here, the file is created. */
       _backend.open(status_path, by_index_status_values.second.rrd_retention,
-                    start_time, by_index_status_values.second.check_interval, 0,
-                    true);
+                    start_time, by_index_status_values.second.check_interval,
+                    Metric_ValueType_GAUGE, true);
       SPDLOG_LOGGER_TRACE(_logger,
                           "create '{}' start date set to {} retention set to "
                           "{}, check interval set to {}",
@@ -693,5 +728,19 @@ void stream<T>::_rebuild_data(const RebuildMessage& rm) {
     }
 
     _backend.update(status_query);
+
+    auto rebuild_it = _status_rebuild.find(by_index_status_values.first);
+    if (rebuild_it != _status_rebuild.end()) {
+      uint64_t last_time =
+          by_index_status_values.second.time_to_value.rbegin()->first;
+      if (last_time > rebuild_it->second)
+        rebuild_it->second = last_time;
+    }
   }
 }
+
+template class com::centreon::broker::rrd::stream<lib>;
+template class com::centreon::broker::rrd::stream<
+    cached<asio::local::stream_protocol::socket>>;
+template class com::centreon::broker::rrd::stream<
+    cached<asio::ip::tcp::socket>>;
