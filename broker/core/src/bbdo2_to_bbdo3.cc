@@ -361,13 +361,21 @@ std::shared_ptr<io::data> _index_mapping_to_pb(
   return pb;
 }
 
+/**
+ * @brief Convert a legacy storage::metric into a storage::pb_metric.
+ *
+ * Field by field: storage::metric::convert_to_pb() is in bbdo_storage, which
+ * the core does not link.
+ *
+ * @param d The legacy event.
+ *
+ * @return The protobuf event.
+ */
 std::shared_ptr<io::data> _metric_to_pb(const std::shared_ptr<io::data>& d) {
   const auto& in = *std::static_pointer_cast<storage::metric>(d).get();
   auto pb = std::make_shared<storage::pb_metric>();
   pb->destination_id = d->destination_id;
   pb->source_id = d->source_id;
-  // Field by field: storage::metric::convert_to_pb() is in bbdo_storage,
-  // which the core does not link.
   auto& obj = pb->mut_obj();
   obj.set_metric_id(in.metric_id);
   obj.set_rrd_len(in.rrd_len);
@@ -381,6 +389,13 @@ std::shared_ptr<io::data> _metric_to_pb(const std::shared_ptr<io::data>& d) {
   return pb;
 }
 
+/**
+ * @brief Convert a legacy storage::status into a storage::pb_status.
+ *
+ * @param d The legacy event.
+ *
+ * @return The protobuf event.
+ */
 std::shared_ptr<io::data> _status_to_pb(const std::shared_ptr<io::data>& d) {
   const auto& in = *std::static_pointer_cast<storage::status>(d).get();
   auto pb = std::make_shared<storage::pb_status>();
