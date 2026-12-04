@@ -267,13 +267,7 @@ sub insert_data {
         . ' ON DUPLICATE KEY UPDATE metric_name = ?, host_name = ?, host_id = ?, service_description = ?, service_id = ?,'
         . ' mape = ?, stability = ?';
 
-    if (!defined($self->{cdb}->{instance}) || !ref($self->{cdb}->{instance})) {
-        if ($self->{cdb}->connect() == -1) {
-            return ('Cannot connect to database', -1);
-        }
-    }
-
-    $self->{cdb}->{instance}->{AutoCommit} = 1;
+    return ('Cannot start transaction', -1) if ($self->{cdb}->start_transaction() == -1);
 
     eval {
         my $sth = $self->{cdb}->prepare($query);
@@ -295,16 +289,16 @@ sub insert_data {
 
         my @tuple_status;
         $sth->execute_for_fetch(sub { shift @score_rows }, \@tuple_status);
-        $self->{cdb}->commit();
+        die "commit failed\n" if ($self->{cdb}->commit() == -1);
         $self->{data} = {};
     };
 
     if ($@) {
-        $self->{cdb}->rollback();
-        $self->{cdb}->{instance}->{AutoCommit} = 1;
-        return ($@, -1);
+        my $error = $@;
+        # rollback() is a no-op when db::error() already closed the transaction
+        $self->{cdb}->rollback() if ($self->{cdb}->{in_transaction});
+        return ($error, -1);
     }
-    $self->{cdb}->{instance}->{AutoCommit} = 0;
 
     return ('', 0);
 }
@@ -454,7 +448,7 @@ sub run {
                 );
 
                 my $ret = $self->process_metrics_chunk($chunk, $metricsList);
-                exit($ret == -2 ? 1 : 0);
+                exit($ret == 0 ? 0 : 1);
             }
 
             push @pids, $pid;
@@ -464,15 +458,7 @@ sub run {
         my $failures = 0;
         for my $pid (@pids) {
             my $ret = waitpid($pid, 0);
-            next if ($ret == $pid || $ret == -1);
-            $failures++;
-        }
-
-        if ($failures > 0) {
-            $self->{logger}->writeLogError(
-                "[anomalydetection] -scoring- $failures worker(s) failed during metric processing"
-            );
-            return -1;
+            $failures++ if ($ret == $pid && $? != 0);
         }
 
         if ($failures > 0) {
