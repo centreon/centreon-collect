@@ -163,6 +163,9 @@ tests/resources/*_pb2_grpc.py
 tests/resources/grpc_stream.proto
 tests/resources/opentelemetry
 
+# tests-launcher
+tests-launcher/results
+
 compile_commands.json
 CLAUDE.local.md
 
