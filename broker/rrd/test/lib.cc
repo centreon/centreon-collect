@@ -34,7 +34,7 @@ TEST(RRDLib, Simple) {
   std::ofstream ofs;
   ofs.open("/tmp/rrd_test_file");
   ofs.close();
-  ASSERT_NO_THROW(lib.open("/tmp/rrd_test_file", 3600, 200, 1, 60));
+  ASSERT_NO_THROW(lib.open("/tmp/rrd_test_file", 3600, 200, 1));
   lib.begin();
   lib.update(200, "3.2989");
   lib.update(-1, "3.2989");

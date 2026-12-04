@@ -58,7 +58,7 @@ TEST(RRDCached, LibNew) {
   rrd::cached<asio::ip::tcp::socket> cached{"/tmp", 42};
 
   std::remove("/tmp/test_rrd");
-  cached.open("/tmp/test_rrd", 3600, time(nullptr), 1, 60);
+  cached.open("/tmp/test_rrd", 3600, time(nullptr), 1);
   cached.remove("/tmp/test_rrd");
 }
 

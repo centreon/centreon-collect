@@ -1,0 +1,1031 @@
+/**
+ * Copyright 2026 Centreon
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ * For more information : contact@centreon.com
+ */
+
+#include "com/centreon/broker/rrd/retention_manager.hh"
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <fstream>
+#include <limits>
+
+#include <absl/cleanup/cleanup.h>
+#include <absl/strings/match.h>
+#include <absl/strings/numbers.h>
+#include <fmt/ranges.h>
+#include <google/protobuf/io/coded_stream.h>
+#include <google/protobuf/io/zero_copy_stream_impl.h>
+#include <google/protobuf/wire_format_lite.h>
+
+#include "bbdo/storage.pb.h"
+#include "common/log_v2/log_v2.hh"
+#include "rrd_retention.pb.h"
+
+namespace com::centreon::broker::rrd {
+
+using log_v2 = com::centreon::common::log_v2::log_v2;
+using google::protobuf::internal::WireFormatLite;
+
+/// Memory counted for a buffer besides its points: the buffer, its entry in
+/// the table.
+static constexpr uint64_t buffer_overhead = 256;
+
+/**
+ * @brief Lock the file of a metric or a status, waiting for the end of its
+ * merge if one runs.
+ *
+ * @param mgr The retention manager.
+ * @param k The metric or status.
+ */
+retention_manager::file_lock::file_lock(retention_manager* mgr, const key& k)
+    : _mgr{mgr}, _lock{mgr->_merging_m} {
+  _mgr->_merging_cv.wait(
+      _lock, [this, &k] { return !_mgr->_merging || *_mgr->_merging != k; });
+}
+
+/**
+ * @brief Constructor. Known buffer files of the directories are read (their
+ * header only), files left by an interrupted merge are removed.
+ *
+ * @param config The directories and thresholds.
+ * @param flush Flushes an RRD file in rrdcached (nothing with librrd), throws
+ * on error.
+ * @param io_context The pool on which merges run.
+ * @param now The clock, replaced by the tests.
+ */
+retention_manager::retention_manager(
+    const retention_config& config,
+    std::function<void(const std::filesystem::path&)> flush,
+    boost::asio::io_context& io_context,
+    std::function<clock::time_point()> now)
+    : _config{config},
+      _flush{std::move(flush)},
+      _io_context{io_context},
+      _now{std::move(now)},
+      _logger{log_v2::instance().get(log_v2::RRD)},
+      _events{0},
+      _memory{0},
+      _next_generation{0},
+      _busy{false},
+      _stopping{false},
+      _stopped{false},
+      _merges{0},
+      _merged_points{0},
+      _merge_duration{0},
+      _summary_merges{0},
+      _summary_points{0},
+      _summary_duration{0},
+      _was_failing{false} {
+  absl::MutexLock lck(_data_m);
+  clock::time_point start = _now();
+  _next_scan = start;
+  _next_merge_summary = start + summary_interval;
+  _load();
+}
+
+/**
+ * @brief Destructor: stop() if it was not called.
+ */
+retention_manager::~retention_manager() noexcept {
+  try {
+    stop();
+  } catch (const std::exception& e) {
+    SPDLOG_LOGGER_ERROR(_logger, "RRD: error while stopping the retention: {}",
+                        e.what());
+  }
+}
+
+/**
+ * @brief Path of the RRD file of a metric or a status.
+ *
+ * @param k The metric or status.
+ *
+ * @return <metrics_dir>/<metric_id>.rrd or <status_dir>/<index_id>.rrd.
+ */
+std::filesystem::path retention_manager::_rrd_path(const key& k) const {
+  return (k.second ? _config.status_dir : _config.metrics_dir) /
+         fmt::format("{}.rrd", k.first);
+}
+
+/**
+ * @brief Path of the buffer file of a metric or a status, next to its RRD
+ * file.
+ *
+ * @param k The metric or status.
+ *
+ * @return <metrics_dir>/<metric_id>.prot or <status_dir>/<index_id>.prot.
+ */
+std::filesystem::path retention_manager::_buffer_path(const key& k) const {
+  return (k.second ? _config.status_dir : _config.metrics_dir) /
+         fmt::format("{}.prot", k.first);
+}
+
+/**
+ * @brief Tell how to recover the points of a lost buffer: they are also in
+ * the data_bin table, a rebuild of their graph reads them from it.
+ */
+std::string retention_manager::_rebuild_hint(const key& k) {
+  if (k.second)
+    return fmt::format(
+        "its points are lost from the graph, a rebuild of the graphs of index "
+        "{} recovers them from the database",
+        k.first);
+  return fmt::format(
+      "its points are lost from the graph, a rebuild of the graphs of the "
+      "service of metric {} recovers them from the database",
+      k.first);
+}
+
+/**
+ * @brief Memory allocated for the points of a buffer: a vector keeps its
+ * capacity, not its size.
+ */
+size_t retention_manager::_capacity(const buffer& b) {
+  return b.times.capacity() * sizeof(uint64_t) +
+         b.values.capacity() * sizeof(double);
+}
+
+/**
+ * @brief Free the points in memory of a buffer. The vectors are replaced, not
+ * cleared: clear() keeps their capacity.
+ */
+void retention_manager::_release_points(buffer& b) {
+  _memory -= _capacity(b);
+  std::vector<uint64_t>().swap(b.times);
+  std::vector<double>().swap(b.values);
+}
+
+/**
+ * @brief Remove a buffer from memory and from the statistics. Its buffer file,
+ * if any, is left to the caller.
+ *
+ * @param it The buffer.
+ */
+void retention_manager::_erase(absl::flat_hash_map<key, buffer>::iterator it) {
+  _release_points(it->second);
+  _memory -= buffer_overhead;
+  _failing.erase(it->first);
+  _buffers.erase(it);
+}
+
+/**
+ * @brief Read the interval and the number of points of a buffer file without
+ * loading its points: the packed field of the values is skipped, its length
+ * gives the number of points (8 bytes per metric value, 1 byte per state).
+ *
+ * @param path The buffer file.
+ * @param is_status True for a status buffer.
+ * @param interval Set to the interval of the metric (the last one present).
+ * @param points Set to the number of points.
+ *
+ * @return false if the file can't be read or is not a buffer file.
+ */
+bool retention_manager::read_header(const std::filesystem::path& path,
+                                    bool is_status,
+                                    uint32_t* interval,
+                                    size_t* points) {
+  int fd = ::open(path.c_str(), O_RDONLY);
+  if (fd < 0)
+    return false;
+  absl::Cleanup closer = [fd] { ::close(fd); };
+  struct stat st;
+  if (::fstat(fd, &st) || st.st_size > std::numeric_limits<int>::max())
+    return false;
+  google::protobuf::io::FileInputStream file(fd);
+  google::protobuf::io::CodedInputStream input(&file);
+  // The file stream skips with lseek, which succeeds past the end of the
+  // file: the limit makes a truncated field fail.
+  input.PushLimit(static_cast<int>(st.st_size));
+
+  const int values_field = is_status ? 4 : 5;
+  const size_t value_size = is_status ? 1 : sizeof(double);
+  *interval = 0;
+  *points = 0;
+  for (;;) {
+    uint32_t tag = input.ReadTag();
+    if (tag == 0)
+      return input.ConsumedEntireMessage() && file.GetErrno() == 0;
+    int field = WireFormatLite::GetTagFieldNumber(tag);
+    auto wire_type = WireFormatLite::GetTagWireType(tag);
+    if (field == 1 && wire_type == WireFormatLite::WIRETYPE_VARINT) {
+      if (!input.ReadVarint32(interval))
+        return false;
+    } else if (field == values_field &&
+               wire_type == WireFormatLite::WIRETYPE_LENGTH_DELIMITED) {
+      uint32_t length;
+      if (!input.ReadVarint32(&length) || length % value_size ||
+          !input.Skip(length))
+        return false;
+      *points += length / value_size;
+    } else if (!WireFormatLite::SkipField(&input, tag))
+      return false;
+  }
+}
+
+/**
+ * @brief Find the buffer files of the directories: each one becomes a buffer
+ * whose points are on disk. Files left by an interrupted merge are removed.
+ */
+void retention_manager::_load() {
+  clock::time_point now = _now();
+  for (bool is_status : {false, true}) {
+    const std::filesystem::path& dir =
+        is_status ? _config.status_dir : _config.metrics_dir;
+    if (dir.empty() || (is_status && dir == _config.metrics_dir))
+      continue;
+    std::error_code ec;
+    std::filesystem::directory_iterator it(dir, ec), end;
+    if (ec)
+      continue;
+    for (; it != end; it.increment(ec)) {
+      if (ec)
+        break;
+      const std::filesystem::path& path = it->path();
+      std::string name = path.filename().string();
+      if (absl::EndsWith(name, ".rrd.tmp") ||
+          absl::EndsWith(name, ".rrd.to_merge")) {
+        SPDLOG_LOGGER_INFO(_logger,
+                           "RRD: removing '{}' left by an interrupted merge",
+                           path.string());
+        std::error_code rm_ec;
+        std::filesystem::remove(path, rm_ec);
+        continue;
+      }
+      if (!absl::EndsWith(name, ".prot"))
+        continue;
+      uint64_t id;
+      if (!absl::SimpleAtoi(path.stem().string(), &id))
+        continue;
+      uint32_t interval;
+      size_t points;
+      if (!read_header(path, is_status, &interval, &points)) {
+        std::error_code size_ec;
+        auto size = std::filesystem::file_size(path, size_ec);
+        SPDLOG_LOGGER_ERROR(_logger,
+                            "RRD: retention buffer '{}' ({} bytes) is "
+                            "unreadable, it is removed: {}",
+                            path.string(), size_ec ? 0 : size,
+                            _rebuild_hint({id, is_status}));
+        std::filesystem::remove(path, size_ec);
+        continue;
+      }
+      buffer& b = _buffers[{id, is_status}];
+      b.params.interval = interval;
+      b.on_disk = true;
+      b.disk_points = points;
+      b.last_activity = now;
+      b.generation = ++_next_generation;
+      _memory += buffer_overhead;
+    }
+  }
+  if (!_buffers.empty())
+    SPDLOG_LOGGER_INFO(_logger, "RRD: {} retention buffers found on disk",
+                       _buffers.size());
+}
+
+/**
+ * @brief Tell where a point of a metric or status goes, from the last update
+ * of its file known by its buffer.
+ *
+ * @param k The metric or status.
+ * @param time The time of the point.
+ *
+ * @return write if the last update is unknown or before time, buffer if it is
+ * after time, duplicate if it is time.
+ */
+retention_manager::route_decision retention_manager::route(
+    const key& k,
+    uint64_t time) const {
+  absl::ReaderMutexLock lck(_data_m);
+  auto it = _buffers.find(k);
+  if (it == _buffers.end() || it->second.last_update == 0 ||
+      it->second.last_update < time)
+    return route_decision::write;
+  if (it->second.last_update == time)
+    return route_decision::duplicate;
+  return route_decision::buffer;
+}
+
+/**
+ * @brief A point has been written in the file: the last update of the file is
+ * its time.
+ */
+void retention_manager::written(const key& k, uint64_t time) {
+  absl::MutexLock lck(_data_m);
+  auto it = _buffers.find(k);
+  if (it != _buffers.end() && it->second.last_update < time)
+    it->second.last_update = time;
+}
+
+/**
+ * @brief Add a point to the buffer of a metric or status, created if needed.
+ *
+ * @param k The metric or status.
+ * @param params The parameters of its RRD file.
+ * @param p The point.
+ * @param last_update The last update of the file given by RRD with its
+ * refusal, 0 if unknown.
+ * @param rebuilding True if the file is being rebuilt: the buffer is not
+ * merged until take_rebuilt().
+ */
+void retention_manager::add(const key& k,
+                            const file_params& params,
+                            const retention_point& p,
+                            uint64_t last_update,
+                            bool rebuilding) {
+  absl::MutexLock lck(_data_m);
+  auto [it, created] = _buffers.try_emplace(k);
+  buffer& b = it->second;
+  if (created) {
+    b.generation = ++_next_generation;
+    _memory += buffer_overhead;
+  }
+  if (params.interval) {
+    b.params.interval = params.interval;
+    b.params.rrd_len = params.rrd_len;
+    b.params.value_type = params.value_type;
+  }
+  if (last_update > b.last_update)
+    b.last_update = last_update;
+  if (b.points() == 0) {
+    b.episode_end = b.last_update;
+    b.newest = 0;
+  }
+  if (p.time > b.newest)
+    b.newest = p.time;
+  if (rebuilding)
+    b.rebuilding = true;
+
+  size_t before = _capacity(b);
+  b.times.push_back(p.time);
+  b.values.push_back(p.value);
+  _memory += _capacity(b) - before;
+
+  b.last_activity = _now();
+  b.events_at_activity = _events;
+  _spill_if_needed();
+}
+
+/**
+ * @brief Remove the buffer of a metric or status and its file. The caller
+ * holds a file_lock on it.
+ */
+void retention_manager::remove(const key& k) {
+  absl::MutexLock lck(_data_m);
+  auto it = _buffers.find(k);
+  if (it != _buffers.end()) {
+    if (it->second.on_disk) {
+      std::error_code ec;
+      std::filesystem::remove(_buffer_path(k), ec);
+    }
+    _erase(it);
+  }
+}
+
+/**
+ * @brief End of the rebuild of a metric or status: give the points received
+ * during the rebuild, in their arrival order, and remove its buffer.
+ */
+retention_manager::rebuilt_points retention_manager::take_rebuilt(
+    const key& k) {
+  absl::MutexLock lck(_data_m);
+  rebuilt_points retval;
+  auto it = _buffers.find(k);
+  if (it == _buffers.end())
+    return retval;
+  buffer& b = it->second;
+  retval.params = b.params;
+  if (b.on_disk) {
+    file_params params;
+    std::optional<retention_point> primer;
+    _read_disk(k, &params, &retval.points, &primer);
+    std::error_code ec;
+    std::filesystem::remove(_buffer_path(k), ec);
+  }
+  retval.points.reserve(retval.points.size() + b.times.size());
+  for (size_t i = 0; i < b.times.size(); ++i)
+    retval.points.push_back({b.times[i], b.values[i]});
+  _erase(it);
+  return retval;
+}
+
+/**
+ * @brief Write buffers to disk when the memory limit is exceeded, the biggest
+ * first, until the memory is under half the limit.
+ *
+ * The points written are not merged sooner: they will be at their size
+ * threshold or at the end of their episode.
+ */
+void retention_manager::_spill_if_needed() {
+  // The flat part of each buffer stays in memory when its points go to disk:
+  // only the points count, otherwise a memory taken by many buffers would
+  // trigger a sort and a write at each point without ever going down.
+  auto points_memory = [this] {
+    return _memory - buffer_overhead * _buffers.size();
+  };
+  if (points_memory() <= _config.memory_limit)
+    return;
+  clock::time_point now = _now();
+  if (now < _next_spill)
+    return;
+  std::vector<std::pair<size_t, key>> sizes;
+  sizes.reserve(_buffers.size());
+  for (auto& [k, b] : _buffers)
+    if (!b.in_merge && !b.times.empty())
+      sizes.emplace_back(_capacity(b), k);
+  std::sort(sizes.begin(), sizes.end(),
+            [](const auto& a, const auto& b) { return a.first > b.first; });
+
+  size_t written = 0;
+  for (auto& [size, k] : sizes) {
+    if (points_memory() <= _config.memory_limit / 2)
+      break;
+    buffer& b = _buffers[k];
+    if (!_append_to_disk(k, b.params, b.times, b.values, b.primer)) {
+      _next_spill = now + std::chrono::seconds(60);
+      break;
+    }
+    b.on_disk = true;
+    b.disk_points += b.times.size();
+    b.primer.reset();
+    _release_points(b);
+    ++written;
+  }
+  SPDLOG_LOGGER_DEBUG(_logger,
+                      "RRD: memory limit of the retention reached, {} buffers "
+                      "written to disk, {} bytes left in memory",
+                      written, _memory);
+}
+
+/**
+ * @brief Append points to the buffer file of a metric or status, as one
+ * message. A failed write is undone by truncating the file to its previous
+ * size.
+ *
+ * @return true on success.
+ */
+bool retention_manager::_append_to_disk(
+    const key& k,
+    const file_params& params,
+    const std::vector<uint64_t>& times,
+    const std::vector<double>& values,
+    const std::optional<retention_point>& primer) {
+  std::string data;
+  if (k.second) {
+    StatusRetentionBatch batch;
+    batch.set_interval(params.interval);
+    batch.set_rrd_len(params.rrd_len);
+    batch.mutable_times()->Add(times.begin(), times.end());
+    batch.mutable_states()->Reserve(values.size());
+    for (double v : values)
+      batch.add_states(static_cast<uint32_t>(v));
+    batch.SerializeToString(&data);
+  } else {
+    MetricRetentionBatch batch;
+    batch.set_interval(params.interval);
+    batch.set_rrd_len(params.rrd_len);
+    batch.set_value_type(params.value_type);
+    batch.mutable_times()->Add(times.begin(), times.end());
+    batch.mutable_values()->Add(values.begin(), values.end());
+    if (primer) {
+      batch.set_primer_time(primer->time);
+      batch.set_primer_value(primer->value);
+    }
+    batch.SerializeToString(&data);
+  }
+
+  std::filesystem::path path = _buffer_path(k);
+  int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0640);
+  if (fd < 0) {
+    SPDLOG_LOGGER_ERROR(_logger,
+                        "RRD: could not open retention buffer '{}': {}",
+                        path.string(), strerror(errno));
+    return false;
+  }
+  absl::Cleanup closer = [fd] { ::close(fd); };
+  struct stat st;
+  if (::fstat(fd, &st)) {
+    SPDLOG_LOGGER_ERROR(_logger,
+                        "RRD: could not stat retention buffer '{}': {}",
+                        path.string(), strerror(errno));
+    return false;
+  }
+  const char* buf = data.data();
+  size_t left = data.size();
+  while (left) {
+    ssize_t n = ::write(fd, buf, left);
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      SPDLOG_LOGGER_ERROR(_logger,
+                          "RRD: could not write retention buffer '{}': {}",
+                          path.string(), strerror(errno));
+      if (::ftruncate(fd, st.st_size))
+        SPDLOG_LOGGER_ERROR(_logger,
+                            "RRD: could not truncate retention buffer '{}': {}",
+                            path.string(), strerror(errno));
+      return false;
+    }
+    buf += n;
+    left -= n;
+  }
+  return true;
+}
+
+/**
+ * @brief Read the points of the buffer file of a metric or status. An
+ * unreadable file is removed.
+ *
+ * @return false if the file can't be read.
+ */
+bool retention_manager::_read_disk(const key& k,
+                                   file_params* params,
+                                   std::vector<retention_point>* points,
+                                   std::optional<retention_point>* primer) {
+  std::filesystem::path path = _buffer_path(k);
+  std::error_code ec;
+  auto size = std::filesystem::file_size(path, ec);
+  bool ok = false;
+  if (!ec) {
+    std::ifstream in(path, std::ios::binary);
+    if (k.second) {
+      StatusRetentionBatch batch;
+      if (in && batch.ParseFromIstream(&in) &&
+          batch.times_size() == batch.states_size()) {
+        params->interval = batch.interval();
+        params->rrd_len = batch.rrd_len();
+        points->reserve(points->size() + batch.times_size());
+        for (int i = 0; i < batch.times_size(); ++i)
+          points->push_back(
+              {batch.times(i), static_cast<double>(batch.states(i))});
+        ok = true;
+      }
+    } else {
+      MetricRetentionBatch batch;
+      if (in && batch.ParseFromIstream(&in) &&
+          batch.times_size() == batch.values_size()) {
+        params->interval = batch.interval();
+        params->rrd_len = batch.rrd_len();
+        params->value_type = static_cast<Metric_ValueType>(batch.value_type());
+        points->reserve(points->size() + batch.times_size());
+        for (int i = 0; i < batch.times_size(); ++i)
+          points->push_back({batch.times(i), batch.values(i)});
+        if (batch.has_primer_time() && batch.has_primer_value())
+          *primer = retention_point{batch.primer_time(), batch.primer_value()};
+        ok = true;
+      }
+    }
+  }
+  if (!ok) {
+    SPDLOG_LOGGER_ERROR(
+        _logger,
+        "RRD: retention buffer '{}' ({} bytes) is unreadable, it is "
+        "removed: {}",
+        path.string(), ec ? 0 : size, _rebuild_hint(k));
+    std::filesystem::remove(path, ec);
+  }
+  return ok;
+}
+
+/**
+ * @brief Tell if a buffer can be merged now for the given criterion.
+ */
+bool retention_manager::_eligible(const buffer& b,
+                                  criterion c,
+                                  clock::time_point now) const {
+  if (b.in_merge || b.rebuilding || b.points() == 0 || now < b.no_merge_before)
+    return false;
+  switch (c) {
+    case criterion::orphan:
+      return now - b.last_activity >=
+             std::chrono::seconds(_config.orphan_interval);
+    case criterion::size:
+      // A buffer still growing waits for the end of its burst, unless it
+      // never pauses (points more frequent than settle_delay).
+      return b.points() >= _config.merge_samples_threshold &&
+             (now - b.last_activity >= settle_delay ||
+              b.points() >= 4 * _config.merge_samples_threshold);
+    case criterion::complete: {
+      uint32_t interval = b.params.interval ? b.params.interval : 60;
+      return b.episode_end && b.newest + interval >= b.episode_end &&
+             now - b.last_activity >= settle_delay;
+    }
+    case criterion::activity: {
+      // A silence counts only if the stream received other events since the
+      // last point: otherwise the whole flow is paused, and the episode may
+      // go on when it resumes.
+      uint32_t interval = b.params.interval ? b.params.interval : 60;
+      return now - b.last_activity >=
+                 std::chrono::seconds(interval * activity_threshold) &&
+             _events > b.events_at_activity;
+    }
+  }
+  return false;
+}
+
+/**
+ * @brief Go through all the buffers and list the ones to merge, by criterion:
+ * the orphans from the oldest, the biggest first, the complete episodes from
+ * the oldest, then the finished episodes from the oldest in intervals.
+ */
+void retention_manager::_scan(clock::time_point now) {
+  _next_scan = now + scan_interval;
+  std::vector<std::pair<clock::time_point, key>> orphans;
+  std::vector<std::pair<size_t, key>> big;
+  std::vector<std::pair<clock::time_point, key>> complete;
+  std::vector<std::pair<clock::time_point, key>> finished;
+  for (auto it = _buffers.begin(); it != _buffers.end();) {
+    const key& k = it->first;
+    buffer& b = it->second;
+    // After a merge, a COUNTER or DERIVE buffer keeps its last point as the
+    // primer of the next late points; once orphaned, the episode is over.
+    if (b.points() == 0 && !b.in_merge && !b.rebuilding &&
+        now - b.last_activity >=
+            std::chrono::seconds(_config.orphan_interval)) {
+      auto to_erase = it++;
+      _erase(to_erase);
+      continue;
+    }
+    if (_eligible(b, criterion::orphan, now))
+      orphans.emplace_back(b.last_activity, k);
+    else if (_eligible(b, criterion::size, now))
+      big.emplace_back(b.points(), k);
+    else if (_eligible(b, criterion::complete, now))
+      complete.emplace_back(b.last_activity, k);
+    else if (_eligible(b, criterion::activity, now)) {
+      uint32_t interval = b.params.interval ? b.params.interval : 60;
+      finished.emplace_back(
+          b.last_activity + std::chrono::seconds(interval * activity_threshold),
+          k);
+    }
+    ++it;
+  }
+  std::sort(orphans.begin(), orphans.end());
+  std::sort(big.begin(), big.end(),
+            [](const auto& a, const auto& b) { return a.first > b.first; });
+  std::sort(complete.begin(), complete.end());
+  std::sort(finished.begin(), finished.end());
+  for (auto& o : orphans)
+    _candidates.emplace_back(o.second, criterion::orphan);
+  for (auto& o : big)
+    _candidates.emplace_back(o.second, criterion::size);
+  for (auto& o : complete)
+    _candidates.emplace_back(o.second, criterion::complete);
+  for (auto& o : finished)
+    _candidates.emplace_back(o.second, criterion::activity);
+}
+
+/**
+ * @brief Choose the next buffer to merge and take its points in memory. Each
+ * candidate is checked again: it may have been removed or received a point
+ * since the scan.
+ */
+std::optional<retention_manager::job> retention_manager::_next_job(
+    clock::time_point now) {
+  for (;;) {
+    if (_candidates.empty()) {
+      if (now < _next_scan)
+        return std::nullopt;
+      _scan(now);
+      if (_candidates.empty())
+        return std::nullopt;
+    }
+    auto [k, c] = _candidates.front();
+    _candidates.pop_front();
+    auto it = _buffers.find(k);
+    if (it == _buffers.end() || !_eligible(it->second, c, now))
+      continue;
+    buffer& b = it->second;
+    job j{k, b.generation, b.params, {}, b.primer, b.on_disk};
+    j.memory_points.reserve(b.times.size());
+    for (size_t i = 0; i < b.times.size(); ++i)
+      j.memory_points.push_back({b.times[i], b.values[i]});
+    b.primer.reset();
+    _release_points(b);
+    b.in_merge = true;
+    return j;
+  }
+}
+
+/**
+ * @brief Post the merge task on the pool and mark the manager busy, so that no
+ * other task is posted before its end.
+ */
+void retention_manager::_post_job() {
+  _busy = true;
+  boost::asio::post(_io_context, [this] { _run_job(); });
+}
+
+/**
+ * @brief Start a merge if one is due and none runs. Cheap: it only scans the
+ * buffers every scan_interval.
+ */
+void retention_manager::evaluate() {
+  absl::MutexLock lck(_data_m);
+  if (_busy || _stopping)
+    return;
+  if (_candidates.empty() && _now() < _next_scan)
+    return;
+  _post_job();
+}
+
+/**
+ * @brief Task of the pool: one merge, then the next one is posted. Only one
+ * such task exists at a time (_busy).
+ */
+void retention_manager::_run_job() {
+  std::optional<job> j;
+  {
+    absl::MutexLock lck(_data_m);
+    if (_stopping) {
+      _busy = false;
+      return;
+    }
+    clock::time_point now = _now();
+    _summaries(now);
+    j = _next_job(now);
+    if (!j) {
+      _busy = false;
+      return;
+    }
+  }
+  try {
+    _merge(*j);
+  } catch (const std::exception& e) {
+    SPDLOG_LOGGER_ERROR(
+        _logger, "RRD: unexpected error in a retention merge: {}", e.what());
+  }
+  absl::MutexLock lck(_data_m);
+  if (_stopping)
+    _busy = false;
+  else
+    _post_job();
+}
+
+/**
+ * @brief Merge a buffer into its RRD file, then update the buffer: emptied on
+ * success, given its points back with a retry delay on failure.
+ *
+ * Writes to the file wait during the merge (file_lock). If the buffer was
+ * removed before the merge started, its points are dropped.
+ */
+void retention_manager::_merge(job& j) {
+  {
+    std::lock_guard<std::mutex> lck(_merging_m);
+    _merging = j.k;
+  }
+  absl::Cleanup unlock = [this] {
+    {
+      std::lock_guard<std::mutex> lck(_merging_m);
+      _merging.reset();
+    }
+    _merging_cv.notify_all();
+  };
+
+  bool alive;
+  {
+    absl::ReaderMutexLock lck(_data_m);
+    auto it = _buffers.find(j.k);
+    alive = it != _buffers.end() && it->second.generation == j.generation;
+  }
+  if (!alive)
+    return;
+
+  merge_request request;
+  std::string error;
+  merge_result result;
+  auto start = clock::now();
+  // The preparation is in the try too: an exception there (bad_alloc while
+  // reading a big buffer file) must also give the buffer its points back and
+  // clear in_merge, or the buffer would never be merged nor written again.
+  try {
+    request.rrd_path = _rrd_path(j.k);
+    request.is_status = j.k.second;
+    request.interval = j.params.interval;
+    request.rrd_len = j.params.rrd_len;
+    request.value_type = j.params.value_type;
+    if (j.on_disk) {
+      file_params disk_params;
+      std::optional<retention_point> disk_primer;
+      if (_read_disk(j.k, &disk_params, &request.points, &disk_primer)) {
+        if (!j.primer)
+          j.primer = disk_primer;
+        // A buffer known by its header only has its interval, not the rest.
+        if (!request.rrd_len) {
+          request.interval = disk_params.interval;
+          request.rrd_len = disk_params.rrd_len;
+          request.value_type = disk_params.value_type;
+        }
+      }
+    }
+    request.points.insert(request.points.end(), j.memory_points.begin(),
+                          j.memory_points.end());
+    request.primer = j.primer;
+    result = merge_into_rrd(request, _flush, _logger);
+  } catch (const std::exception& e) {
+    error = e.what();
+  }
+  auto duration = std::chrono::duration_cast<std::chrono::microseconds>(
+      clock::now() - start);
+
+  absl::MutexLock lck(_data_m);
+  auto it = _buffers.find(j.k);
+  if (it == _buffers.end() || it->second.generation != j.generation)
+    return;
+  buffer& b = it->second;
+  b.in_merge = false;
+  if (error.empty()) {
+    SPDLOG_LOGGER_DEBUG(_logger, "RRD: {} points merged into '{}' in {} ms",
+                        result.merged_points, request.rrd_path.string(),
+                        duration.count() / 1000.0);
+    ++_merges;
+    ++_summary_merges;
+    _merged_points += result.merged_points;
+    _summary_points += result.merged_points;
+    _merge_duration += duration;
+    _summary_duration += duration;
+    b.failures = 0;
+    b.no_merge_before = clock::time_point();
+    b.last_error.clear();
+    _failing.erase(j.k);
+    if (j.on_disk) {
+      std::error_code ec;
+      std::filesystem::remove(_buffer_path(j.k), ec);
+      b.on_disk = false;
+      b.disk_points = 0;
+    }
+    if (!j.k.second && result.last_point &&
+        (request.value_type == Metric_ValueType_COUNTER ||
+         request.value_type == Metric_ValueType_DERIVE) &&
+        !b.primer)
+      b.primer = result.last_point;
+    if (b.points() == 0 && !b.primer && !b.rebuilding)
+      _erase(it);
+  } else {
+    SPDLOG_LOGGER_DEBUG(_logger, "RRD: merge into '{}' failed: {}",
+                        request.rrd_path.string(), error);
+    size_t before = _capacity(b);
+    b.times.insert(b.times.begin(), j.memory_points.size(), 0);
+    b.values.insert(b.values.begin(), j.memory_points.size(), 0.0);
+    for (size_t i = 0; i < j.memory_points.size(); ++i) {
+      b.times[i] = j.memory_points[i].time;
+      b.values[i] = j.memory_points[i].value;
+    }
+    _memory += _capacity(b) - before;
+    if (!b.primer)
+      b.primer = j.primer;
+    ++b.failures;
+    auto delay = retry_delay * (1 << std::min<uint32_t>(b.failures - 1, 5));
+    if (delay > max_retry_delay)
+      delay = max_retry_delay;
+    b.no_merge_before = _now() + delay;
+    b.last_error = error;
+    _failing.insert(j.k);
+    _last_failure = fmt::format("{}: {}", request.rrd_path.string(), error);
+  }
+}
+
+/**
+ * @brief Log the summaries: merges done during the last summary_interval
+ * (INFO), buffers that can't be merged (ERROR), and the end of the failures.
+ * A per buffer line would flood the log during a big backlog or a full disk.
+ */
+void retention_manager::_summaries(clock::time_point now) {
+  if (now >= _next_merge_summary) {
+    if (_summary_merges)
+      SPDLOG_LOGGER_INFO(
+          _logger,
+          "RRD: {} retention merges done ({} points, {} ms on average), {} "
+          "buffers waiting",
+          _summary_merges, _summary_points,
+          _summary_duration.count() / 1000.0 / _summary_merges,
+          _buffers.size());
+    _summary_merges = 0;
+    _summary_points = 0;
+    _summary_duration = std::chrono::microseconds(0);
+    _next_merge_summary = now + summary_interval;
+  }
+  if (!_failing.empty()) {
+    if (now >= _next_failure_summary) {
+      std::vector<std::string> examples;
+      for (const key& k : _failing) {
+        examples.push_back(_rrd_path(k).string());
+        if (examples.size() == 10)
+          break;
+      }
+      SPDLOG_LOGGER_ERROR(_logger,
+                          "RRD: {} retention buffers can't be merged into "
+                          "their RRD file ({}), last error: {}",
+                          _failing.size(), fmt::join(examples, ", "),
+                          _last_failure);
+      _next_failure_summary = now + summary_interval;
+      _was_failing = true;
+    }
+  } else if (_was_failing) {
+    SPDLOG_LOGGER_INFO(_logger,
+                       "RRD: all the retention buffers can be merged again");
+    _was_failing = false;
+    _next_failure_summary = clock::time_point();
+  }
+}
+
+/**
+ * @brief Stop the merges, waiting for the end of the running one, then write
+ * every buffer in memory to its file. A buffer that only contains a primer is
+ * not written.
+ */
+void retention_manager::stop() {
+  absl::MutexLock lck(_data_m);
+  if (_stopped)
+    return;
+  _stopping = true;
+  _data_m.Await(absl::Condition(this, &retention_manager::_not_busy));
+  size_t written = 0;
+  size_t lost_buffers = 0;
+  size_t lost_points = 0;
+  for (auto& [k, b] : _buffers) {
+    if (b.times.empty())
+      continue;
+    if (_append_to_disk(k, b.params, b.times, b.values, b.primer)) {
+      b.on_disk = true;
+      b.disk_points += b.times.size();
+      _release_points(b);
+      ++written;
+    } else {
+      ++lost_buffers;
+      lost_points += b.times.size();
+    }
+  }
+  _stopped = true;
+  if (written)
+    SPDLOG_LOGGER_INFO(_logger, "RRD: {} retention buffers written to disk",
+                       written);
+  if (lost_buffers)
+    SPDLOG_LOGGER_ERROR(
+        _logger,
+        "RRD: {} retention buffers ({} points) could not be written to disk, "
+        "their points are lost from the graphs: a rebuild of these graphs "
+        "recovers them from the database",
+        lost_buffers, lost_points);
+}
+
+/**
+ * @brief Statistics of the retention, added to those of the RRD stream.
+ */
+void retention_manager::statistics(nlohmann::json& tree) const {
+  absl::ReaderMutexLock lck(_data_m);
+  tree["retention_buffers"] = _buffers.size();
+  tree["retention_memory"] = _memory;
+  tree["retention_merges"] = _merges;
+  tree["retention_merged_points"] = _merged_points;
+  tree["retention_merge_average_ms"] =
+      _merges ? _merge_duration.count() / 1000.0 / _merges : 0.0;
+  tree["retention_failing_buffers"] = _failing.size();
+}
+
+/**
+ * @brief For the tests: number of points of a buffer, in memory and on disk.
+ *
+ * @param k The metric or status.
+ *
+ * @return The number of points, 0 without buffer.
+ */
+size_t retention_manager::buffer_points(const key& k) const {
+  absl::ReaderMutexLock lck(_data_m);
+  auto it = _buffers.find(k);
+  return it == _buffers.end() ? 0 : it->second.points();
+}
+
+/**
+ * @brief For the tests: memory accounted for the buffers, in bytes.
+ */
+uint64_t retention_manager::memory() const {
+  absl::ReaderMutexLock lck(_data_m);
+  return _memory;
+}
+
+/**
+ * @brief For the tests: true when no merge task is posted or running.
+ */
+bool retention_manager::idle() const {
+  absl::ReaderMutexLock lck(_data_m);
+  return !_busy;
+}
+
+}  // namespace com::centreon::broker::rrd

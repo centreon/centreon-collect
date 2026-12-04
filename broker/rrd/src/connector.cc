@@ -57,19 +57,21 @@ connector::connector()
  *  @return Stream object.
  */
 std::shared_ptr<io::stream> connector::open() {
+  retention_config retention{_retention};
+  retention.metrics_dir = _metrics_path;
+  retention.status_dir = _status_path;
   std::shared_ptr<io::stream> retval;
   if (!_cached_local.empty())
     retval.reset(new stream<cached<asio::local::stream_protocol::socket>>(
-        _metrics_path, _status_path, _cache_size, _ignore_update_errors,
-        _cached_local, _write_metrics, _write_status));
+        _metrics_path, _status_path, _cache_size, _cached_local, retention,
+        _write_metrics, _write_status));
   else if (_cached_port)
     retval.reset(new stream<cached<asio::ip::tcp::socket>>(
-        _metrics_path, _status_path, _cache_size, _ignore_update_errors,
-        _cached_port, _write_metrics, _write_status));
+        _metrics_path, _status_path, _cache_size, _cached_port, retention,
+        _write_metrics, _write_status));
   else
     retval.reset(new stream<lib>(_metrics_path, _status_path, _cache_size,
-                                 _ignore_update_errors, _write_metrics,
-                                 _write_status));
+                                 retention, _write_metrics, _write_status));
   return retval;
 }
 
@@ -134,6 +136,16 @@ void connector::set_write_metrics(bool write_metrics) noexcept {
  */
 void connector::set_write_status(bool write_status) noexcept {
   _write_status = write_status;
+}
+
+/**
+ *  Set the thresholds of the retention of the points older than their RRD
+ *  file. Its directories are those of the RRD files.
+ *
+ *  @param[in] retention The thresholds.
+ */
+void connector::set_retention(const retention_config& retention) {
+  _retention = retention;
 }
 
 /**************************************
