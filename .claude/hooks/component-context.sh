@@ -56,6 +56,7 @@ fi
 arch="docs/architecture"
 conv="docs/conventions"
 testing="docs/testing.md"
+robot="docs/conventions/tests.md"
 
 # Component of the file. Order matters: CMA paths outside agent/ come first.
 case "$rel" in
@@ -78,10 +79,12 @@ esac
 
 is_test=0
 case "$rel" in tests/*|*/test/*|*/tests/*) is_test=1 ;; esac
+is_robot=0
+case "$rel" in tests/*.robot|tests/resources/*) is_robot=1 ;; esac
 is_contract=0
 case "$rel" in *agent.proto|engine/modules/opentelemetry/*centreon_agent*|bbdo/*|engine/src/broker.cc|broker/neb/*|engine/enginerpc/*.proto|broker/core/src/broker.proto|common/engine_conf/*.proto) is_contract=1 ;; esac
 
-marker="$marker_dir/${session}-${component}-${is_test}-${is_contract}"
+marker="$marker_dir/${session}-${component}-${is_test}-${is_robot}-${is_contract}"
 [ -e "$marker" ] && exit 0
 : > "$marker" 2>/dev/null
 
@@ -125,6 +128,7 @@ case "$component" in
   *) note=" Component $component has no architecture or conventions file yet: follow the global conventions and the code around the change." ;;
 esac
 [ "$is_test" = 1 ] && add "$testing"
+[ "$is_robot" = 1 ] && add "$robot"
 [ "$is_contract" = 1 ] && note="$note This is a contract between components (see the architecture): it evolves by addition only, and both sides change in the same pull request."
 [ -n "$loaded_by" ] && note=" The component files imported by $loaded_by are already loaded in this session.$note"
 
