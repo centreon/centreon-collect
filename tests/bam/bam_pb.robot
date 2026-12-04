@@ -19,8 +19,8 @@ BAWORST_ACK
     ...    When the acknowledgement is removed from the service
     ...    Then the Business Activity is no longer acknowledged
     ...    We also check that we have no bam filter error
-
     [Tags]    broker    downtime    engine    bam    MON-160249
+
     Ctn BAM Init
 
     @{svc}    Set Variable    ${{ [("host_16", "service_314"), ("host_16", "service_303")] }}
@@ -57,17 +57,29 @@ BAWORST_ACK
     Ctn Acknowledge Service Problem    host_16    service_303
 
     Connect To Database    pymysql    ${DBNameConf}    ${DBUser}    ${DBPass}    ${DBHost}    ${DBPort}
-    Check Query Result    SELECT acknowledged FROM mod_bam_kpi WHERE host_id=16 AND service_id=303    >    ${0.5}    retry_timeout=30s    retry_pause=1s
+    Check Query Result
+    ...    SELECT acknowledged FROM mod_bam_kpi WHERE host_id=16 AND service_id=303
+    ...    >
+    ...    ${0.5}
+    ...    retry_timeout=30s
+    ...    retry_pause=1s
     Disconnect From Database
 
     # The acknowledgement is removed.
     Ctn Remove Service Acknowledgement    host_16    service_303
     Connect To Database    pymysql    ${DBNameConf}    ${DBUser}    ${DBPass}    ${DBHost}    ${DBPort}
-    Check Query Result    SELECT acknowledged FROM mod_bam_kpi WHERE host_id=16 AND service_id=303    <    ${0.01}    retry_timeout=30s    retry_pause=1s
+    Check Query Result
+    ...    SELECT acknowledged FROM mod_bam_kpi WHERE host_id=16 AND service_id=303
+    ...    <
+    ...    ${0.01}
+    ...    retry_timeout=30s
+    ...    retry_pause=1s
     Disconnect From Database
 
     #we must not have filter error
-    ${error_found}     Grep File     ${centralLog}      The configured write filters for the endpoint 'centreon-bam-reporting' contain forbidden filters
+    ${error_found}    Grep File
+    ...    ${centralLog}
+    ...    The configured write filters for the endpoint 'centreon-bam-reporting' contain forbidden filters
     Should Be Empty    ${error_found}    filter errors found in ${centralLog}
 
 BAWORST
@@ -981,7 +993,9 @@ BEPB_BA_DURATION_EVENT
         ...    SELECT start_time, end_time, duration, sla_duration, timeperiod_is_default FROM mod_bam_reporting_ba_events_durations
         Log To Console    ${output}
     END
-    Should Be True    "${output}" != "()"    No row recorded in mod_bam_reporting_ba_events_durations with ba_event_id=1
+    Should Be True
+    ...    "${output}" != "()"
+    ...    No row recorded in mod_bam_reporting_ba_events_durations with ba_event_id=1
     Should Be True    ${output[0][2]} == ${output[0][1]} - ${output[0][0]}
     Should Be True    ${output[0][3]} == ${output[0][1]} - ${output[0][0]}
     Should Be True    ${output[0][4]} == 1
@@ -1169,7 +1183,6 @@ BA_RATIO_PERCENT_BA_4_SERVICE
     Ctn Dump Ba On Error    ${result}    ${id_ba__sid[0]}
     Should Be True    ${result}    The BA test is not OK as expected
 
-
 BA_CHANGED
     [Documentation]    A BA of type worst is configured with one service kpi.
     ...    Then it is modified so that the service kpi is replaced
@@ -1220,7 +1233,7 @@ BA_CHANGED
     Ctn Reload Broker
     Remove File    /tmp/ba.dot
     #let time to broker to reload
-    Sleep     1s
+    Sleep    1s
     Ctn Broker Get Ba    51001    ${ba[0]}    /tmp/ba.dot
     Wait Until Created    /tmp/ba.dot
     ${result}    Grep File    /tmp/ba.dot    BOOL Service (16, 303)
@@ -1265,9 +1278,9 @@ BA_IMPACT_IMPACT
         ...    ${value}
         ...    output ${state} for service 302
 
-	# Sometimes the parent BA emits two status with less than one second between them
-	# So we wait for 1s here to avoid the duplicate status in RRD.
-	Sleep    1s
+        # Sometimes the parent BA emits two status with less than one second between them
+        # So we wait for 1s here to avoid the duplicate status in RRD.
+        Sleep    1s
         Ctn Process Service Result Hard
         ...    host_16
         ...    service_303
@@ -1297,9 +1310,11 @@ BA_IMPACT_IMPACT
 
         ${start}    Ctn Get Round Current Date
         Ctn Reload Broker
-        ${content}    Create List    BA states restored
+        # A reload keeps the BAM streams and their BA states in memory: the cache is
+        # only read when Broker starts. Wait for BAM to apply the configuration again.
+        ${content}    Create List    BAM: configuration applied
         ${result}    Ctn Find In Log With Timeout    ${centralLog}    ${start}    ${content}    60
-        Should Be True    ${result}    It seems that no cache has been restored into BAM.
+        Should Be True    ${result}    BAM did not apply its configuration again after the reload.
 
         Ctn Broker Get Ba    51001    ${parent_ba[0]}    /tmp/parent2.dot
         Wait Until Created    /tmp/parent2.dot
@@ -1341,8 +1356,8 @@ BA_SERVICE_PNAME_AFTER_RELOAD
     ...    Then the BA service "test" should have a status of 0 within 30 seconds
     ...    When I reload the broker
     ...    Then the database should still contain a BA service with name "test" and parent_name "_Module_BAM_1"
-
     [Tags]    broker    engine    bam    MON-153476
+
     Ctn Bam Init
 
     @{svc}    Set Variable    ${{ [("host_16", "service_302")] }}
@@ -1368,14 +1383,15 @@ BA_SERVICE_PNAME_AFTER_RELOAD
         Connect To Database    pymysql    ${DBName}    ${DBUser}    ${DBPass}    ${DBHost}    ${DBPort}
         ${output}    Query
         ...    SELECT name, parent_name FROM resources WHERE id=${ba[1]}
-	Log To Console    ${output}
-        IF    ${output} == (('test', '_Module_BAM_1'),)
-	    BREAK
-	END
+        Log To Console    ${output}
+        IF    ${output} == (('test', '_Module_BAM_1'),)    BREAK
         Disconnect From Database
-	Sleep    5s
+        Sleep    5s
     END
-    Should Be Equal As Strings    ${output}    (('test', '_Module_BAM_1'),)    Name or parent name of ba ${ba[1]} is not as expected
+    Should Be Equal As Strings
+    ...    ${output}
+    ...    (('test', '_Module_BAM_1'),)
+    ...    Name or parent name of ba ${ba[1]} is not as expected
 
     Ctn Reload Broker
 
@@ -1383,13 +1399,19 @@ BA_SERVICE_PNAME_AFTER_RELOAD
 
     ${output}    Query
     ...    SELECT name, parent_name FROM resources WHERE id=${ba[1]}
-    Should Be Equal As Strings    ${output}    (('test', '_Module_BAM_1'),)    name or parent name of ba ${ba[1]} is not as expected
+    Should Be Equal As Strings
+    ...    ${output}
+    ...    (('test', '_Module_BAM_1'),)
+    ...    name or parent name of ba ${ba[1]} is not as expected
 
 BAM_RELOAD_ON_CBD_RELOAD
-    [Documentation]    Given broker with bam configured
-    ...    we should find bam restart after broker reload
-
+    [Documentation]    Scenario: A Broker reload makes BAM read its configuration again
+    ...    Given Broker with BAM configured
+    ...    When Broker is reloaded
+    ...    Then the BAM endpoint is kept, not created again
+    ...    And BAM reads its configuration from the database again
     [Tags]    broker    downtime    engine    bam    MON-191611
+
     Ctn BAM Init
 
     @{svc}    Set Variable    ${{ [("host_16", "service_314"), ("host_16", "service_303")] }}
@@ -1403,15 +1425,23 @@ BAM_RELOAD_ON_CBD_RELOAD
 
     ${content}    Create List    create endpoint bam for endpoint
     ${result}    Ctn Find In Log With Timeout    ${centralLog}    ${start}    ${content}    60
-    Should Be True    ${result}    A message telling 'create endpoint bam for endpoint' should be available after cbd start.
+    Should Be True
+    ...    ${result}
+    ...    A message telling 'create endpoint bam for endpoint' should be available after cbd start.
 
-    Sleep     2s
+    Sleep    2s
 
     ${start}    Ctn Get Round Current Date
     Ctn Reload Broker
-    
-    ${result}    Ctn Find In Log With Timeout    ${centralLog}    ${start}    ${content}    60
-    Should Be True    ${result}    A message telling 'create endpoint bam for endpoint' should be available after cbd reload.
+
+    # The configuration of BAM lives in the database: an unchanged endpoint is
+    # kept and updated, and its update reads that configuration again.
+    ${loaded}    Create List    bam configuration loaded.
+    ${result}    Ctn Find In Log With Timeout    ${centralLog}    ${start}    ${loaded}    60
+    Should Be True    ${result}    BAM did not read its configuration again after cbd reload.
+
+    ${result}    Ctn Find In Log With Timeout    ${centralLog}    ${start}    ${content}    5
+    Should Not Be True    ${result}    The BAM endpoint was created again by cbd reload.
 
 BAM_CIRCULAR
     [Documentation]    Given a bad bam configuration with circular ba dependency.
@@ -1424,38 +1454,45 @@ BAM_CIRCULAR
 
     ${child1_ba}    Ctn Create Ba    child1    impact    20    99
     Ctn Add Ba Kpi    ${child1_ba[0]}    ${ba__svc[0]}    90    2    3
-    
+
     #parent ba is a child of child1
     Ctn Add Ba Kpi    ${ba__svc[0]}    ${child1_ba[0]}    90    2    3
 
-
     ${start}    Ctn Get Round Current Date
-    Ctn Start Broker     only_central=${True}
+    Ctn Start Broker    only_central=${True}
     Ctn Start Engine
     Ctn Wait For Engine To Be Ready    ${start}
 
     ${content}    Create List    error: Circular definition detected. BA test includes itself as a KPI.
     ${result}    Ctn Find In Log With Timeout    ${centralLog}    ${start}    ${content}    10
-    Should Be True    ${result}    A message telling 'error: Circular definition detected. BA test includes itself as a KPI.' should be available after cbd start.
+    Should Be True
+    ...    ${result}
+    ...    A message telling 'error: Circular definition detected. BA test includes itself as a KPI.' should be available after cbd start.
 
     Connect To Database    pymysql    ${DBNameConf}    ${DBUser}    ${DBPass}    ${DBHost}    ${DBPort}
 
-    Check Query Result    SELECT COUNT(ba_id) FROM mod_bam WHERE name='test' AND comment='Circular definition detected. BA test includes itself as a KPI.'    ==    ${1}    retry_timeout=20s    retry_pause=3s
+    Check Query Result
+    ...    SELECT COUNT(ba_id) FROM mod_bam WHERE name='test' AND comment='Circular definition detected. BA test includes itself as a KPI.'
+    ...    ==
+    ...    ${1}
+    ...    retry_timeout=20s
+    ...    retry_pause=3s
     Disconnect From Database
 
     #we shoudl not have a second message
-    Sleep     1s
+    Sleep    1s
     ${start}    Ctn Get Round Current Date
     ${result}    Ctn Find In Log With Timeout    ${centralLog}    ${start}    ${content}    20
-    Should Not Be True    ${result}    We must have only one bam error message 
+    Should Not Be True    ${result}    We must have only one bam error message
 
     [Teardown]    Ctn Stop Engine Broker And Save Logs    ${True}
+
 BAM_CORRUPTED_REPORTING_BA_EVENTS
     [Documentation]    Given broker with bam configured
     ...    we inject a bad mod_bam_reporting_ba_events record.
     ...    A ba status changed should set end_time of bad record
-
     [Tags]    broker    downtime    engine    bam    MON-191611
+
     Ctn BAM Init
 
     @{svc}    Set Variable    ${{ [("host_16", "service_314"), ("host_16", "service_303")] }}
@@ -1469,14 +1506,16 @@ BAM_CORRUPTED_REPORTING_BA_EVENTS
 
     ${content}    Create List    create endpoint bam for endpoint
     ${result}    Ctn Find In Log With Timeout    ${centralLog}    ${start}    ${content}    60
-    Should Be True    ${result}    A message telling 'create endpoint bam for endpoint' should be available after cbd start.
+    Should Be True
+    ...    ${result}
+    ...    A message telling 'create endpoint bam for endpoint' should be available after cbd start.
 
-    Sleep     2s
+    Sleep    2s
 
     #inject bad record
     ${start}    Ctn Get Round Current Date
     Connect To Database    pymysql    ${DBName}    ${DBUser}    ${DBPass}    ${DBHost}    ${DBPort}
-    Execute SQL String     INSERT INTO mod_bam_reporting_ba_events (ba_id, start_time, status) VALUES (1,${start}, 2)
+    Execute SQL String    INSERT INTO mod_bam_reporting_ba_events (ba_id, start_time, status) VALUES (1,${start}, 2)
 
     #set service_314 to critical
     Ctn Process Service Result Hard
@@ -1485,8 +1524,13 @@ BAM_CORRUPTED_REPORTING_BA_EVENTS
     ...    1
     ...    warning for service 314
 
-    Check Row Count     SELECT ba_id FROM mod_bam_reporting_ba_events WHERE ba_id=1 AND end_time is NULL    ==    1    retry_timeout=30s    retry_pause=2s
-    
+    Check Row Count
+    ...    SELECT ba_id FROM mod_bam_reporting_ba_events WHERE ba_id=1 AND end_time is NULL
+    ...    ==
+    ...    1
+    ...    retry_timeout=30s
+    ...    retry_pause=2s
+
 
 *** Keywords ***
 Ctn BAM Setup

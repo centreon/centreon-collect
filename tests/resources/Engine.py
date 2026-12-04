@@ -3047,20 +3047,42 @@ def ctn_process_host_check_result(hst: str, state: int, output: str):
 
 
 @ctn_external_command
-def ctn_schedule_service_downtime(hst: str, svc: str, duration: int):
+def ctn_schedule_service_downtime(hst: str, svc: str, duration: int, window: int = 0):
     """
-    Schedule a downtime on a service.
+    Schedule a flexible downtime on a service.
 
     Args:
         hst (str): Host name of the service.
         svc (str): Service description of the service.
         duration (int): Expected duration in seconds.
+        window (int): Length in seconds of the window in which the downtime
+            may start; the duration when 0.
 
     Returns:
         0 on success.
     """
     now = int(time.time())
-    return f"SCHEDULE_SVC_DOWNTIME;{hst};{svc};{now};{now+int(duration)};0;0;{duration};admin;Downtime set by admin\n"
+    end = now + int(window if int(window) else duration)
+    return f"SCHEDULE_SVC_DOWNTIME;{hst};{svc};{now};{end};0;0;{duration};admin;Downtime set by admin\n"
+
+
+@ctn_external_command
+def ctn_delete_service_downtime_by_id(downtime_id: int):
+    """
+    Delete a service downtime by its Engine id.
+
+    Args:
+        downtime_id (int): The internal id of the downtime.
+    """
+    return f"DEL_SVC_DOWNTIME;{downtime_id}\n"
+
+
+@ctn_external_command
+def ctn_save_state_information():
+    """
+    Ask Engine to write its retention file now.
+    """
+    return "SAVE_STATE_INFORMATION\n"
 
 
 @ctn_external_command
