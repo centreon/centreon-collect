@@ -81,11 +81,20 @@
     },
     {
       "workflow": "libzmq.yml",
-      "bundle_component": "libzmq"
+      "bundle_component": "libzmq",
+      "paths": [
+        ".version",
+        ".github/workflows/libzmq.yml"
+      ]
     },
     {
       "workflow": "lua-curl.yml",
-      "bundle_component": "lua-curl"
+      "bundle_component": "lua-curl",
+      "paths": [
+        ".version",
+        "lua-curl",
+        ".github/workflows/lua-curl.yml"
+      ]
     }
   ]
 }
