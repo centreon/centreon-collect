@@ -348,7 +348,7 @@ jobs:
           GH_BASE_REF: ${{ steps.base-docker-tag.outputs.tag }}
           PROJECT: ${{ env.project }}
         run: |
-          FROM_IMAGE_VERSION="$MAJOR_VERSION"
+          FROM_IMAGE_VERSION="26.10" # [TO REVERT] e2e: no gorgone-testing-dependencies image for 29.10
           FROM_IMAGE="gorgone-testing-dependencies-$OPERATING_SYSTEM"
           IMAGE_TAG_EXISTS=$(docker manifest inspect "$REGISTRY_URL/${FROM_IMAGE}:$GH_HEAD_REF" >/dev/null 2>&1 && echo yes || echo no)
           if [[ "$IMAGE_TAG_EXISTS" == "yes" ]]; then
@@ -1012,13 +1012,16 @@ jobs:
   deliver-sources:
     runs-on: centreon-ubuntu-26.04-slim
     needs: [get-environment, package]
+    # [TO REVERT] e2e: never runs (no promotion, no publication)
     if: |
+      false && (
       github.event_name != 'workflow_dispatch' &&
       needs.get-environment.outputs.stability == 'stable' &&
       ! cancelled() &&
       ! contains(needs.*.result, 'failure') &&
       ! contains(needs.*.result, 'cancelled') &&
       needs.get-environment.outputs.is_cloud == 'false'
+      )
 
     steps:
       - name: Checkout sources
@@ -1064,7 +1067,7 @@ jobs:
 
       - name: Deliver packages on Pulp
         id: deliver_rpm_pulp
-        uses: centreon/github-actions/pulp/package-delivery@pulp/v1
+        uses: ./.github/actions/package-delivery-mock # [TO REVERT] e2e: was centreon/github-actions/pulp/package-delivery@pulp/v1
         with:
           module_name: gorgone
           distrib: ${{ matrix.distrib }}
@@ -1110,7 +1113,7 @@ jobs:
 
       - name: Deliver packages on Pulp
         id: deliver_deb_pulp
-        uses: centreon/github-actions/pulp/package-delivery@pulp/v1
+        uses: ./.github/actions/package-delivery-mock # [TO REVERT] e2e: was centreon/github-actions/pulp/package-delivery@pulp/v1
         with:
           module_name: gorgone
           distrib: ${{ matrix.distrib }}
@@ -1125,13 +1128,16 @@ jobs:
 
   promote-pulp:
     needs: [get-environment, deliver-rpm-pulp, deliver-deb-pulp]
+    # [TO REVERT] e2e: never runs (no promotion, no publication)
     if: |
+      false && (
       needs.get-environment.outputs.skip_workflow == 'false' &&
       (contains(fromJson('["stable"]'), needs.get-environment.outputs.stability) && github.event_name != 'workflow_dispatch') &&
       ! cancelled() &&
       ! contains(needs.*.result, 'failure') &&
       ! contains(needs.*.result, 'cancelled') &&
       github.repository == 'centreon/centreon-collect'
+      )
 
     runs-on: centreon-ubuntu-26.04-small
     strategy:
@@ -1162,7 +1168,9 @@ jobs:
 
   promote-docker-to-ghcr:
     needs: [get-environment]
+    # [TO REVERT] e2e: never runs (no promotion, no publication)
     if: |
+      false && (
       needs.get-environment.outputs.stability == 'stable' &&
       github.event_name != 'workflow_dispatch' &&
       ! cancelled() &&
@@ -1170,6 +1178,7 @@ jobs:
       ! contains(needs.*.result, 'cancelled') &&
       github.repository == 'centreon/centreon-collect' &&
       needs.get-environment.outputs.is_cloud == 'false'
+      )
     runs-on: centreon-ubuntu-26.04-small
     permissions:
       contents: read
@@ -1246,7 +1255,9 @@ jobs:
 
   promote-docker-to-pulp:
     needs: [get-environment]
+    # [TO REVERT] e2e: never runs (no promotion, no publication)
     if: |
+      false && (
       needs.get-environment.outputs.stability == 'stable' &&
       github.event_name != 'workflow_dispatch' &&
       ! cancelled() &&
@@ -1254,6 +1265,7 @@ jobs:
       ! contains(needs.*.result, 'cancelled') &&
       github.repository == 'centreon/centreon-collect' &&
       needs.get-environment.outputs.is_cloud == 'false'
+      )
     runs-on: centreon-ubuntu-26.04-small
     continue-on-error: true
     permissions:

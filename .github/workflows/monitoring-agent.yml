@@ -145,8 +145,9 @@ jobs:
 
   build-and-test-agent-windows:
     needs: [get-environment, changes, check-version-consistency]
+    # [TO REVERT] e2e: also built when tests are skipped, it is the only producer of the installer
     if: |
-      needs.changes.outputs.trigger_unit_testing == 'true' &&
+      (needs.changes.outputs.trigger_unit_testing == 'true' || needs.changes.outputs.trigger_packaging == 'true') &&
       needs.get-environment.outputs.skip_workflow == 'false' &&
       needs.get-environment.outputs.stability != 'stable' &&
       ! cancelled() &&
@@ -526,7 +527,7 @@ jobs:
 
       - name: Deliver packages on Pulp
         id: deliver_rpm_pulp
-        uses: centreon/github-actions/pulp/package-delivery@pulp/v1
+        uses: ./.github/actions/package-delivery-mock # [TO REVERT] e2e: was centreon/github-actions/pulp/package-delivery@pulp/v1
         with:
           module_name: monitoring-agent
           distrib: ${{ matrix.distrib }}
@@ -588,7 +589,7 @@ jobs:
 
       - name: Deliver packages on Pulp
         id: deliver_deb_pulp
-        uses: centreon/github-actions/pulp/package-delivery@pulp/v1
+        uses: ./.github/actions/package-delivery-mock # [TO REVERT] e2e: was centreon/github-actions/pulp/package-delivery@pulp/v1
         with:
           module_name: monitoring-agent
           distrib: ${{ matrix.distrib }}
@@ -662,13 +663,16 @@ jobs:
 
   promote-linux-pulp:
     needs: [get-environment, deliver-rpm-pulp, deliver-deb-pulp]
+    # [TO REVERT] e2e: never runs (no promotion, no publication)
     if: |
+      false && (
       needs.get-environment.outputs.skip_workflow == 'false' &&
       (contains(fromJson('["stable"]'), needs.get-environment.outputs.stability) && github.event_name != 'workflow_dispatch') &&
       ! cancelled() &&
       ! contains(needs.*.result, 'failure') &&
       ! contains(needs.*.result, 'cancelled') &&
       github.repository == 'centreon/centreon-collect'
+      )
 
     runs-on: centreon-ubuntu-26.04-small
     strategy:
@@ -700,13 +704,16 @@ jobs:
   # Blocking, like its delivery counterpart. Needs no installer file: the relative path carries
   # no stability, so promotion is a content add of the unit already in the testing repository.
   promote-windows-pulp:
+    # [TO REVERT] e2e: never runs (no promotion, no publication)
     if: |
+      false && (
       needs.get-environment.outputs.skip_workflow == 'false' &&
       (contains(fromJson('["stable"]'), needs.get-environment.outputs.stability) && github.event_name != 'workflow_dispatch') &&
       ! cancelled() &&
       ! contains(needs.*.result, 'failure') &&
       ! contains(needs.*.result, 'cancelled') &&
       github.repository == 'centreon/centreon-collect'
+      )
 
     needs: [get-environment, deliver-windows-pulp]
     runs-on: centreon-ubuntu-26.04-small
@@ -735,7 +742,9 @@ jobs:
   # already present assets are skipped.
   deliver-github-assets-from-pulp:
     needs: [get-environment, promote-linux-pulp, promote-windows-pulp]
+    # [TO REVERT] e2e: never runs (no promotion, no publication)
     if: |
+      false && (
       needs.get-environment.outputs.skip_workflow == 'false' &&
       needs.get-environment.outputs.is_cloud == 'false' &&
       (contains(fromJson('["stable"]'), needs.get-environment.outputs.stability) && github.event_name != 'workflow_dispatch') &&
@@ -743,6 +752,7 @@ jobs:
       ! contains(needs.*.result, 'failure') &&
       ! contains(needs.*.result, 'cancelled') &&
       github.repository == 'centreon/centreon-collect'
+      )
 
     runs-on: centreon-ubuntu-26.04-small
     permissions:
@@ -767,7 +777,9 @@ jobs:
     # Two ways in: the component tag, and an explicit dispatch naming a version. The dispatch is
     # the retry path -- re-running a failed job replays the same commit, so it cannot pick up a
     # fix, and re-tagging a released component is not an option.
+    # [TO REVERT] e2e: never runs (no promotion, no publication)
     if: |
+      false && (
       needs.get-environment.outputs.skip_workflow == 'false' &&
       github.repository == 'centreon/centreon-collect' &&
       ! cancelled() &&
@@ -780,6 +792,7 @@ jobs:
          needs.deliver-github-assets-from-pulp.result == 'success')
         ||
         (github.event_name == 'workflow_dispatch' && inputs.publish_cma_version != '')
+      )
       )
 
     runs-on: centreon-ubuntu-26.04-small
