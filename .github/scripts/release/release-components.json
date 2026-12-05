@@ -46,24 +46,6 @@
         ".version",
         "perl-libs"
       ]
-    },
-    "centreon-monitoring-agent": {
-      "workflow": "monitoring-agent.yml",
-      "bundle_component": "centreon-monitoring-agent",
-      "paths": [
-        "agent",
-        ".version.centreon-monitoring-agent",
-        ".version",
-        "common",
-        "custom-triplets",
-        "overlays",
-        "packaging/centreon-monitoring-agent",
-        "selinux/centreon-monitoring-agent",
-        "CMakeLists.txt",
-        "CMakeListsLinux.txt",
-        "CMakeListsWindows.txt",
-        "vcpkg.json"
-      ]
     }
   },
   "full_extras": [
