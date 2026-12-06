@@ -1171,8 +1171,6 @@ TEST_F(Macro, PbTotalHostsUnhandled) {
     configuration::host_helper hlp(&hosts[i]);
     fill_pb_configuration_host(&hlp, names[i], "", i + 1);
     hlp.set_default_values();
-    /* On develop, an empty list still gives a contact named "". */
-    hosts[i].mutable_contacts()->Clear();
     hst_aply.add_object(hosts[i]);
   }
   configuration::error_cnt err;
