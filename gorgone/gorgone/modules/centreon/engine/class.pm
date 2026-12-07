@@ -157,7 +157,14 @@ sub action_enginecommand {
         alarm $self->{timeout};
         open($fh, ">", $command_file) or die "cannot open '$command_file': $!";
 
-        foreach my $command (@{$options{data}->{content}->{commands}}) {
+        # An entry can hold several commands separated by line feeds (legacycmd sends its batches
+        # this way): each line is a command for Engine and is checked on its own.
+        my @commands;
+        foreach my $entry (@{$options{data}->{content}->{commands}}) {
+            push @commands, defined($entry) ? split(/\n/, $entry) : undef;
+        }
+
+        foreach my $command (@commands) {
             my $error = gorgone::standard::misc::check_engine_command(command => $command);
             if (defined($error)) {
                 $refused++;

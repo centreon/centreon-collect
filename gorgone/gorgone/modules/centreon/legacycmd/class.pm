@@ -166,7 +166,9 @@ sub send_external_commands {
                 logging => $options{logging},
                 content => {
                     command_file => $self->{pollers}->{$target}->{command_file},
-                    commands => [ @{$self->{bulk_commands}->{$target}} ]
+                    commands => [
+                        join("\n", @{$self->{bulk_commands}->{$target}})
+                    ]
                 }
             }
         });
