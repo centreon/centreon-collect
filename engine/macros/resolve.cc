@@ -65,6 +65,20 @@ auto find_object(const Map& map, const Key& key)
 }
 
 /**
+ *  Counts one more custom macro value being expanded, for the time of a
+ *  scope.
+ */
+class depth_guard {
+  int& _depth;
+
+ public:
+  explicit depth_guard(int& depth) : _depth(depth) { ++_depth; }
+  ~depth_guard() noexcept { --_depth; }
+  depth_guard(const depth_guard&) = delete;
+  depth_guard& operator=(const depth_guard&) = delete;
+};
+
+/**
  *  The name of the kind of objects a family of macros is computed on.
  *
  *  @param[in] fam The family.
@@ -267,7 +281,13 @@ std::optional<std::string> resolve(macro_context& mac,
 
 /**
  *  Get a custom macro ($_HOSTFOO$, $_SERVICEFOO$, $_CONTACTFOO$). A missing
- *  variable gives no value and is logged.
+ *  variable cannot be resolved; this is logged.
+ *
+ *  The value of a custom macro may contain macros, expanded in turn with the
+ *  same context, up to MAX_CUSTOM_MACRO_RECURSION_DEPTH values one in another:
+ *  with _URL = "http://$HOSTADDRESS$/", $_HOSTURL$ gives the address of the
+ *  host. Inside such a value, a $X$ that cannot be resolved is kept as is (see
+ *  process_macros()).
  *
  *  @param[in]  mac        Macro object.
  *  @param[in]  macro_name The macro name, without its arguments.
@@ -276,22 +296,6 @@ std::optional<std::string> resolve(macro_context& mac,
  *
  *  @return The value of the macro, std::nullopt on failure.
  */
-/**
- * Recursively resolve macros within a custom macro value.
- * Tracks depth to prevent infinite recursion, calls process_macros,
- * then restores the previous state.
- */
-void resolve_custom_macro_value(macro_context& mac, std::string& output) {
-  if (output.find('$') == std::string::npos)
-    return;
-  if (mac.custom_macro_recursion_depth >= MAX_CUSTOM_MACRO_RECURSION_DEPTH)
-    return;
-
-  mac.custom_macro_recursion_depth++;
-  output = process_macros(mac, output, 0);
-  mac.custom_macro_recursion_depth--;
-}
-
 std::optional<std::string> custom_variable_value(macro_context& mac,
                                                  std::string_view macro_name,
                                                  std::string_view arg1,
@@ -341,8 +345,11 @@ std::optional<std::string> custom_variable_value(macro_context& mac,
       });
 
   // The macros of the value, expanded in turn.
-  if (retval)
-    resolve_custom_macro_value(mac, *retval);
+  if (retval && retval->find('$') != std::string::npos &&
+      mac.custom_macro_depth < MAX_CUSTOM_MACRO_RECURSION_DEPTH) {
+    depth_guard guard(mac.custom_macro_depth);
+    *retval = process_macros(mac, *retval, 0);
+  }
   return retval;
 }
 
