@@ -127,7 +127,9 @@ std::string check_type_string(const checkable& chk) {
 }
 
 /**
- *  Process the macros contained in a value (notes, URLs).
+ *  Process the macros contained in a value (notes, URLs). A value may refer
+ *  to another one, or to itself: beyond MAX_NOTES_MACRO_RECURSION_DEPTH
+ *  values one in another, the value is given as is.
  *
  *  @param[in] mac   The macros.
  *  @param[in] value The value to process.
@@ -135,6 +137,9 @@ std::string check_type_string(const checkable& chk) {
  *  @return The value with its macros processed.
  */
 std::string recursive_string(macro_context& mac, const std::string& value) {
+  if (mac.notes_macro_depth >= MAX_NOTES_MACRO_RECURSION_DEPTH)
+    return value;
+  depth_guard guard(mac.notes_macro_depth);
   return process_macros(mac, value, 0);
 }
 

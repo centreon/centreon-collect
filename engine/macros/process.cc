@@ -51,13 +51,16 @@ std::string process_macros(macro_context& mac,
                            int options) {
   std::string retval;
 
-  functions_logger->trace("process_macros()");
+  SPDLOG_LOGGER_TRACE(functions_logger, "process_macros()");
 
   if (input.empty())
     return retval;
 
-  macros_logger->trace("**** BEGIN MACRO PROCESSING **** Processing: '{}'",
-                       input);
+  /* Neither the line, nor the values, nor the result are logged: they may
+   * contain secrets ($USERn$, arguments, decrypted values). */
+  SPDLOG_LOGGER_TRACE(macros_logger,
+                      "macros processing of a line of {} characters",
+                      input.size());
 
   retval.reserve(input.size());
   const bool strip_illegal = options & STRIP_ILLEGAL_MACRO_CHARS;
@@ -103,10 +106,12 @@ std::string process_macros(macro_context& mac,
     const std::optional<std::string> token_value =
         value(mac, token, strip_illegal);
     if (token_value) {
-      macros_logger->trace("  Processed '{}', To '{}'", token, *token_value);
+      SPDLOG_LOGGER_TRACE(macros_logger, "macro '{}' resolved ({} characters)",
+                          token, token_value->size());
       retval.append(*token_value);
     } else {
-      macros_logger->trace("  '{}' cannot be resolved", token);
+      SPDLOG_LOGGER_TRACE(macros_logger, "macro '{}' cannot be resolved",
+                          token);
       if (!braces && mac.custom_macro_depth > 0)
         retval.append(input.substr(tag_begin, tag_end - tag_begin + 1));
     }
@@ -117,8 +122,9 @@ std::string process_macros(macro_context& mac,
   if (offset < input.size())
     retval.append(input.substr(offset));
 
-  macros_logger->trace(
-      "  Done.  Final output: '{}' **** END MACRO PROCESSING ****", retval);
+  SPDLOG_LOGGER_TRACE(macros_logger,
+                      "macros processing done, line of {} characters",
+                      retval.size());
   return retval;
 }
 

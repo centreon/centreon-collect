@@ -188,6 +188,8 @@
 
 // Maximum recursion depth for macros within custom macros
 #define MAX_CUSTOM_MACRO_RECURSION_DEPTH 2
+// Maximum recursion depth for macros within notes and URLs
+#define MAX_NOTES_MACRO_RECURSION_DEPTH 2
 
 // Macro Cleaning Options
 #define STRIP_ILLEGAL_MACRO_CHARS 1
