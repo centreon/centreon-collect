@@ -23,6 +23,7 @@ package gorgone::modules::centreon::anomalydetection::tools::seasonality;
 use gorgone::standard::misc;
 use gorgone::class::db;
 use JSON;
+use POSIX ();
 use Statistics::Descriptive;
 use Statistics::Regression;
 use strict;
@@ -390,7 +391,6 @@ sub run {
 
     $self->{logger} = $logger;
     $self->{cdb}    = $centreon_db;
-    $self->{csdb}   = $centstorage_db;
 
     $self->{logger}->writeLogInfo('[anomalydetection] -scoring- start score analysis');
 
@@ -434,9 +434,9 @@ sub run {
             }
 
             if ($pid == 0) {
-                # Prevent DBI from closing the parent's connections when this child exits
-                $centreon_db->set_inactive_destroy()   if defined $centreon_db->{instance};
-                $centstorage_db->set_inactive_destroy() if defined $centstorage_db->{instance};
+                # Prevent DBI from closing the parent's connection when this child exits.
+                # The centstorage connection is not used by workers (they only read RRD files).
+                $centreon_db->set_inactive_destroy() if defined $centreon_db->{instance};
 
                 # Each worker needs its own DB connection
                 $self->{cdb} = gorgone::class::db->new(
@@ -447,8 +447,16 @@ sub run {
                     logger   => $self->{logger}
                 );
 
-                my $ret = $self->process_metrics_chunk($chunk, $metricsList);
-                exit($ret == 0 ? 0 : 1);
+                my $ret = -1;
+                eval { $ret = $self->process_metrics_chunk($chunk, $metricsList); };
+                if ($@) {
+                    $self->{logger}->writeLogError("[anomalydetection] -scoring- worker $$ died: $@");
+                    $ret = -1;
+                }
+
+                # _exit() skips END blocks and destructors inherited from the gorgone process
+                # (ZMQ context, DBI handles, ...) which are not safe to run in a forked child
+                POSIX::_exit($ret == 0 ? 0 : 1);
             }
 
             push @pids, $pid;
@@ -458,7 +466,13 @@ sub run {
         my $failures = 0;
         for my $pid (@pids) {
             my $ret = waitpid($pid, 0);
-            $failures++ if ($ret == $pid && $? != 0);
+            next if ($ret != $pid || $? == 0);
+
+            $failures++;
+            $self->{logger}->writeLogError(sprintf(
+                '[anomalydetection] -scoring- worker %d failed (exit code: %d, signal: %d)',
+                $pid, $? >> 8, $? & 127
+            ));
         }
 
         if ($failures > 0) {
