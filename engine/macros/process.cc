@@ -32,8 +32,8 @@ namespace com::centreon::engine::macros {
  *  - a '$' without its closing '$', at the end of the line or not, is kept;
  *  - $X$ is replaced by the value of X. If X cannot be resolved, it is
  *    replaced by nothing in the line itself, but kept as is inside the value
- *    of a custom macro (mac.custom_macro_recursion_depth > 0): such a value
- *    may hold a '$' for itself, as in "name in ('MSSQL$SIG','MSSQL$RH')";
+ *    of a custom macro (mac.custom_macro_depth > 0): such a value may hold a
+ *    '$' for itself, as in "name in ('MSSQL$SIG','MSSQL$RH')";
  *  - {{$X$}} is replaced by the value of X, by nothing if X cannot be
  *    resolved, wherever it is. Without its closing "$}}", the rest of the line
  *    is kept as is.
@@ -107,7 +107,7 @@ std::string process_macros(macro_context& mac,
       retval.append(*token_value);
     } else {
       macros_logger->trace("  '{}' cannot be resolved", token);
-      if (!braces && mac.custom_macro_recursion_depth > 0)
+      if (!braces && mac.custom_macro_depth > 0)
         retval.append(input.substr(tag_begin, tag_end - tag_begin + 1));
     }
     offset = next_offset;
