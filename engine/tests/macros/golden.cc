@@ -115,6 +115,10 @@ class MacroGolden : public TestEngine {
     st.set_admin_email("admin@example.com");
     st.set_admin_pager("+33611111111");
     st.set_illegal_output_chars("`~$&|'\"<>");
+    /* Their defaults depend on the build directories (VAR_DIR, RW_DIR). */
+    st.set_status_file("/var/log/centreon-engine/status.dat");
+    st.set_state_retention_file("/var/log/centreon-engine/retention.dat");
+    st.set_command_file("/var/lib/centreon-engine/rw/centengine.cmd");
     (*st.mutable_users())["USER1"] = "/usr/lib/centreon/plugins";
     (*st.mutable_users())["USER3"] = "with `illegal` <chars> & 'quotes'";
     (*st.mutable_users())["CENTREONPLUGINS"] = "/usr/lib/centreon/plugins";

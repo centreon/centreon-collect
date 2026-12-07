@@ -374,8 +374,6 @@ void applier::state::_apply(const configuration::State& new_cfg,
   pb_config.set_status_file(new_cfg.status_file());
   pb_config.set_poller_name(new_cfg.poller_name());
   pb_config.set_poller_id(new_cfg.poller_id());
-  // The user macros of the resource files, read by the macros.
-  *pb_config.mutable_users() = new_cfg.users();
   pb_config.set_status_update_interval(new_cfg.status_update_interval());
   pb_config.set_time_change_threshold(new_cfg.time_change_threshold());
   pb_config.set_use_large_installation_tweaks(
@@ -1347,6 +1345,10 @@ void applier::state::_processing(configuration::State& new_cfg,
 
     // Apply globals configurations.
     applier::globals::instance().apply(new_cfg);
+
+    /* The user macros of the resource files ($USERn$...), before the objects:
+     * the connectors expand their command line when they are applied. */
+    *pb_config.mutable_users() = new_cfg.users();
 
     // Timing.
     gettimeofday(tv + 2, nullptr);

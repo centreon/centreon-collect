@@ -65,20 +65,6 @@ auto find_object(const Map& map, const Key& key)
 }
 
 /**
- *  Counts one more custom macro value being expanded, for the time of a
- *  scope.
- */
-class depth_guard {
-  int& _depth;
-
- public:
-  explicit depth_guard(int& depth) : _depth(depth) { ++_depth; }
-  ~depth_guard() noexcept { --_depth; }
-  depth_guard(const depth_guard&) = delete;
-  depth_guard& operator=(const depth_guard&) = delete;
-};
-
-/**
  *  The name of the kind of objects a family of macros is computed on.
  *
  *  @param[in] fam The family.
@@ -527,8 +513,9 @@ std::optional<std::string> value(macro_context& mac,
   std::string_view buf;
   std::string_view arg[2];
 
-  /* split the name and its arguments */
-  auto arr = absl::StrSplit(macro_name, ':');
+  /* split the name and its arguments: the second argument keeps the rest, ':'
+   * included, as a service description or a separator may contain one. */
+  auto arr = absl::StrSplit(macro_name, absl::MaxSplits(':', 2));
   auto it = arr.begin();
 
   // The name, then at most two arguments.

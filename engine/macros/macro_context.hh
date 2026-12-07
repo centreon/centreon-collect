@@ -91,6 +91,24 @@ class macro_context {
    * MAX_CUSTOM_MACRO_RECURSION_DEPTH). Above 0, a $X$ that cannot be resolved
    * is kept as is: the value of a custom macro may hold a '$' for itself. */
   int custom_macro_depth = 0;
+
+  /* How many notes or URLs (notes, notes_url, action_url of the hosts, the
+   * services and their groups) are being expanded one in another (see
+   * MAX_NOTES_MACRO_RECURSION_DEPTH). */
+  int notes_macro_depth = 0;
+};
+
+/**
+ *  Counts one more value being expanded in another, for the time of a scope.
+ */
+class depth_guard {
+  int& _depth;
+
+ public:
+  explicit depth_guard(int& depth) : _depth(depth) { ++_depth; }
+  ~depth_guard() noexcept { --_depth; }
+  depth_guard(const depth_guard&) = delete;
+  depth_guard& operator=(const depth_guard&) = delete;
 };
 
 }  // namespace com::centreon::engine

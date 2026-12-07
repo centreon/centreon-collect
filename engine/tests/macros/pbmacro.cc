@@ -1704,6 +1704,89 @@ TEST_F(Macro, PbGroupSkipsEmptyValues) {
   ASSERT_EQ(out, "[x] []");
 }
 
+/* The notes and the URLs are expanded, and may refer to one another. A
+ * value that refers to itself, or a cycle between them, used to recurse
+ * without end and crash Engine: the expansion stops after
+ * MAX_NOTES_MACRO_RECURSION_DEPTH values one in another. */
+TEST_F(Macro, PbNotesRecursionIsBounded) {
+  configuration::applier::host hst_aply;
+  configuration::Host h1, h2;
+  configuration::host_helper h1_hlp(&h1), h2_hlp(&h2);
+  fill_pb_configuration_host(&h1_hlp, "h1", "", 1);
+  h1_hlp.set_default_values();
+  fill_pb_configuration_host(&h2_hlp, "h2", "", 2);
+  h2_hlp.set_default_values();
+  h1.set_notes("see $HOSTNOTES$");
+  h1.set_notes_url("u/$HOSTACTIONURL$");
+  h1.set_action_url("a/$HOSTNOTESURL$");
+  h2.set_notes("$HOSTNOTESURL$");
+  h2.set_notes_url("http://x/$HOSTNAME$");
+  hst_aply.add_object(h1);
+  hst_aply.add_object(h2);
+  configuration::error_cnt err;
+  hst_aply.expand_objects(pb_config);
+  hst_aply.resolve_object(h1, err);
+  hst_aply.resolve_object(h2, err);
+
+  macro_context mac;
+  mac.set_host(engine::host::hosts.find("h1")->second.get());
+  /* Two values are expanded, the third one is given as is. */
+  ASSERT_EQ(macros::process_macros(mac, "$HOSTNOTES$", 0),
+            "see see see $HOSTNOTES$");
+  ASSERT_EQ(macros::process_macros(mac, "$HOSTNOTESURL$", 0),
+            "u/a/u/$HOSTACTIONURL$");
+  ASSERT_EQ(mac.notes_macro_depth, 0);
+
+  /* A chain of two values is expanded entirely. */
+  mac.reset();
+  mac.set_host(engine::host::hosts.find("h2")->second.get());
+  ASSERT_EQ(macros::process_macros(mac, "$HOSTNOTES$", 0), "http://x/h2");
+}
+
+/* The second argument of an on-demand macro is the rest of its name, ':'
+ * included: a service description or a separator may contain one. */
+TEST_F(Macro, PbOnDemandSecondArgumentWithColon) {
+  configuration::applier::host hst_aply;
+  configuration::applier::service svc_aply;
+  configuration::Host h1, h2;
+  configuration::host_helper h1_hlp(&h1), h2_hlp(&h2);
+  fill_pb_configuration_host(&h1_hlp, "h1", "", 1);
+  h1_hlp.set_default_values();
+  fill_pb_configuration_host(&h2_hlp, "h2", "", 2);
+  h2_hlp.set_default_values();
+  hst_aply.add_object(h1);
+  hst_aply.add_object(h2);
+  configuration::Service s1;
+  configuration::service_helper s1_hlp(&s1);
+  fill_pb_configuration_service(&s1_hlp, "h1", "Traffic:eth0", "", 1);
+  s1_hlp.set_default_values();
+  svc_aply.add_object(s1);
+
+  configuration::applier::hostgroup hg_aply;
+  configuration::Hostgroup hg;
+  configuration::hostgroup_helper hg_hlp(&hg);
+  hg.set_hostgroup_name("hg");
+  hg_hlp.hook("members", "h1,h2");
+  hg_aply.add_object(hg);
+
+  configuration::error_cnt err;
+  hst_aply.expand_objects(pb_config);
+  svc_aply.expand_objects(pb_config);
+  hg_aply.expand_objects(pb_config);
+  hst_aply.resolve_object(h1, err);
+  hst_aply.resolve_object(h2, err);
+  svc_aply.resolve_object(s1, err);
+  hg_aply.resolve_object(hg, err);
+
+  macro_context mac;
+  std::string out = macros::process_macros(
+      mac, "[$SERVICEDESC:h1:Traffic:eth0$] [$HOSTNAME:hg::$]", 0);
+  /* The members of a group come in no particular order. */
+  ASSERT_TRUE(out == "[Traffic:eth0] [h1:h2]" ||
+              out == "[Traffic:eth0] [h2:h1]")
+      << out;
+}
+
 /* $X:sg$ of a custom service macro used to be the servicegroup sg with an
  * empty separator, while it was an error for the standard service macros.
  * It is an error for all of them: a separator is expected. */
