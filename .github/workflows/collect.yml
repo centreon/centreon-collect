@@ -370,6 +370,7 @@ jobs:
   dockerize:
     needs: [get-environment, changes, package]
     if: |
+      needs.get-environment.outputs.republish_to_stable != 'true' &&
       needs.changes.outputs.trigger_packaging == 'true' &&
       needs.get-environment.outputs.skip_workflow == 'false' &&
       needs.get-environment.outputs.stability != 'stable' &&
@@ -466,6 +467,7 @@ jobs:
     # version_tag and promote-docker-tag/promote-docker-to-ghcr.
     needs: [get-environment, changes, package, robot-test]
     if: |
+      needs.get-environment.outputs.republish_to_stable != 'true' &&
       needs.changes.outputs.trigger_packaging == 'true' &&
       needs.get-environment.outputs.skip_workflow == 'false' &&
       contains(needs.get-environment.outputs.collect_matrix, 'trixie') &&
@@ -1270,6 +1272,7 @@ jobs:
           version: ${{ needs.get-environment.outputs.major_version }}
           cache_key: ${{ github.run_id }}-${{ github.sha }}-rpm-centreon-collect-${{ matrix.distrib }}-${{ matrix.arch }}-${{ github.head_ref || github.ref_name }}
           stability: ${{ needs.get-environment.outputs.stability }}
+          republish_to_stable: ${{ needs.get-environment.outputs.republish_to_stable }}
           release_type: ${{ needs.get-environment.outputs.release_type }}
           is_cloud: ${{ needs.get-environment.outputs.is_cloud }}
           delivery_type: ${{ needs.get-environment.outputs.delivery_type }}
@@ -1321,6 +1324,7 @@ jobs:
           version: ${{ needs.get-environment.outputs.major_version }}
           cache_key: ${{ github.run_id }}-${{ github.sha }}-deb-centreon-collect-${{ matrix.distrib }}-${{ matrix.arch }}-${{ github.head_ref || github.ref_name }}
           stability: ${{ needs.get-environment.outputs.stability }}
+          republish_to_stable: ${{ needs.get-environment.outputs.republish_to_stable }}
           release_type: ${{ needs.get-environment.outputs.release_type }}
           is_cloud: ${{ needs.get-environment.outputs.is_cloud }}
           pulp_url: ${{ vars.PULP_API_URL }}
