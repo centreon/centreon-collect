@@ -53,22 +53,23 @@ static constexpr uint64_t buffer_overhead = 256;
  * @param mgr The retention manager.
  * @param k The metric or status.
  */
-retention_manager::file_lock::file_lock(retention_manager* mgr, const key& k)
+retention_manager::merge_guard::merge_guard(retention_manager* mgr,
+                                            const key& k)
     : _mgr{mgr}, _key{k} {
-  mgr->_merging_m.LockWhen(absl::Condition(this, &file_lock::_file_free));
+  mgr->_merging_m.LockWhen(absl::Condition(this, &merge_guard::_file_free));
 }
 
 /**
  * @brief Destructor: merges can start again on the file.
  */
-retention_manager::file_lock::~file_lock() noexcept {
+retention_manager::merge_guard::~merge_guard() noexcept {
   _mgr->_merging_m.unlock();
 }
 
 /**
  * @brief Tell if the file of the lock is not being merged.
  */
-bool retention_manager::file_lock::_file_free() const {
+bool retention_manager::merge_guard::_file_free() const {
   return !_mgr->_merging || *_mgr->_merging != _key;
 }
 
@@ -134,8 +135,8 @@ retention_manager::~retention_manager() noexcept {
  * @return <metrics_dir>/<metric_id>.rrd or <status_dir>/<index_id>.rrd.
  */
 std::filesystem::path retention_manager::_rrd_path(const key& k) const {
-  return (k.second ? _config.status_dir : _config.metrics_dir) /
-         fmt::format("{}.rrd", k.first);
+  return (k.is_status ? _config.status_dir : _config.metrics_dir) /
+         fmt::format("{}.rrd", k.id);
 }
 
 /**
@@ -147,8 +148,8 @@ std::filesystem::path retention_manager::_rrd_path(const key& k) const {
  * @return <metrics_dir>/<metric_id>.prot or <status_dir>/<index_id>.prot.
  */
 std::filesystem::path retention_manager::_buffer_path(const key& k) const {
-  return (k.second ? _config.status_dir : _config.metrics_dir) /
-         fmt::format("{}.prot", k.first);
+  return (k.is_status ? _config.status_dir : _config.metrics_dir) /
+         fmt::format("{}.prot", k.id);
 }
 
 /**
@@ -156,15 +157,15 @@ std::filesystem::path retention_manager::_buffer_path(const key& k) const {
  * the data_bin table, a rebuild of their graph reads them from it.
  */
 std::string retention_manager::_rebuild_hint(const key& k) {
-  if (k.second)
+  if (k.is_status)
     return fmt::format(
         "its points are lost from the graph, a rebuild of the graphs of index "
         "{} recovers them from the database",
-        k.first);
+        k.id);
   return fmt::format(
       "its points are lost from the graph, a rebuild of the graphs of the "
       "service of metric {} recovers them from the database",
-      k.first);
+      k.id);
 }
 
 /**
@@ -408,7 +409,7 @@ void retention_manager::add(const key& k,
 
 /**
  * @brief Remove the buffer of a metric or status and its file. The caller
- * holds a file_lock on it.
+ * holds a merge_guard on it.
  */
 void retention_manager::remove(const key& k) {
   absl::MutexLock lck(_data_m);
@@ -511,7 +512,7 @@ bool retention_manager::_append_to_disk(
     const std::vector<double>& values,
     const std::optional<retention_point>& primer) {
   std::string data;
-  if (k.second) {
+  if (k.is_status) {
     StatusRetentionBatch batch;
     batch.set_interval(params.interval);
     batch.set_rrd_len(params.rrd_len);
@@ -588,7 +589,7 @@ bool retention_manager::_read_disk(const key& k,
   bool ok = false;
   if (!ec) {
     std::ifstream in(path, std::ios::binary);
-    if (k.second) {
+    if (k.is_status) {
       StatusRetentionBatch batch;
       if (in && batch.ParseFromIstream(&in) &&
           batch.times_size() == batch.states_size()) {
@@ -810,7 +811,7 @@ void retention_manager::_run_job() {
  * @brief Merge a buffer into its RRD file, then update the buffer: emptied on
  * success, given its points back with a retry delay on failure.
  *
- * Writes to the file wait during the merge (file_lock). If the buffer was
+ * Writes to the file wait during the merge (merge_guard). If the buffer was
  * removed before the merge started, its points are dropped.
  */
 void retention_manager::_merge(job& j) {
@@ -818,7 +819,7 @@ void retention_manager::_merge(job& j) {
     absl::MutexLock lck(_merging_m);
     _merging = j.k;
   }
-  // The file_locks waiting for this file wake up at the unlock: absl::Mutex
+  // The merge_guards waiting for this file wake up at the unlock: absl::Mutex
   // evaluates their condition again.
   absl::Cleanup unlock = [this] {
     absl::MutexLock lck(_merging_m);
@@ -843,7 +844,7 @@ void retention_manager::_merge(job& j) {
   // clear in_merge, or the buffer would never be merged nor written again.
   try {
     request.rrd_path = _rrd_path(j.k);
-    request.is_status = j.k.second;
+    request.is_status = j.k.is_status;
     request.interval = j.params.interval;
     request.rrd_len = j.params.rrd_len;
     request.value_type = j.params.value_type;
@@ -898,7 +899,7 @@ void retention_manager::_merge(job& j) {
       b.on_disk = false;
       b.disk_points = 0;
     }
-    if (!j.k.second && result.last_point &&
+    if (!j.k.is_status && result.last_point &&
         (request.value_type == Metric_ValueType_COUNTER ||
          request.value_type == Metric_ValueType_DERIVE) &&
         !b.primer)
