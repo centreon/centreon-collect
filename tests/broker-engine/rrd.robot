@@ -500,9 +500,9 @@ BRRDSTATUS
     Should Be True    ${result}    host_1:service_1 is not UNKNOWN as expected
 
     ${content}    Create List
-    ...    RRD: ignored update non-float value '' in file '${VarRoot}/lib/centreon/status/82884.rrd'
+    ...    RRD: failed to update value in file '${VarRoot}/lib/centreon/status/${index}.rrd'
     ${result}    Ctn Find In Log With Timeout    ${rrdLog}    ${start}    ${content}    1
-    Should Be Equal    ${result}    ${False}    We shouldn't have any error about empty value in RRD
+    Should Be Equal    ${result}    ${False}    The UNKNOWN status should be written without error in RRD
 
 BRRDSTATUSRETENTION
     [Documentation]    We are working with BBDO3. This test checks status are not sent twice after Engine reload.
