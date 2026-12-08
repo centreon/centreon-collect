@@ -381,6 +381,7 @@ endif()
 set(FILES
     # Sources.
     "${SRC_DIR}/anomalydetection.cc"
+    "${SRC_DIR}/bam_virtual_host.cc"
     "${SRC_DIR}/broker.cc"
     "${SRC_DIR}/checkable.cc"
     "${SRC_DIR}/check_result.cc"
