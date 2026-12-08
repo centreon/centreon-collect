@@ -1,0 +1,257 @@
+/**
+ * Copyright 2026 Centreon
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ * For more information : contact@centreon.com
+ */
+
+#include "com/centreon/broker/stats_exporter/metrics_builder.hh"
+
+#include <gtest/gtest.h>
+
+using namespace com::centreon::broker;
+using namespace com::centreon::broker::stats_exporter;
+using ::opentelemetry::proto::common::v1::KeyValue;
+using ::opentelemetry::proto::metrics::v1::Metric;
+using ::opentelemetry::proto::metrics::v1::NumberDataPoint;
+
+namespace {
+
+constexpr time_t k_start = 1'000'000;
+constexpr time_t k_now = k_start + 120;
+
+/* Attributes of a datapoint or a resource as strings, ints printed. */
+absl::flat_hash_map<std::string, std::string> attributes(
+    const google::protobuf::RepeatedPtrField<KeyValue>& kvs) {
+  absl::flat_hash_map<std::string, std::string> retval;
+  for (const auto& kv : kvs)
+    retval[kv.key()] = kv.value().has_int_value()
+                           ? std::to_string(kv.value().int_value())
+                           : kv.value().string_value();
+  return retval;
+}
+
+class stats_exporter_metrics_builder_test : public ::testing::Test {
+ protected:
+  broker_snapshot snapshot;
+  metrics_builder::ExportRequest request;
+  uint64_t nb_points = 0;
+
+  void SetUp() override {
+    snapshot.identity = {"central-broker-master", 1, "Central", "26.10.0"};
+    snapshot.start_time = k_start;
+    snapshot.now = k_now;
+    snapshot.pool_size = 4;
+  }
+
+  void build() { request = metrics_builder::build(snapshot, &nb_points); }
+
+  const Metric* metric(const std::string& name) const {
+    for (const auto& m : request.resource_metrics(0).scope_metrics(0).metrics())
+      if (m.name() == name)
+        return &m;
+    return nullptr;
+  }
+
+  /* Datapoints of a metric, gauge or sum, whose attributes contain filter. */
+  std::vector<const NumberDataPoint*> points(
+      const std::string& name,
+      const absl::flat_hash_map<std::string, std::string>& filter = {}) const {
+    std::vector<const NumberDataPoint*> retval;
+    const Metric* m = metric(name);
+    if (!m)
+      return retval;
+    const auto& dps =
+        m->has_gauge() ? m->gauge().data_points() : m->sum().data_points();
+    for (const auto& p : dps) {
+      auto attrs = attributes(p.attributes());
+      bool match = true;
+      for (const auto& [k, v] : filter)
+        if (attrs[k] != v)
+          match = false;
+      if (match)
+        retval.push_back(&p);
+    }
+    return retval;
+  }
+
+  int64_t int_value(
+      const std::string& name,
+      const absl::flat_hash_map<std::string, std::string>& filter = {}) {
+    auto p = points(name, filter);
+    EXPECT_EQ(p.size(), 1u) << name;
+    return p.empty() ? -1 : p[0]->as_int();
+  }
+};
+
+}  // namespace
+
+TEST_F(stats_exporter_metrics_builder_test, resource_names_this_broker) {
+  build();
+  ASSERT_EQ(request.resource_metrics_size(), 1);
+  auto attrs = attributes(request.resource_metrics(0).resource().attributes());
+  EXPECT_EQ(attrs["service.name"], "centreon-broker");
+  EXPECT_EQ(attrs["service.namespace"], "centreon");
+  EXPECT_EQ(attrs["service.instance.id"], "central-broker-master");
+  EXPECT_EQ(attrs["service.version"], "26.10.0");
+  EXPECT_EQ(attrs["centreon.broker.poller.id"], "1");
+  EXPECT_EQ(attrs["centreon.broker.poller.name"], "Central");
+  EXPECT_EQ(request.resource_metrics(0).scope_metrics(0).scope().name(),
+            "centreon.broker.stats_exporter");
+}
+
+TEST_F(stats_exporter_metrics_builder_test, uptime_and_thread_pool) {
+  build();
+  auto uptime = points("process.uptime");
+  ASSERT_EQ(uptime.size(), 1u);
+  EXPECT_DOUBLE_EQ(uptime[0]->as_double(), 120.0);
+  EXPECT_EQ(uptime[0]->time_unix_nano(), k_now * 1000000000ull);
+  EXPECT_EQ(metric("process.uptime")->unit(), "s");
+  EXPECT_EQ(int_value("centreon.broker.thread_pool.size"), 4);
+}
+
+TEST_F(stats_exporter_metrics_builder_test, muxer_endpoint_is_an_attribute) {
+  MuxerStats& m = (*snapshot.processing.mutable_muxers())["central-rrd"];
+  m.set_total_events(12);
+  m.set_unacknowledged_events(3);
+  m.mutable_queue_file()->set_file_percent_processed(25.0);
+  (*snapshot.processing.mutable_muxers())["central-sql"].set_total_events(1);
+  build();
+
+  const absl::flat_hash_map<std::string, std::string> rrd{
+      {"centreon.broker.endpoint", "central-rrd"}};
+  EXPECT_EQ(int_value("centreon.broker.muxer.queued_events", rrd), 12);
+  EXPECT_EQ(int_value("centreon.broker.muxer.unacknowledged_events", rrd), 3);
+  auto progress = points("centreon.broker.muxer.retention.progress", rrd);
+  ASSERT_EQ(progress.size(), 1u);
+  EXPECT_DOUBLE_EQ(progress[0]->as_double(), 0.25);
+  EXPECT_EQ(points("centreon.broker.muxer.queued_events").size(), 2u)
+      << "one metric, one datapoint per endpoint";
+  EXPECT_TRUE(points("centreon.broker.muxer.retention.progress",
+                     {{"centreon.broker.endpoint", "central-sql"}})
+                  .empty())
+      << "no retention file, no progress";
+}
+
+TEST_F(stats_exporter_metrics_builder_test, sql_connection_is_an_attribute) {
+  auto* c = snapshot.sql.add_connections();
+  c->set_waiting_tasks(5);
+  c->set_activity_percent(50);
+  c->set_average_query_duration(0.5);
+  c->set_average_statement_duration(0.25);
+  snapshot.sql.add_connections();
+  build();
+
+  const absl::flat_hash_map<std::string, std::string> first{
+      {"centreon.sql.connection.id", "0"}};
+  EXPECT_EQ(int_value("centreon.broker.sql.connection.waiting_tasks", first),
+            5);
+  EXPECT_DOUBLE_EQ(
+      points("centreon.broker.sql.connection.activity", first)[0]->as_double(),
+      0.5);
+  auto q = points("centreon.broker.sql.query.duration",
+                  {{"centreon.sql.connection.id", "0"}, {"kind", "query"}});
+  ASSERT_EQ(q.size(), 1u);
+  EXPECT_DOUBLE_EQ(q[0]->as_double(), 0.5);
+  auto st =
+      points("centreon.broker.sql.query.duration",
+             {{"centreon.sql.connection.id", "0"}, {"kind", "statement"}});
+  ASSERT_EQ(st.size(), 1u);
+  EXPECT_DOUBLE_EQ(st[0]->as_double(), 0.25);
+  EXPECT_EQ(points("centreon.broker.sql.connection.waiting_tasks").size(), 2u);
+}
+
+TEST_F(stats_exporter_metrics_builder_test, pollers_and_their_summary) {
+  poller_record ok;
+  ok.id = 2;
+  ok.name = "poller-2";
+  ok.version = "26.10.0";
+  ok.last_heartbeat = k_now - 20;
+  ok.health = poller_health::ok;
+  poller_record down;
+  down.id = 3;
+  down.name = "poller-3";
+  down.health = poller_health::disconnected;
+  snapshot.pollers.pollers = {ok, down};
+
+  peer_record peer;
+  peer.poller_id = 3;
+  peer.poller_name = "poller-3";
+  peer.broker_name = "module3";
+  peer.type = "engine";
+  peer.connected = false;
+  peer.abnormal = 2;
+  peer.graceful = 1;
+  snapshot.pollers.peers = {peer};
+  build();
+
+  const absl::flat_hash_map<std::string, std::string> p2{
+      {"centreon.poller.id", "2"}};
+  EXPECT_EQ(int_value("centreon.poller.heartbeat.age", p2), 20);
+  EXPECT_EQ(int_value("centreon.poller.heartbeat.last_received", p2),
+            k_now - 20);
+  EXPECT_EQ(int_value("centreon.poller.running", p2), 1);
+  auto info = points("centreon.poller.info", p2);
+  ASSERT_EQ(info.size(), 1u);
+  EXPECT_EQ(attributes(info[0]->attributes())["centreon.engine.version"],
+            "26.10.0");
+  EXPECT_TRUE(
+      points("centreon.poller.heartbeat.age", {{"centreon.poller.id", "3"}})
+          .empty())
+      << "no heartbeat received, no age";
+  EXPECT_TRUE(
+      points("centreon.poller.info", {{"centreon.poller.id", "3"}}).empty())
+      << "version unknown, no info";
+
+  const absl::flat_hash_map<std::string, std::string> p3{
+      {"centreon.poller.id", "3"},
+      {"centreon.peer.name", "module3"},
+      {"centreon.peer.type", "engine"}};
+  EXPECT_EQ(int_value("centreon.poller.connected", p3), 0);
+  EXPECT_TRUE(points("centreon.poller.connected_since").empty());
+  auto abnormal = points("centreon.poller.disconnections",
+                         {{"centreon.poller.id", "3"}, {"reason", "abnormal"}});
+  ASSERT_EQ(abnormal.size(), 1u);
+  EXPECT_EQ(abnormal[0]->as_int(), 2);
+  EXPECT_EQ(abnormal[0]->start_time_unix_nano(), k_start * 1000000000ull);
+  const Metric* disconnections = metric("centreon.poller.disconnections");
+  ASSERT_TRUE(disconnections->has_sum());
+  EXPECT_TRUE(disconnections->sum().is_monotonic());
+  EXPECT_EQ(int_value("centreon.poller.disconnections",
+                      {{"centreon.poller.id", "3"}, {"reason", "graceful"}}),
+            1);
+
+  EXPECT_EQ(int_value("centreon.pollers", {{"state", "ok"}}), 1);
+  EXPECT_EQ(int_value("centreon.pollers", {{"state", "disconnected"}}), 1);
+  EXPECT_EQ(int_value("centreon.pollers", {{"state", "stale"}}), 0)
+      << "every state is exported, so that a 0 is visible";
+  EXPECT_EQ(int_value("centreon.pollers", {{"state", "stopped"}}), 0);
+}
+
+TEST_F(stats_exporter_metrics_builder_test, export_failures_by_status_code) {
+  build();
+  EXPECT_EQ(metric("centreon.broker.stats_exporter.export.failures"), nullptr)
+      << "no failure, no metric";
+  snapshot.export_failures[14] = 3;
+  build();
+  EXPECT_EQ(int_value("centreon.broker.stats_exporter.export.failures",
+                      {{"rpc.grpc.status_code", "14"}}),
+            3);
+}
+
+TEST_F(stats_exporter_metrics_builder_test, counts_the_datapoints) {
+  build();
+  /* process.uptime, thread_pool.size and the four centreon.pollers states */
+  EXPECT_EQ(nb_points, 6u);
+}

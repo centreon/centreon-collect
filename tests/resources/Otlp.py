@@ -137,6 +137,8 @@ class Otlp(metrics_service_pb2_grpc.MetricsServiceServicer):
         self._capture = None
         self._condition = threading.Condition()
         self._points = deque(maxlen=4096)
+        # Number of points received since the collector started.
+        self._received = 0
         self._probe = 0
         self._peer = None
 
@@ -225,6 +227,7 @@ class Otlp(metrics_service_pb2_grpc.MetricsServiceServicer):
         """
         self.ctn_stop_otlp_collector()
         self._points.clear()
+        self._received = 0
         path = Path(capture_path)
         path.parent.mkdir(parents=True, exist_ok=True)
         self._capture = path.open("w", encoding="utf-8")
@@ -283,6 +286,7 @@ class Otlp(metrics_service_pb2_grpc.MetricsServiceServicer):
                                 "time_unix_nano": point.time_unix_nano,
                             }
                             self._points.append(record)
+                            self._received += 1
                             self._capture.write(json.dumps(record) + "\n")
             self._capture.flush()
             self._condition.notify_all()
@@ -307,3 +311,70 @@ class Otlp(metrics_service_pb2_grpc.MetricsServiceServicer):
                     raise AssertionError(
                         f"No OTLP point {host}/{metric}={value}; latest: {recent}")
                 self._condition.wait(remaining)
+
+    @staticmethod
+    def _matches(point, metric, value, attributes):
+        if point["metric"] != metric:
+            return False
+        if value is not None and point["value"] != value:
+            return False
+        return all(str(point["attributes"].get(k)) == str(v)
+                   for k, v in attributes.items())
+
+    @keyword
+    def ctn_wait_for_otlp_metric(self, metric: str, value=None,
+                                 attributes: dict = None,
+                                 timeout: float = 30):
+        """Wait for a point of a metric, any resource.
+
+        Args:
+            metric: metric name.
+            value: expected value, None for any value.
+            attributes: attributes the point must carry; values are compared
+                as strings, so that ids can be given as text.
+            timeout: seconds to wait.
+
+        Returns:
+            True when such a point is received, False after timeout.
+        """
+        attributes = attributes or {}
+        if value is not None:
+            value = float(value)
+        deadline = time.monotonic() + float(timeout)
+        with self._condition:
+            while True:
+                for point in reversed(self._points):
+                    if self._matches(point, metric, value, attributes):
+                        logger.info(f"OTLP point received: {point}")
+                        return True
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    recent = [p for p in self._points
+                              if p["metric"] == metric][-8:]
+                    logger.info(
+                        f"No OTLP point {metric}={value} {attributes}; "
+                        f"latest: {recent}")
+                    return False
+                self._condition.wait(remaining)
+
+    @keyword
+    def ctn_otlp_metric_is_silent(self, metric: str, duration: float = 5):
+        """Tell whether no point of a metric arrives for duration seconds.
+
+        Args:
+            metric: metric name.
+            duration: seconds to watch.
+
+        Returns:
+            True if no new point of the metric was received.
+        """
+        with self._condition:
+            start = self._received
+        time.sleep(float(duration))
+        with self._condition:
+            new = list(self._points)[-(self._received - start):] \
+                if self._received > start else []
+        received = [p for p in new if p["metric"] == metric]
+        if received:
+            logger.info(f"OTLP points received meanwhile: {received[-4:]}")
+        return not received

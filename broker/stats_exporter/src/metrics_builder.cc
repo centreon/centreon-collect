@@ -1,0 +1,309 @@
+/**
+ * Copyright 2026 Centreon
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ * For more information : contact@centreon.com
+ */
+
+#include "com/centreon/broker/stats_exporter/metrics_builder.hh"
+
+using namespace com::centreon::broker;
+using namespace com::centreon::broker::stats_exporter;
+using ::opentelemetry::proto::common::v1::KeyValue;
+using ::opentelemetry::proto::metrics::v1::AGGREGATION_TEMPORALITY_CUMULATIVE;
+using ::opentelemetry::proto::metrics::v1::Metric;
+using ::opentelemetry::proto::metrics::v1::NumberDataPoint;
+using ::opentelemetry::proto::metrics::v1::ScopeMetrics;
+
+namespace {
+
+constexpr uint64_t k_ns = 1000000000ull;
+
+void set_attribute(KeyValue* kv, std::string_view key, std::string_view value) {
+  kv->set_key(std::string(key));
+  kv->mutable_value()->set_string_value(std::string(value));
+}
+
+void set_attribute(KeyValue* kv, std::string_view key, int64_t value) {
+  kv->set_key(std::string(key));
+  kv->mutable_value()->set_int_value(value);
+}
+
+/**
+ * @brief Adds metrics to a scope, one Metric per name, and counts the
+ * datapoints.
+ */
+class scope_writer {
+  ScopeMetrics* _scope;
+  const uint64_t _now_ns;
+  const uint64_t _start_ns;
+  absl::flat_hash_map<std::string_view, Metric*> _metrics;
+  uint64_t _points = 0;
+
+  Metric* _metric(std::string_view name,
+                  std::string_view description,
+                  std::string_view unit) {
+    Metric*& m = _metrics[name];
+    if (!m) {
+      m = _scope->add_metrics();
+      m->set_name(std::string(name));
+      m->set_description(std::string(description));
+      m->set_unit(std::string(unit));
+    }
+    return m;
+  }
+
+ public:
+  scope_writer(ScopeMetrics* scope, time_t now, time_t start)
+      : _scope(scope), _now_ns(now * k_ns), _start_ns(start * k_ns) {}
+
+  /**
+   * @brief A new datapoint of a gauge.
+   */
+  NumberDataPoint* gauge(std::string_view name,
+                         std::string_view description,
+                         std::string_view unit) {
+    NumberDataPoint* p =
+        _metric(name, description, unit)->mutable_gauge()->add_data_points();
+    p->set_time_unix_nano(_now_ns);
+    ++_points;
+    return p;
+  }
+
+  /**
+   * @brief A new datapoint of a monotonic cumulative sum counted since the
+   * start of Broker.
+   */
+  NumberDataPoint* counter(std::string_view name,
+                           std::string_view description,
+                           std::string_view unit) {
+    auto* sum = _metric(name, description, unit)->mutable_sum();
+    sum->set_aggregation_temporality(AGGREGATION_TEMPORALITY_CUMULATIVE);
+    sum->set_is_monotonic(true);
+    NumberDataPoint* p = sum->add_data_points();
+    p->set_start_time_unix_nano(_start_ns);
+    p->set_time_unix_nano(_now_ns);
+    ++_points;
+    return p;
+  }
+
+  uint64_t points() const { return _points; }
+};
+
+void set_poller_attributes(NumberDataPoint* p,
+                           uint64_t poller_id,
+                           const std::string& poller_name) {
+  set_attribute(p->add_attributes(), "centreon.poller.id",
+                static_cast<int64_t>(poller_id));
+  if (!poller_name.empty())
+    set_attribute(p->add_attributes(), "centreon.poller.name", poller_name);
+}
+
+void set_peer_attributes(NumberDataPoint* p, const peer_record& peer) {
+  set_poller_attributes(p, peer.poller_id, peer.poller_name);
+  set_attribute(p->add_attributes(), "centreon.peer.name", peer.broker_name);
+  set_attribute(p->add_attributes(), "centreon.peer.type", peer.type);
+}
+
+void add_poller_metrics(scope_writer& w, const broker_snapshot& s) {
+  for (const auto& peer : s.pollers.peers) {
+    auto* p = w.gauge("centreon.poller.connected",
+                      "1 while the BBDO peer is connected to this Broker", "1");
+    set_peer_attributes(p, peer);
+    p->set_as_int(peer.connected ? 1 : 0);
+
+    if (peer.connected) {
+      p = w.gauge("centreon.poller.connected_since",
+                  "Time the BBDO peer connected, Unix seconds", "s");
+      set_peer_attributes(p, peer);
+      p->set_as_int(peer.connected_since);
+    }
+
+    const std::array<std::pair<std::string_view, uint64_t>, 2> reasons{
+        {{"graceful", peer.graceful}, {"abnormal", peer.abnormal}}};
+    for (const auto& [reason, count] : reasons) {
+      p = w.counter("centreon.poller.disconnections",
+                    "Disconnections of the BBDO peer since Broker started; "
+                    "graceful when the poller announced its stop first",
+                    "{disconnection}");
+      set_peer_attributes(p, peer);
+      set_attribute(p->add_attributes(), "reason", reason);
+      p->set_as_int(static_cast<int64_t>(count));
+    }
+  }
+
+  absl::flat_hash_map<poller_health, int64_t> per_health{
+      {poller_health::ok, 0},
+      {poller_health::stale, 0},
+      {poller_health::disconnected, 0},
+      {poller_health::stopped, 0}};
+  for (const auto& poller : s.pollers.pollers) {
+    ++per_health[poller.health];
+
+    auto* p = w.gauge("centreon.poller.running",
+                      "1 while Engine announces it is running", "1");
+    set_poller_attributes(p, poller.id, poller.name);
+    p->set_as_int(poller.running ? 1 : 0);
+
+    if (poller.last_heartbeat) {
+      p = w.gauge("centreon.poller.heartbeat.last_received",
+                  "Time Broker received the last heartbeat (InstanceStatus) "
+                  "of the poller, Unix seconds",
+                  "s");
+      set_poller_attributes(p, poller.id, poller.name);
+      p->set_as_int(poller.last_heartbeat);
+
+      p = w.gauge("centreon.poller.heartbeat.age",
+                  "Seconds since Broker received the last heartbeat of the "
+                  "poller",
+                  "s");
+      set_poller_attributes(p, poller.id, poller.name);
+      p->set_as_int(s.now - poller.last_heartbeat);
+    }
+
+    if (!poller.version.empty()) {
+      p = w.gauge("centreon.poller.info",
+                  "Always 1; its attributes describe the poller", "1");
+      set_poller_attributes(p, poller.id, poller.name);
+      set_attribute(p->add_attributes(), "centreon.engine.version",
+                    poller.version);
+      p->set_as_int(1);
+    }
+  }
+
+  for (const auto& [health, count] : per_health) {
+    auto* p = w.gauge("centreon.pollers",
+                      "Number of pollers known by this Broker, per health",
+                      "{poller}");
+    set_attribute(p->add_attributes(), "state", to_string(health));
+    p->set_as_int(count);
+  }
+}
+
+void add_broker_metrics(scope_writer& w, const broker_snapshot& s) {
+  auto* p = w.gauge("process.uptime", "Seconds since Broker started", "s");
+  p->set_as_double(static_cast<double>(s.now - s.start_time));
+
+  p = w.gauge("centreon.broker.thread_pool.size",
+              "Number of threads of the Broker thread pool", "{thread}");
+  p->set_as_int(static_cast<int64_t>(s.pool_size));
+
+  /* The datapoints of a metric are told apart by their attributes, not by
+   * their order. */
+  for (const auto& [name, muxer] : s.processing.muxers()) {
+    p = w.gauge("centreon.broker.muxer.queued_events",
+                "Events waiting in the muxer of the endpoint, in memory and in "
+                "its retention file",
+                "{event}");
+    set_attribute(p->add_attributes(), "centreon.broker.endpoint", name);
+    p->set_as_int(muxer.total_events());
+
+    p = w.gauge("centreon.broker.muxer.unacknowledged_events",
+                "Events sent by the muxer of the endpoint and not yet "
+                "acknowledged",
+                "{event}");
+    set_attribute(p->add_attributes(), "centreon.broker.endpoint", name);
+    p->set_as_int(muxer.unacknowledged_events());
+
+    if (muxer.has_queue_file()) {
+      p = w.gauge("centreon.broker.muxer.retention.progress",
+                  "Share of the retention file of the endpoint already read",
+                  "1");
+      set_attribute(p->add_attributes(), "centreon.broker.endpoint", name);
+      p->set_as_double(muxer.queue_file().file_percent_processed() / 100.0);
+    }
+  }
+
+  for (int i = 0; i < s.sql.connections_size(); ++i) {
+    const SqlConnectionStats& c = s.sql.connections(i);
+    p = w.gauge("centreon.broker.sql.connection.waiting_tasks",
+                "Tasks waiting on the SQL connection", "{task}");
+    set_attribute(p->add_attributes(), "centreon.sql.connection.id",
+                  static_cast<int64_t>(i));
+    p->set_as_int(c.waiting_tasks());
+
+    p = w.gauge("centreon.broker.sql.connection.activity",
+                "Share of the time the SQL connection is working", "1");
+    set_attribute(p->add_attributes(), "centreon.sql.connection.id",
+                  static_cast<int64_t>(i));
+    p->set_as_double(c.activity_percent() / 100.0);
+
+    const std::array<std::pair<std::string_view, double>, 2> durations{
+        {{"query", c.average_query_duration()},
+         {"statement", c.average_statement_duration()}}};
+    for (const auto& [kind, duration] : durations) {
+      p = w.gauge("centreon.broker.sql.query.duration",
+                  "Average duration of the last queries or statements of the "
+                  "SQL connection",
+                  "s");
+      set_attribute(p->add_attributes(), "centreon.sql.connection.id",
+                    static_cast<int64_t>(i));
+      set_attribute(p->add_attributes(), "kind", kind);
+      p->set_as_double(duration);
+    }
+  }
+
+  for (const auto& [code, count] : s.export_failures) {
+    p = w.counter("centreon.broker.stats_exporter.export.failures",
+                  "Exports of these statistics refused or not delivered",
+                  "{export}");
+    set_attribute(p->add_attributes(), "rpc.grpc.status_code",
+                  static_cast<int64_t>(code));
+    p->set_as_int(static_cast<int64_t>(count));
+  }
+}
+
+}  // namespace
+
+/**
+ * @brief Build the request of one export.
+ *
+ * The resource identifies this Broker: service.name centreon-broker,
+ * service.namespace centreon, service.instance.id its broker name,
+ * service.version, centreon.broker.poller.id and centreon.broker.poller.name.
+ * The datapoint attributes centreon.poller.* name the monitored pollers.
+ *
+ * @param snapshot data of the export
+ * @param nb_points if not null, set to the number of datapoints
+ * @return the request
+ */
+metrics_builder::ExportRequest metrics_builder::build(
+    const broker_snapshot& snapshot,
+    uint64_t* nb_points) {
+  ExportRequest request;
+  auto* rm = request.add_resource_metrics();
+  auto* resource = rm->mutable_resource();
+  set_attribute(resource->add_attributes(), "service.name", "centreon-broker");
+  set_attribute(resource->add_attributes(), "service.namespace", "centreon");
+  set_attribute(resource->add_attributes(), "service.instance.id",
+                snapshot.identity.broker_name);
+  set_attribute(resource->add_attributes(), "service.version",
+                snapshot.identity.version);
+  set_attribute(resource->add_attributes(), "centreon.broker.poller.id",
+                static_cast<int64_t>(snapshot.identity.poller_id));
+  if (!snapshot.identity.poller_name.empty())
+    set_attribute(resource->add_attributes(), "centreon.broker.poller.name",
+                  snapshot.identity.poller_name);
+
+  auto* scope = rm->add_scope_metrics();
+  scope->mutable_scope()->set_name("centreon.broker.stats_exporter");
+  scope->mutable_scope()->set_version(snapshot.identity.version);
+
+  scope_writer w(scope, snapshot.now, snapshot.start_time);
+  add_broker_metrics(w, snapshot);
+  add_poller_metrics(w, snapshot);
+  if (nb_points)
+    *nb_points = w.points();
+  return request;
+}

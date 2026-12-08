@@ -1,4 +1,5 @@
-# Copyright 2023 Centreon
+#
+# Copyright 2026 Centreon
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -15,41 +16,84 @@
 # For more information : contact@centreon.com
 #
 
+# Global options.
+set(INC_DIR
+    "${PROJECT_SOURCE_DIR}/stats_exporter/inc/com/centreon/broker/stats_exporter"
+)
+set(SRC_DIR "${PROJECT_SOURCE_DIR}/stats_exporter/src")
+set(TEST_DIR "${PROJECT_SOURCE_DIR}/stats_exporter/test")
+
+# The gRPC exporter comes from the otlp module (static library otlp_transport).
+include_directories(inc
+  ${PROJECT_SOURCE_DIR}/otlp/inc
+  ${PROJECT_SOURCE_DIR}/neb/inc
+  ${CMAKE_SOURCE_DIR}/common/grpc/inc
+)
+
+# Sources.
+set(SOURCES
+  ${SRC_DIR}/broker_source.cc
+  ${SRC_DIR}/connector.cc
+  ${SRC_DIR}/factory.cc
+  ${SRC_DIR}/main.cc
+  ${SRC_DIR}/metrics_builder.cc
+  ${SRC_DIR}/poller_registry.cc
+  ${SRC_DIR}/stream.cc
+)
+
+# Headers.
+set(HEADERS
+  ${INC_DIR}/broker_source.hh
+  ${INC_DIR}/connector.hh
+  ${INC_DIR}/exporter_config.hh
+  ${INC_DIR}/factory.hh
+  ${INC_DIR}/metrics_builder.hh
+  ${INC_DIR}/poller_registry.hh
+  ${INC_DIR}/stream.hh
+)
+
+# Stats exporter module.
 set(STATS_EXPORTER "15-stats_exporter")
-set(STATS_EXPORTER
-    ${STATS_EXPORTER}
-    PARENT_SCOPE)
-include_directories(inc)
+set(STATS_EXPORTER "${STATS_EXPORTER}" PARENT_SCOPE)
+add_library("${STATS_EXPORTER}" SHARED
+  ${SOURCES}
+  ${HEADERS}
+)
+set_target_properties("${STATS_EXPORTER}" PROPERTIES PREFIX ""
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/broker/lib")
 
-add_library(${STATS_EXPORTER} SHARED src/exporter.cc src/exporter_grpc.cc
-                                     src/exporter_http.cc src/main.cc)
+add_dependencies("${STATS_EXPORTER}" otlp_transport pb_neb_lib)
 
-set_target_properties(${STATS_EXPORTER} PROPERTIES PREFIX "")
+target_link_libraries("${STATS_EXPORTER}"
+  otlp_transport
+  pb_otel_grpc_lib
+  pb_open_telemetry_lib
+  centreon_grpc
+  centreon_common
+  pb_neb_lib centreon_pb_bbdo fmt::fmt)
 
-# Be careful: we can't use directly the CONAN_PKG for opentelemetry because of
-# the grpc dependency. We know that if we link twice with that library, we get
-# deadlocks with it. So here we only get from opentelemetry new stuffs.
-target_link_libraries(
-  ${STATS_EXPORTER}
-  ${CURL_LIBRARY_RELEASE}
-  fmt::fmt
-  -L${OTLP_LIB_DIR}
-  opentelemetry_version
-  opentelemetry_exporter_otlp_grpc
-  opentelemetry_exporter_otlp_grpc_metrics
-  opentelemetry_exporter_otlp_grpc_client
-  opentelemetry_exporter_otlp_http
-  opentelemetry_exporter_otlp_http_metric
-  opentelemetry_otlp_recordable
-  opentelemetry_exporter_otlp_http_client
-  opentelemetry_proto
-  opentelemetry_http_client_curl
-  opentelemetry_resources
-  opentelemetry_common
-  opentelemetry_metrics)
-
-add_definitions("-DHAVE_ABSEIL")
 target_precompile_headers(${STATS_EXPORTER} PRIVATE precomp_inc/precomp.hpp)
 
+# Testing.
+if(WITH_TESTING)
+  set(
+    TESTS_SOURCES
+    ${TESTS_SOURCES}
+    ${TEST_DIR}/factory_test.cc
+    ${TEST_DIR}/metrics_builder_test.cc
+    ${TEST_DIR}/poller_registry_test.cc
+    ${TEST_DIR}/stream_test.cc
+    PARENT_SCOPE
+  )
+  set(
+    TESTS_LIBRARIES
+    ${TESTS_LIBRARIES}
+    ${STATS_EXPORTER}
+    PARENT_SCOPE
+  )
+endif(WITH_TESTING)
+
 # Install rule.
-install(TARGETS ${STATS_EXPORTER} LIBRARY DESTINATION "${PREFIX_MODULES}")
+install(TARGETS "${STATS_EXPORTER}"
+  LIBRARY DESTINATION "${PREFIX_MODULES}"
+)
