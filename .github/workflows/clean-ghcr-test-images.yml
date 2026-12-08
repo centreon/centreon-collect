@@ -8,7 +8,7 @@ on:
         type: boolean
         default: true
       keep:
-        description: "Number of most recent versions always kept"
+        description: "Number of most recent tagged versions always kept"
         type: string
         default: "10"
       min_age_days:
@@ -30,7 +30,9 @@ on:
     - cron: "0 6 * * 0"
 
 jobs:
-  # image names from the docker-collect-testing.yml build matrix (same formula as its IMAGE_NAME)
+  # image names from the docker-collect-testing.yml build matrix, plus the former
+  # <db>-<distrib>-arm64-test packages of its arm entries: *-next branches cut before
+  # MON-217942 still build and pull them until they are recut
   list-images:
     if: github.repository == 'centreon/centreon-collect'
     runs-on: ubuntu-26.04
@@ -59,13 +61,18 @@ jobs:
     if: needs.list-images.outputs.images != '[]'
     runs-on: ubuntu-26.04
     permissions:
+      contents: read
       packages: write
     strategy:
       fail-fast: false
       matrix:
         image: ${{ fromJson(needs.list-images.outputs.images) }}
     steps:
-      # keeps the 10 most recent, those younger than 30 days and those tagged branch-*
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
       - name: Delete old versions of ${{ matrix.image }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -74,33 +81,5 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run == true }}
           KEEP: ${{ inputs.keep || '10' }}
           MIN_AGE_DAYS: ${{ inputs.min_age_days || '30' }}
-        run: |
-          set -euo pipefail
-          API="orgs/centreon/packages/container/$PACKAGE/versions"
-          # only a missing package is skipped, any other API error fails the job
-          if ! out=$(gh api "orgs/centreon/packages/container/$PACKAGE" --jq .id 2>&1); then
-            if [[ "$out" == *"HTTP 404"* ]]; then
-              echo "Package $PACKAGE not found, skipping"
-              exit 0
-            fi
-            echo "$out" >&2
-            exit 1
-          fi
-          versions=$(gh api --paginate "$API?per_page=100" --jq '.[] | [.created_at, .id, (.metadata.container.tags | join(","))] | @tsv')
-          cutoff=$(date -u -d "-$MIN_AGE_DAYS days" +%Y-%m-%dT%H:%M:%SZ)
-          echo "$versions" | sort -r | tail -n +"$((KEEP + 1))" | while IFS=$'\t' read -r created id tags; do
-            [[ -n "$id" ]] || continue
-            if [[ ",$tags," == *",branch-"* ]]; then
-              echo "Keeping $PACKAGE version $id ($created, $tags): used by a long-lived branch"
-            elif [[ "$created" > "$cutoff" ]]; then
-              echo "Keeping $PACKAGE version $id ($created, $tags): younger than $MIN_AGE_DAYS days"
-            else
-              if [[ "$DRY_RUN" == "true" ]]; then
-                echo "Would delete $PACKAGE version $id ($created, $tags)"
-              else
-                echo "Deleting $PACKAGE version $id ($created, $tags)"
-                gh api -X DELETE "$API/$id"
-              fi
-            fi
-          done
+        run: bash .github/scripts/clean-ghcr-test-images.sh
         shell: bash
