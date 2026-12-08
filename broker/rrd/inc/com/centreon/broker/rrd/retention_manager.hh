@@ -89,8 +89,25 @@ struct retention_config {
 class retention_manager {
  public:
   using clock = std::chrono::steady_clock;
-  using key =
-      std::pair<uint64_t /* metric_id or index_id */, bool /* is_status */>;
+  /**
+   * @brief A metric or a status: the RRD file and the buffer it designates.
+   */
+  struct key {
+    uint64_t id;  ///< metric_id, or index_id for a status.
+    bool is_status;
+
+    bool operator==(const key& other) const {
+      return id == other.id && is_status == other.is_status;
+    }
+    bool operator!=(const key& other) const { return !(*this == other); }
+    bool operator<(const key& other) const {
+      return std::tie(id, is_status) < std::tie(other.id, other.is_status);
+    }
+    template <typename H>
+    friend H AbslHashValue(H h, const key& k) {
+      return H::combine(std::move(h), k.id, k.is_status);
+    }
+  };
 
   /**
    * @brief Parameters of the RRD file of a metric or a status, kept with its
@@ -185,7 +202,7 @@ class retention_manager {
   /// After a failed write of a buffer file, no other one before this time.
   clock::time_point _next_spill ABSL_GUARDED_BY(_data_m);
 
-  /// The file being merged (see file_lock).
+  /// The file being merged (see merge_guard).
   absl::Mutex _merging_m;
   std::optional<key> _merging ABSL_GUARDED_BY(_merging_m);
 
@@ -251,22 +268,22 @@ class retention_manager {
   };
 
   /**
-   * @class file_lock
+   * @class merge_guard
    * @brief While it lives, no merge runs on the file of a metric or status:
    * its constructor waits for the end of the merge of this file if one runs.
    */
-  class ABSL_SCOPED_LOCKABLE file_lock {
+  class ABSL_SCOPED_LOCKABLE merge_guard {
     retention_manager* const _mgr;
     const key _key;
 
     bool _file_free() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mgr->_merging_m);
 
    public:
-    file_lock(retention_manager* mgr, const key& k)
+    merge_guard(retention_manager* mgr, const key& k)
         ABSL_EXCLUSIVE_LOCK_FUNCTION(mgr->_merging_m);
-    ~file_lock() noexcept ABSL_UNLOCK_FUNCTION();
-    file_lock(const file_lock&) = delete;
-    file_lock& operator=(const file_lock&) = delete;
+    ~merge_guard() noexcept ABSL_UNLOCK_FUNCTION();
+    merge_guard(const merge_guard&) = delete;
+    merge_guard& operator=(const merge_guard&) = delete;
   };
 
   retention_manager(const retention_config& config,

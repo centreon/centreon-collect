@@ -230,8 +230,8 @@ template <typename T>
 const std::string& stream<T>::_path(const retention_manager::key& k) {
   auto [it, inserted] = _paths.try_emplace(k);
   if (inserted)
-    it->second = ((k.second ? _status_path : _metrics_path) /
-                  fmt::format("{}.rrd", k.first))
+    it->second = ((k.is_status ? _status_path : _metrics_path) /
+                  fmt::format("{}.rrd", k.id))
                      .string();
   return it->second;
 }
@@ -262,7 +262,7 @@ void stream<T>::_write_point(const retention_manager::key& k,
   const std::string& path = _path(k);
   /* Without buffer, no merge runs and none can start during this write: only
    * this stream creates buffers. */
-  std::optional<retention_manager::file_lock> lock;
+  std::optional<retention_manager::merge_guard> lock;
   if (_retention->has_buffers())
     lock.emplace(_retention.get(), k);
   switch (_retention->route(k, p.time)) {
@@ -287,7 +287,7 @@ void stream<T>::_write_point(const retention_manager::key& k,
     _backend.open(path, params.rrd_len, p.time - 1, params.interval,
                   params.value_type);
   }
-  std::string value = rrd_value(p.value, params.value_type, k.second);
+  std::string value = rrd_value(p.value, params.value_type, k.is_status);
   SPDLOG_LOGGER_TRACE(_logger, "RRD: update '{}' with {}:{}", path, p.time,
                       value);
   update_result result = _backend.update(p.time, value);
@@ -380,7 +380,7 @@ void stream<T>::_process_status(const Status& s) {
  */
 template <typename T>
 void stream<T>::_remove(const retention_manager::key& k) {
-  retention_manager::file_lock lock(_retention.get(), k);
+  retention_manager::merge_guard lock(_retention.get(), k);
   _retention->remove(k);
   _backend.remove(_path(k));
   _paths.erase(k);
