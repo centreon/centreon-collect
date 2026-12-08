@@ -231,10 +231,13 @@ class retention_manager {
                        const std::vector<double>& values,
                        const std::optional<retention_point>& primer);
   static std::string _rebuild_hint(const key& k);
-  bool _read_disk(const key& k,
-                  file_params* params,
-                  std::vector<retention_point>* points,
-                  std::optional<retention_point>* primer);
+  /// The content of a buffer file.
+  struct disk_buffer {
+    file_params params;
+    std::vector<retention_point> points;
+    std::optional<retention_point> primer;
+  };
+  std::optional<disk_buffer> _read_disk(const key& k);
   void _load() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
 
  public:
@@ -317,10 +320,14 @@ class retention_manager {
   void stop();
   void statistics(nlohmann::json& tree) const;
 
-  static bool read_header(const std::filesystem::path& path,
-                          bool is_status,
-                          uint32_t* interval,
-                          size_t* points);
+  /// What the header of a buffer file gives without loading its points.
+  struct buffer_header {
+    uint32_t interval = 0;  ///< The last interval present.
+    size_t points = 0;
+  };
+  static std::optional<buffer_header> read_header(
+      const std::filesystem::path& path,
+      bool is_status);
 
   /* For the tests. */
   size_t buffer_points(const key& k) const;
