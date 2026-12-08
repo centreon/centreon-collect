@@ -20,6 +20,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+
 #include "com/centreon/broker/rrd/internal.hh"
 #include "test_rrd_files.hh"
 
@@ -68,8 +70,11 @@ class rrd_stream_retention_test : public ::testing::Test {
     ASSERT_EQ(_stream->write(m), 1);
   }
 
+  /** A rebuild message of metric 1 (index 10); the points have the status 0
+   * unless statuses gives them one. */
   void _rebuild(RebuildMessage_State state,
-                const std::vector<std::pair<uint64_t, double>>& pts = {}) {
+                const std::vector<std::pair<uint64_t, double>>& pts = {},
+                const std::vector<uint32_t>& statuses = {}) {
     auto r = std::make_shared<storage::pb_rebuild_message>();
     r->mut_obj().set_state(state);
     if (state == RebuildMessage_State_DATA) {
@@ -77,11 +82,11 @@ class rrd_stream_retention_test : public ::testing::Test {
       ts.set_data_source_type(0);
       ts.set_check_interval(interval);
       ts.set_rrd_retention(86400);
-      for (auto& [t, v] : pts) {
+      for (size_t i = 0; i < pts.size(); ++i) {
         Point* p = ts.add_pts();
-        p->set_ctime(t);
-        p->set_value(v);
-        p->set_status(0);
+        p->set_ctime(pts[i].first);
+        p->set_value(pts[i].second);
+        p->set_status(statuses.empty() ? 0 : statuses[i]);
       }
     } else
       (*r->mut_obj().mutable_metric_to_index_id())[1] = 10;
@@ -180,6 +185,27 @@ TEST_F(rrd_stream_retention_test, rebuild_postpones_points) {
   auto rows = fetch(_rrd(1), t0, t0 + 660, 60);
   ASSERT_EQ(rows[t0 + 600], 5);
   ASSERT_EQ(rows[t0 + 660], 7);
+}
+
+/* A rebuild writes an unknown status as U, as a direct write does: the status
+ * graph has a hole there instead of the previous state spread over it. */
+TEST_F(rrd_stream_retention_test, rebuild_writes_unknown_status) {
+  _open();
+  _rebuild(RebuildMessage_State_START);
+  std::vector<std::pair<uint64_t, double>> pts;
+  std::vector<uint32_t> statuses;
+  for (uint64_t i = 1; i <= 10; ++i) {
+    pts.emplace_back(t0 + i * 60, 5);
+    statuses.push_back(i >= 5 && i <= 7 ? 3 : 0);
+  }
+  _rebuild(RebuildMessage_State_DATA, pts, statuses);
+  _rebuild(RebuildMessage_State_END);
+
+  auto rows = fetch(_status.path() / "10.rrd", t0, t0 + 600, 60);
+  ASSERT_EQ(rows[t0 + 240], 100);
+  for (uint64_t i = 5; i <= 7; ++i)
+    ASSERT_TRUE(std::isnan(rows[t0 + i * 60])) << "row " << i;
+  ASSERT_EQ(rows[t0 + 480], 100);
 }
 
 /* A graph removed during its rebuild is no longer rebuilt: its next points
