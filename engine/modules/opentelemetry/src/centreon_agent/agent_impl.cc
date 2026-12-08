@@ -708,13 +708,19 @@ void agent_impl<bireactor_class>::shutdown() {
 }
 
 /**
- * @brief static method used to shutdown all connections
+ * @brief static method used to shutdown all connections of this class
+ * The instance containers are shared by accepted and reverse connections: an
+ * otl server shutdown must not cut the reverse ones.
  *
  * @tparam bireactor_class
  */
 template <class bireactor_class>
 void agent_impl<bireactor_class>::shutdown_all() {
-  _apply_to_all([](const agent_impl_base::pointer& conn) { conn->shutdown(); });
+  _apply_to_all([](const agent_impl_base::pointer& conn) {
+    if (std::dynamic_pointer_cast<agent_impl<bireactor_class>>(conn)) {
+      conn->shutdown();
+    }
+  });
 }
 
 /**

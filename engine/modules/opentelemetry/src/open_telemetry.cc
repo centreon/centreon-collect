@@ -361,11 +361,13 @@ void open_telemetry::unload(const std::shared_ptr<spdlog::logger>& logger) {
 }
 
 /**
- * @brief shutdown grpc server and stop second timer
+ * @brief shutdown grpc server, reverse connections and stop second timer
  *
  */
 void open_telemetry::_shutdown() {
   _shutdown_otl_server();
+  // its destructor shuts down the reverse connections
+  _agent_reverse_client.reset();
   _agent_stats->stop_send_timer();
   _minute_timer.cancel();
 }

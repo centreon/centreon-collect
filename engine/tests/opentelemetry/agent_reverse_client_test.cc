@@ -16,6 +16,7 @@
  * For more information : contact@centreon.com
  */
 
+#include <grpcpp/grpcpp.h>
 #include <gtest/gtest.h>
 
 #include "com/centreon/engine/host.hh"
@@ -30,6 +31,8 @@
 #include "com/centreon/engine/modules/opentelemetry/centreon_agent/agent_reverse_client.hh"
 #include "com/centreon/engine/modules/opentelemetry/centreon_agent/to_agent_connector.hh"
 #include "com/centreon/engine/modules/opentelemetry/centreon_agent/agent_impl.hh"
+#include "com/centreon/engine/modules/opentelemetry/centreon_agent/agent_service.hh"
+#include "centreon_agent/agent.grpc.pb.h"
 
 using namespace com::centreon::engine::modules::opentelemetry;
 using namespace com::centreon::engine::modules::opentelemetry::centreon_agent;
@@ -257,4 +260,88 @@ TEST(agent_reverse_client, one_reconnection_per_failure) {
   // first one. Duplicated reconnections bring it after 1 or 2 delays.
   ASSERT_GE(to_test->start_time(3) - to_test->start_time(0),
             reconnect_delay * 5 / 2);
+}
+
+/**
+ * @brief agent side of a reversed connection: it accepts the stream of Engine,
+ * identifies itself and reads until Engine cuts the stream
+ */
+class fake_reverse_agent final
+    : public com::centreon::agent::ReversedAgentService::Service {
+  absl::Mutex _m;
+  bool _connected ABSL_GUARDED_BY(_m) = false;
+  bool _ended ABSL_GUARDED_BY(_m) = false;
+
+ public:
+  ::grpc::Status Import(
+      ::grpc::ServerContext*,
+      ::grpc::ServerReaderWriter<com::centreon::agent::MessageFromAgent,
+                                 com::centreon::agent::MessageToAgent>* stream)
+      override {
+    com::centreon::agent::MessageFromAgent init;
+    init.mutable_init()->set_host("test_host");
+    stream->Write(init);
+    {
+      absl::MutexLock l(&_m);
+      _connected = true;
+    }
+    com::centreon::agent::MessageToAgent msg;
+    while (stream->Read(&msg)) {
+    }
+    absl::MutexLock l(&_m);
+    _ended = true;
+    return ::grpc::Status::OK;
+  }
+
+  bool wait_connected(std::chrono::milliseconds timeout) {
+    absl::MutexLock l(&_m);
+    return _m.AwaitWithTimeout(absl::Condition(&_connected),
+                               absl::FromChrono(timeout));
+  }
+
+  bool wait_ended(std::chrono::milliseconds timeout) {
+    absl::MutexLock l(&_m);
+    return _m.AwaitWithTimeout(absl::Condition(&_ended),
+                               absl::FromChrono(timeout));
+  }
+};
+
+/**
+ * @brief the otl server shuts down the connections it has accepted, on reload
+ * and unload. Accepted and reverse connections share the same instance
+ * containers: the reverse ones must stay connected.
+ */
+TEST(agent_reverse_client, shutdown_all_accepted_keeps_reverse_connections) {
+  fake_reverse_agent agent;
+  int port = 0;
+  ::grpc::ServerBuilder builder;
+  builder.AddListeningPort("127.0.0.1:0", ::grpc::InsecureServerCredentials(),
+                           &port);
+  builder.RegisterService(&agent);
+  std::unique_ptr<::grpc::Server> server = builder.BuildAndStart();
+  ASSERT_TRUE(server);
+
+  agent_stat::pointer stats = std::make_shared<agent_stat>(g_io_context);
+  std::shared_ptr<to_agent_connector> connector = to_agent_connector::load(
+      std::make_shared<grpc_config>(fmt::format("127.0.0.1:{}", port), false),
+      g_io_context, std::make_shared<agent_config>(60, 100, 10),
+      [](const metric_request_ptr&) {}, spdlog::default_logger(), stats);
+
+  ASSERT_TRUE(agent.wait_connected(std::chrono::seconds(10)));
+
+  agent_service::shutdown_all_accepted();
+  // a shutdown cancels the stream at once: one second is enough to see it
+  bool cut_by_accepted_shutdown = agent.wait_ended(std::chrono::seconds(1));
+
+  // control: shutting down the connector itself does end the stream
+  connector->shutdown();
+  bool cut_by_connector_shutdown = agent.wait_ended(std::chrono::seconds(10));
+
+  // the init received by Engine queued a configuration computation
+  com::centreon::engine::command_manager::instance().execute();
+  server->Shutdown(std::chrono::system_clock::now() + std::chrono::seconds(5));
+
+  ASSERT_FALSE(cut_by_accepted_shutdown)
+      << "shutdown of accepted connections cut a reverse connection";
+  ASSERT_TRUE(cut_by_connector_shutdown);
 }
