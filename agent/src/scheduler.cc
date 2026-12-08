@@ -17,6 +17,7 @@
  */
 
 #include "scheduler.hh"
+#include <memory>
 #include "check.hh"
 #include "check_cpu.hh"
 #include "check_health.hh"
@@ -284,6 +285,14 @@ void scheduler::_start_waiting_check() {
   std::vector<std::pair<const check::pointer, uint64_t>> save_defer_checks;
   time_point now = std::chrono::system_clock::now();
   const time_t now_t = std::chrono::system_clock::to_time_t(now);
+  while (!_event_handler_queue.empty() &&
+         _active_check < _conf->config().max_concurrent_checks()) {
+    std::shared_ptr<check> event_to_execute = _event_handler_queue.front();
+    SPDLOG_LOGGER_DEBUG(_logger, "execute event handler for service '{}'",
+                        event_to_execute->get_service_description());
+    _event_handler_queue.pop_front();
+    _start_check(event_to_execute);
+  }
   if (!_waiting_check_queue.empty()) {
     for (check_queue::iterator to_check = _waiting_check_queue.begin();
          !_waiting_check_queue.empty() &&
@@ -386,6 +395,7 @@ void scheduler::on_engine_request(const engine_to_agent_request_ptr& request) {
  */
 void scheduler::update(const engine_to_agent_request_ptr& conf) {
   _waiting_check_queue.clear();
+  _event_handler_queue.clear();
   event_handler_enable::instance().reset();
   event_handler_enable::instance().set(0, 0,
                                        conf->config().event_handler_enabled());
@@ -1226,7 +1236,7 @@ void scheduler::_run_event_handler(const std::string& command_line,
         std::make_shared<checks_statistics>(), _credentials_decrypt,
         command_line, [](const std::string&, const std::shared_ptr<check>&) {});
     event_handler_check->set_event_handler_checker(true);
-    _insert_in_queue(event_handler_check);
+    _event_handler_queue.emplace_back(event_handler_check);
   } catch (const std::exception& e) {
     SPDLOG_LOGGER_ERROR(_logger,
                         "service {}: event handler won't be executed: {}",

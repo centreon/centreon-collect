@@ -301,9 +301,10 @@ check_network::check_network(
     } else if (key == "critical-state") {
       _status_to_critical = _parse_states(key, val);
     } else if (key != "timeout" && !_parse_threshold(key, val)) {
-      SPDLOG_LOGGER_WARN(
-          _logger, "service {}, command {}: unknown parameter: {}",
-          get_service(), get_command_name(), member_iter->name.GetString());
+      SPDLOG_LOGGER_WARN(_logger,
+                         "service {}, command {}: unknown parameter: {}",
+                         get_service_description(), get_command_name(),
+                         member_iter->name.GetString());
     }
   }
 }
@@ -459,7 +460,7 @@ void check_network::start_check(const duration& timeout) {
   } catch (const std::exception& e) {
     SPDLOG_LOGGER_DEBUG(
         _logger, "service {}, command {}: first network measure failed: {}",
-        get_service(), get_command_name(), e.what());
+        get_service_description(), get_command_name(), e.what());
     asio::post(*_io_context, [me = shared_from_this(), start_check_index,
                               err = std::string(e.what())]() {
       me->on_completion(
@@ -486,7 +487,7 @@ void check_network::_measure_timer_handler(
     if (err != asio::error::operation_aborted) {
       SPDLOG_LOGGER_WARN(
           _logger, "service {}, command {}: network measure timer failed: {}",
-          get_service(), get_command_name(), err.message());
+          get_service_description(), get_command_name(), err.message());
     }
     return;
   }
@@ -500,7 +501,7 @@ void check_network::_measure_timer_handler(
   } catch (const std::exception& e) {
     SPDLOG_LOGGER_DEBUG(
         _logger, "service {}, command {}: second network measure failed: {}",
-        get_service(), get_command_name(), e.what());
+        get_service_description(), get_command_name(), e.what());
     status = e_status::unknown;
     output = fmt::format("{}: {}", status_label[status], e.what());
     perfs.clear();
@@ -559,7 +560,8 @@ e_status check_network::compute(const network_snapshot& first_measure,
       SPDLOG_LOGGER_DEBUG(_logger,
                           "service {}, command {}: network interface '{}' "
                           "appeared during the measure, no rate this time",
-                          get_service(), get_command_name(), current.name);
+                          get_service_description(), get_command_name(),
+                          current.name);
       continue;
     }
     const interface_counters& before = previous->second;
@@ -623,7 +625,7 @@ e_status check_network::compute(const network_snapshot& first_measure,
   SPDLOG_LOGGER_DEBUG(_logger,
                       "service {}, command {}: {} of {} network interfaces "
                       "kept by the filters, {} present in both measures",
-                      get_service(), get_command_name(),
+                      get_service_description(), get_command_name(),
                       second_measure.get_interfaces().size(),
                       second_measure.get_nb_rows(), results.size());
 

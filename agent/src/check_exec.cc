@@ -189,8 +189,9 @@ void check_exec::on_completion(unsigned running_index,
         "service {} (host_id={}, service_id={}) cmd: {}: late process result "
         "ignored, run {} already completed by timeout (current run index {}), "
         "exit_code={}, exit_status={}",
-        get_service(), get_host_id(), get_service_id(), get_command_name(),
-        running_index, _get_running_check_index(), exit_code, exit_status);
+        get_service_description(), get_host_id(), get_service_id(),
+        get_command_name(), running_index, _get_running_check_index(),
+        exit_code, exit_status);
     return;
   }
 

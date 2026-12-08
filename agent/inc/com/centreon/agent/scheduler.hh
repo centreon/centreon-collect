@@ -61,6 +61,8 @@ class scheduler : public std::enable_shared_from_this<scheduler> {
       absl::btree_map<uint64_t /*number of steps*/, check::pointer>;
 
   check_queue _waiting_check_queue;
+
+  std::list<check::pointer> _event_handler_queue;
   // running check counter that must not exceed max_concurrent_check
   unsigned _active_check = 0;
   bool _alive = true;
