@@ -19,7 +19,6 @@
 #ifndef CC_RRD_PRECOMP_HH
 #define CC_RRD_PRECOMP_HH
 
-#include <condition_variable>
 #include <ctime>
 #include <deque>
 #include <filesystem>

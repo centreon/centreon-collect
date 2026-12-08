@@ -261,7 +261,11 @@ void stream<T>::_write_point(const retention_manager::key& k,
                              const retention_manager::file_params& params,
                              const retention_point& p) {
   const std::string& path = _path(k);
-  retention_manager::file_lock lock(_retention.get(), k);
+  /* Without buffer, no merge runs and none can start during this write: only
+   * this stream creates buffers. */
+  std::optional<retention_manager::file_lock> lock;
+  if (_retention->has_buffers())
+    lock.emplace(_retention.get(), k);
   switch (_retention->route(k, p.time)) {
     case retention_manager::route_decision::duplicate:
       SPDLOG_LOGGER_ERROR(_logger,
