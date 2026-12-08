@@ -1391,12 +1391,12 @@ jobs:
         env:
           GH_REF_NAME: ${{ github.ref_name }}
         run: |
-          mapfile -t cache_keys < <(gh cache list --ref "refs/heads/$GH_REF_NAME" --json key -q '.[] | .key')
-          echo $cache_keys
-          while read row; do
-            gh cache delete $row
-            echo "Cache $row was deleted."
-          done <<< "$cache_keys"
+          mapfile -t cache_keys < <(gh cache list --ref "refs/heads/$GH_REF_NAME" --limit 1000 --json key -q '.[] | .key')
+          echo "${#cache_keys[@]} cache(s) to delete"
+          for key in "${cache_keys[@]}"; do
+            gh cache delete "$key" --ref "refs/heads/$GH_REF_NAME"
+            echo "Cache $key was deleted."
+          done
         shell: bash
 
   create-jira-nightly-ticket:
