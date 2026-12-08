@@ -80,10 +80,8 @@ class backend {
   backend(backend const& b) = delete;
   virtual ~backend() noexcept = default;
   backend& operator=(backend const& b) = delete;
-  virtual void begin() = 0;
   virtual void clean() = 0;
   virtual void close() = 0;
-  virtual void commit() = 0;
   virtual void open(const std::string& filename) = 0;
   virtual void open(const std::string& filename,
                     uint32_t length,

@@ -35,10 +35,8 @@ TEST(RRDLib, Simple) {
   ofs.open("/tmp/rrd_test_file");
   ofs.close();
   ASSERT_NO_THROW(lib.open("/tmp/rrd_test_file", 3600, 200, 1));
-  lib.begin();
   lib.update(200, "3.2989");
   lib.update(-1, "3.2989");
-  lib.commit();
   lib.close();
   lib.remove("/tmp/dsajadsllkhdalk");
   lib.remove("/tmp/rrd_test_file");

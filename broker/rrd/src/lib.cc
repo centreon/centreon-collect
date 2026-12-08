@@ -44,13 +44,6 @@ lib::lib(std::filesystem::path tmpl_path, uint32_t cache_size)
     : _creator(std::move(tmpl_path), cache_size) {}
 
 /**
- *  @brief Initiates the bulk load of multiple commands.
- *
- *  With the librrd backend, this method does nothing.
- */
-void lib::begin() {}
-
-/**
  *  Clean the template cache.
  */
 void lib::clean() {
@@ -63,13 +56,6 @@ void lib::clean() {
 void lib::close() {
   _filename.clear();
 }
-
-/**
- *  @brief Commit transaction started with begin().
- *
- *  With the librrd backend, the method does nothing.
- */
-void lib::commit() {}
 
 /**
  *  Open a RRD file which already exists.
@@ -136,14 +122,6 @@ void lib::remove(const std::string& filename) {
  */
 update_result lib::update(time_t t, const std::string& value) {
   update_result result;
-  // Build argument string.
-  if (value == "") {
-    SPDLOG_LOGGER_ERROR(_logger,
-                        "RRD: ignored update non-float value '{}' in file '{}'",
-                        value, _filename);
-    return result;
-  }
-
   std::string arg(fmt::format("{}:{}", t, value));
 
   // Set argument table.

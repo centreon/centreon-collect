@@ -53,10 +53,8 @@ class lib : public backend {
   lib(lib const& l) = delete;
   ~lib() = default;
   lib& operator=(lib const& l) = delete;
-  void begin() override;
   void clean() override;
   void close() override;
-  void commit() override;
   void open(const std::string& filename) override;
   void open(const std::string& filename,
             uint32_t length,
