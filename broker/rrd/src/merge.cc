@@ -253,7 +253,7 @@ merge_result merge_into_rrd(
   struct stat file_stat;
   if (::stat(request.rrd_path.c_str(), &file_stat)) {
     // No file: it is created from the points.
-    uint32_t interval = request.interval ? request.interval : 60;
+    uint32_t interval = effective_interval(request.interval);
     time_t start;
     std::vector<std::string> updates =
         temp_updates(pts, std::nullopt, interval, request.value_type,
