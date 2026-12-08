@@ -651,6 +651,8 @@ jobs:
             arch: arm64
           - distrib: noble
             arch: amd64
+          - distrib: noble
+            arch: arm64
 
     name: deliver ${{ matrix.distrib }} ${{ matrix.arch }} (pulp)
     permissions:
