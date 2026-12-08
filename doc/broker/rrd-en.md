@@ -265,7 +265,7 @@ sequenceDiagram
         S->>R: add(k, params, p, 0, rebuilding = true)
     else
         S->>S: _write_point(k, params, p)
-        Note over S,R: file_lock(k) if a buffer exists: waits for the end of a merge of this file
+        Note over S,R: merge_guard(k) if a buffer exists: waits for the end of a merge of this file
         S->>R: route(k, t)
         alt duplicate (t == known L)
             S-->>S: ERROR "ignored update error"
@@ -363,7 +363,7 @@ sequenceDiagram
 
 ### 5.3 Removal
 
-`RemoveGraphsMessage` (list of metrics and indexes) and the old `remove_graph` remove the file and the retention of each identifier (`stream::_remove()`): the `file_lock` is taken (waiting for the end of a merge of this file), the buffer and its `.prot` are removed, then the RRD file (`FORGET` first with rrdcached). `remove_graph` also removes the identifier from the running rebuilds.
+`RemoveGraphsMessage` (list of metrics and indexes) and the old `remove_graph` remove the file and the retention of each identifier (`stream::_remove()`): the `merge_guard` is taken (waiting for the end of a merge of this file), the buffer and its `.prot` are removed, then the RRD file (`FORGET` first with rrdcached). `remove_graph` also removes the identifier from the running rebuilds.
 
 ## 6. Retention: the problem and the principles
 
@@ -512,9 +512,9 @@ flowchart TD
 
 ### 8.2 Mutual exclusion with writes
 
-A write and a merge of the same file never overlap. The merge sets `_merging` (the identifier being merged) under `_merging_m` when it starts on the pool, not when it is posted. The `file_lock` of the stream takes `_merging_m` (`absl::Mutex`, `LockWhen`) once the target file is no longer being merged; it keeps the mutex during the whole write, so a merge that starts also waits for the end of the write in progress. `_merging` is annotated `ABSL_GUARDED_BY(_merging_m)` and `file_lock` is an annotated scoped lock: clang with `-Wthread-safety` checks that `_merging` is never read or written outside the lock.
+A write and a merge of the same file never overlap. The merge sets `_merging` (the identifier being merged) under `_merging_m` when it starts on the pool, not when it is posted. The `merge_guard` of the stream takes `_merging_m` (`absl::Mutex`, `LockWhen`) once the target file is no longer being merged; it keeps the mutex during the whole write, so a merge that starts also waits for the end of the write in progress. `_merging` is annotated `ABSL_GUARDED_BY(_merging_m)` and `merge_guard` is an annotated scoped lock: clang with `-Wthread-safety` checks that `_merging` is never read or written outside the lock.
 
-Without any buffer (`has_buffers()`, atomic counter `_buffer_count`), the stream takes no `file_lock`: no merge runs, and none can start during the write, since only the stream creates buffers. For the same reason, `route()` answers "direct write" and `written()` does nothing without taking `_data_m`. The usual case, without late point, thus takes no lock of the retention.
+Without any buffer (`has_buffers()`, atomic counter `_buffer_count`), the stream takes no `merge_guard`: no merge runs, and none can start during the write, since only the stream creates buffers. For the same reason, `route()` answers "direct write" and `written()` does nothing without taking `_data_m`. The usual case, without late point, thus takes no lock of the retention.
 
 ```mermaid
 sequenceDiagram
@@ -522,13 +522,13 @@ sequenceDiagram
     participant P as pool thread
     participant M as _merging_m
     P->>M: _merging = k (merge of k)
-    F->>M: file_lock(k): _merging == k, wait
+    F->>M: merge_guard(k): _merging == k, wait
     Note over F: the stream is blocked,<br/>the next events stay<br/>in the muxer, unacknowledged
     P->>P: FLUSH, rrd_create --source, fsync, rename
     P->>M: _merging = empty, Unlock
     M-->>F: wake up (condition of LockWhen evaluated again)
     F->>F: route, write in the merged file
-    F->>M: end of the file_lock
+    F->>M: end of the merge_guard
 ```
 
 The blocking happens only if a point targets the file during its merge, and lasts at most the remaining time of this merge. A write to another file goes through without waiting. The alternative, keeping these events in RAM and acknowledging them, would lose them at a clean stop.
@@ -634,7 +634,7 @@ flowchart TD
     OK -->|no| F1["memory points put back first<br/>retry delay, failure counted"]
 ```
 
-If the buffer was removed before the merge started, the merge does nothing. If it is removed during the merge (`remove_graph`, START of a rebuild), the removal waits for the end of the merge under the `file_lock`, then removes the merged file; no file is created again by the `rename`.
+If the buffer was removed before the merge started, the merge does nothing. If it is removed during the merge (`remove_graph`, START of a rebuild), the removal waits for the end of the merge under the `merge_guard`, then removes the merged file; no file is created again by the `rename`.
 
 ### 9.5 Failures
 
@@ -650,7 +650,7 @@ Possible causes: corrupted RRD file, permissions, full disk, failed rrdcached `F
 | Lock | Guards |
 |---|---|
 | `retention_manager::_data_m` (`absl::Mutex`) | Buffer table, memory counter, `_busy`, `_stopping`, candidates, statistics. Never held during `merge_into_rrd()`; held while a `.prot` is written (budget, stop) and while `take_rebuilt()` reads a `.prot` |
-| `_merging_m` (`absl::Mutex`) | Identifier being merged (`_merging`); held by the `file_lock` during a whole write of the stream, if a buffer exists |
+| `_merging_m` (`absl::Mutex`) | Identifier being merged (`_merging`); held by the `merge_guard` during a whole write of the stream, if a buffer exists |
 | `cached::_socket_m` | rrdcached socket, shared by the stream (`UPDATE`) and the merge (`FLUSH`) |
 
 ## 11. Operations

@@ -265,7 +265,7 @@ sequenceDiagram
         S->>R: add(k, params, p, 0, rebuilding = true)
     else
         S->>S: _write_point(k, params, p)
-        Note over S,R: file_lock(k) s'il existe un buffer : attend la fin d'une fusion de ce fichier
+        Note over S,R: merge_guard(k) s'il existe un buffer : attend la fin d'une fusion de ce fichier
         S->>R: route(k, t)
         alt duplicate (t == L connu)
             S-->>S: ERROR « ignored update error »
@@ -363,7 +363,7 @@ sequenceDiagram
 
 ### 5.3 Suppression
 
-`RemoveGraphsMessage` (liste de métriques et d'index) et l'ancien `remove_graph` suppriment le fichier et la rétention de chaque identifiant (`stream::_remove()`) : prise du `file_lock` (attente de la fin d'une fusion de ce fichier), suppression du buffer et de son `.prot`, puis du fichier RRD (`FORGET` d'abord avec rrdcached). `remove_graph` retire aussi l'identifiant des rebuilds en cours.
+`RemoveGraphsMessage` (liste de métriques et d'index) et l'ancien `remove_graph` suppriment le fichier et la rétention de chaque identifiant (`stream::_remove()`) : prise du `merge_guard` (attente de la fin d'une fusion de ce fichier), suppression du buffer et de son `.prot`, puis du fichier RRD (`FORGET` d'abord avec rrdcached). `remove_graph` retire aussi l'identifiant des rebuilds en cours.
 
 ## 6. Rétention : le problème et les principes
 
@@ -512,9 +512,9 @@ flowchart TD
 
 ### 8.2 Exclusion avec les écritures
 
-Une écriture et une fusion du même fichier ne se croisent jamais. La fusion pose `_merging` (l'identifiant en cours) sous `_merging_m` quand elle commence sur le pool, pas quand elle est postée. Le `file_lock` du stream prend `_merging_m` (`absl::Mutex`, `LockWhen`) quand le fichier visé n'est plus en fusion ; il garde le mutex pendant toute l'écriture, donc une fusion qui commence attend aussi la fin de l'écriture en cours. `_merging` est annoté `ABSL_GUARDED_BY(_merging_m)` et `file_lock` est un verrou à portée annoté : clang avec `-Wthread-safety` vérifie que `_merging` n'est jamais lu ni écrit hors du verrou.
+Une écriture et une fusion du même fichier ne se croisent jamais. La fusion pose `_merging` (l'identifiant en cours) sous `_merging_m` quand elle commence sur le pool, pas quand elle est postée. Le `merge_guard` du stream prend `_merging_m` (`absl::Mutex`, `LockWhen`) quand le fichier visé n'est plus en fusion ; il garde le mutex pendant toute l'écriture, donc une fusion qui commence attend aussi la fin de l'écriture en cours. `_merging` est annoté `ABSL_GUARDED_BY(_merging_m)` et `merge_guard` est un verrou à portée annoté : clang avec `-Wthread-safety` vérifie que `_merging` n'est jamais lu ni écrit hors du verrou.
 
-Sans aucun buffer (`has_buffers()`, compteur atomique `_buffer_count`), le stream ne prend pas de `file_lock` : aucune fusion ne tourne, et aucune ne peut commencer pendant l'écriture, puisque seul le stream crée des buffers. Pour la même raison, `route()` répond « écriture directe » et `written()` ne fait rien sans prendre `_data_m`. Le cas courant, sans point en retard, ne prend donc aucun verrou de la rétention.
+Sans aucun buffer (`has_buffers()`, compteur atomique `_buffer_count`), le stream ne prend pas de `merge_guard` : aucune fusion ne tourne, et aucune ne peut commencer pendant l'écriture, puisque seul le stream crée des buffers. Pour la même raison, `route()` répond « écriture directe » et `written()` ne fait rien sans prendre `_data_m`. Le cas courant, sans point en retard, ne prend donc aucun verrou de la rétention.
 
 ```mermaid
 sequenceDiagram
@@ -522,13 +522,13 @@ sequenceDiagram
     participant P as thread du pool
     participant M as _merging_m
     P->>M: _merging = k (fusion de k)
-    F->>M: file_lock(k) : _merging == k, attente
+    F->>M: merge_guard(k) : _merging == k, attente
     Note over F: le stream est bloqué,<br/>les événements suivants restent<br/>dans le muxer, non acquittés
     P->>P: FLUSH, rrd_create --source, fsync, rename
     P->>M: _merging = vide, Unlock
     M-->>F: réveil (condition du LockWhen réévaluée)
     F->>F: route, écriture dans le fichier fusionné
-    F->>M: fin du file_lock
+    F->>M: fin du merge_guard
 ```
 
 Le blocage ne survient que si un point vise le fichier pendant sa fusion, et dure au plus le temps restant de cette fusion. Une écriture vers un autre fichier passe sans attendre. L'alternative de garder ces événements en RAM et de les acquitter les perdrait à un arrêt propre.
@@ -634,7 +634,7 @@ flowchart TD
     OK -->|non| F1["points de mémoire remis en tête<br/>délai de réessai, échec compté"]
 ```
 
-Si le buffer a été supprimé avant que la fusion commence, la fusion ne fait rien. S'il est supprimé pendant (`remove_graph`, START d'un rebuild), la suppression attend la fin de la fusion sous le `file_lock`, puis supprime le fichier fusionné ; aucun fichier n'est recréé par le `rename`.
+Si le buffer a été supprimé avant que la fusion commence, la fusion ne fait rien. S'il est supprimé pendant (`remove_graph`, START d'un rebuild), la suppression attend la fin de la fusion sous le `merge_guard`, puis supprime le fichier fusionné ; aucun fichier n'est recréé par le `rename`.
 
 ### 9.5 Échecs
 
@@ -650,7 +650,7 @@ Causes possibles : fichier RRD corrompu, droits, disque plein, `FLUSH` rrdcached
 | Verrou | Protège |
 |---|---|
 | `retention_manager::_data_m` (`absl::Mutex`) | Table des buffers, compteur de mémoire, `_busy`, `_stopping`, candidats, statistiques. Jamais tenu pendant `merge_into_rrd()` ; tenu pendant l'écriture d'un `.prot` (budget, arrêt) et la lecture d'un `.prot` par `take_rebuilt()` |
-| `_merging_m` (`absl::Mutex`) | Identifiant en cours de fusion (`_merging`) ; tenu par le `file_lock` pendant toute une écriture du stream, s'il existe un buffer |
+| `_merging_m` (`absl::Mutex`) | Identifiant en cours de fusion (`_merging`) ; tenu par le `merge_guard` pendant toute une écriture du stream, s'il existe un buffer |
 | `cached::_socket_m` | Socket rrdcached, partagée entre le stream (`UPDATE`) et la fusion (`FLUSH`) |
 
 ## 11. Exploitation
