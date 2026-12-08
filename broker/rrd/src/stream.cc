@@ -591,7 +591,7 @@ void stream<T>::_rebuild_data(const RebuildMessage& rm) {
   struct status_data {
     uint32_t check_interval = 60;
     uint32_t rrd_retention = 0;
-    absl::btree_map<uint64_t /*time*/, const char* /* "{}:[100,75,0]" */>
+    absl::btree_map<uint64_t /*time*/, const char* /* "{}:[100,75,0,U]" */>
         time_to_value;
   };
   using index_id_to_status_values =
@@ -602,7 +602,7 @@ void stream<T>::_rebuild_data(const RebuildMessage& rm) {
   auto fill_status_request = [&](uint64_t index_id, uint32_t check_interval,
                                  uint32_t rrd_retention,
                                  const com::centreon::broker::Point& pt) {
-    if (!index_id || pt.status() > 2)
+    if (!index_id)
       return;
     status_data& to_update = status_values[index_id];
     if (to_update.check_interval < check_interval)
@@ -620,6 +620,9 @@ void stream<T>::_rebuild_data(const RebuildMessage& rm) {
         to_update.time_to_value[pt.ctime()] = "{}:0";
         break;
       default:
+        // As in a direct write (rrd_value()): without this U, RRD would
+        // spread the previous state over the unknown period.
+        to_update.time_to_value[pt.ctime()] = "{}:U";
         break;
     }
   };
