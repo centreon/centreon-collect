@@ -50,7 +50,9 @@ declare -A children=()
 for digest in "${!keep[@]}"; do
   manifest=$(curl -fsS --retry 3 -H "Authorization: Bearer $TOKEN" -H "Accept: $ACCEPT" "https://ghcr.io/v2/centreon/$PACKAGE/manifests/$digest")
   while read -r child; do
-    [[ -n "$child" ]] && children[$child]="$digest"
+    # a malformed digest would never match a version: stop before deleting anything
+    [[ "$child" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Unexpected child digest '$child' in $PACKAGE@$digest"; exit 1; }
+    children[$child]="$digest"
   done < <(jq -r '.manifests[]?.digest' <<< "$manifest")
 done
 
