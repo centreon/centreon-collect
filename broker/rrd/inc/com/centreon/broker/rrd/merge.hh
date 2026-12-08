@@ -43,6 +43,14 @@ struct retention_point {
 };
 
 /**
+ * @brief Interval of a metric or status: without interval, it is taken as
+ * checked every 60 seconds.
+ */
+inline uint32_t effective_interval(uint32_t interval) {
+  return interval ? interval : 60;
+}
+
+/**
  * @brief What a merge needs: the points refused by RRD and the parameters to
  * create the file if it does not exist.
  */

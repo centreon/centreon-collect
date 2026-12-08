@@ -481,21 +481,32 @@ void retention_manager::_spill_if_needed() {
   for (auto& [size, k] : sizes) {
     if (points_memory() <= _config.memory_limit / 2)
       break;
-    buffer& b = _buffers[k];
-    if (!_append_to_disk(k, b.params, b.times, b.values, b.primer)) {
+    if (!_write_to_disk(k, _buffers[k])) {
       _next_spill = now + std::chrono::seconds(60);
       break;
     }
-    b.on_disk = true;
-    b.disk_points += b.times.size();
-    b.primer.reset();
-    _release_points(b);
     ++written;
   }
   SPDLOG_LOGGER_DEBUG(_logger,
                       "RRD: memory limit of the retention reached, {} buffers "
                       "written to disk, {} bytes left in memory",
                       written, _memory);
+}
+
+/**
+ * @brief Move the points in memory of a buffer to its file: the primer goes
+ * with them.
+ *
+ * @return true on success; on failure the points stay in memory.
+ */
+bool retention_manager::_write_to_disk(const key& k, buffer& b) {
+  if (!_append_to_disk(k, b.params, b.times, b.values, b.primer))
+    return false;
+  b.on_disk = true;
+  b.disk_points += b.times.size();
+  b.primer.reset();
+  _release_points(b);
+  return true;
 }
 
 /**
@@ -647,7 +658,7 @@ bool retention_manager::_eligible(const buffer& b,
              (now - b.last_activity >= settle_delay ||
               b.points() >= 4 * _config.merge_samples_threshold);
     case criterion::complete: {
-      uint32_t interval = b.params.interval ? b.params.interval : 60;
+      uint32_t interval = effective_interval(b.params.interval);
       return b.episode_end && b.newest + interval >= b.episode_end &&
              now - b.last_activity >= settle_delay;
     }
@@ -655,7 +666,7 @@ bool retention_manager::_eligible(const buffer& b,
       // A silence counts only if the stream received other events since the
       // last point: otherwise the whole flow is paused, and the episode may
       // go on when it resumes.
-      uint32_t interval = b.params.interval ? b.params.interval : 60;
+      uint32_t interval = effective_interval(b.params.interval);
       return now - b.last_activity >=
                  std::chrono::seconds(interval * activity_threshold) &&
              _events > b.events_at_activity;
@@ -694,7 +705,7 @@ void retention_manager::_scan(clock::time_point now) {
     else if (_eligible(b, criterion::complete, now))
       complete.emplace_back(b.last_activity, k);
     else if (_eligible(b, criterion::activity, now)) {
-      uint32_t interval = b.params.interval ? b.params.interval : 60;
+      uint32_t interval = effective_interval(b.params.interval);
       finished.emplace_back(
           b.last_activity + std::chrono::seconds(interval * activity_threshold),
           k);
@@ -993,10 +1004,7 @@ void retention_manager::stop() {
   for (auto& [k, b] : _buffers) {
     if (b.times.empty())
       continue;
-    if (_append_to_disk(k, b.params, b.times, b.values, b.primer)) {
-      b.on_disk = true;
-      b.disk_points += b.times.size();
-      _release_points(b);
+    if (_write_to_disk(k, b)) {
       ++written;
     } else {
       ++lost_buffers;

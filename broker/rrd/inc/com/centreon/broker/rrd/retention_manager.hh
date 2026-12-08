@@ -223,6 +223,8 @@ class retention_manager {
   bool _not_busy() const ABSL_SHARED_LOCKS_REQUIRED(_data_m) { return !_busy; }
   void _summaries(clock::time_point now) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
   void _spill_if_needed() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
+  bool _write_to_disk(const key& k, buffer& b)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
   bool _append_to_disk(const key& k,
                        const file_params& params,
                        const std::vector<uint64_t>& times,

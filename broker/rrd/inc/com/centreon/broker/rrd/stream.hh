@@ -20,6 +20,7 @@
 #define CCB_RRD_STREAM_HH
 
 #include "bbdo/rebuild_message.pb.h"
+#include "bbdo/remove_graph_message.pb.h"
 #include "bbdo/storage.pb.h"
 #include "com/centreon/broker/io/stream.hh"
 #include "com/centreon/broker/rrd/backend.hh"
@@ -77,6 +78,17 @@ class stream : public io::stream {
   void _remove(const retention_manager::key& k);
   void _end_rebuild(const retention_manager::key& k, uint64_t last_rebuilt);
   const std::string& _path(const retention_manager::key& k);
+  void _rebuild(const RebuildMessage& rm);
+  void _rebuild_start(const RebuildMessage& rm);
+  void _rebuild_end(const RebuildMessage& rm);
+  void _remove_graphs(const RemoveGraphMessage& rgm);
+
+  stream(std::filesystem::path metrics_path,
+         std::filesystem::path status_path,
+         const std::filesystem::path& backend_path,
+         uint32_t cache_size,
+         bool write_metrics,
+         bool write_status);
 
  public:
   stream(std::filesystem::path metrics_path,
