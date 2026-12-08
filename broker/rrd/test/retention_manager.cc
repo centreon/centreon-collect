@@ -169,15 +169,14 @@ TEST_F(rrd_retention_manager_test, read_header_counts_the_points) {
     m->add({2, true}, gauge, {t0 + i * 60, 2}, 0);
   m->stop();
 
-  uint32_t itv;
-  size_t points;
-  ASSERT_TRUE(retention_manager::read_header(_metrics.path() / "1.prot", false,
-                                             &itv, &points));
-  ASSERT_EQ(itv, interval);
-  ASSERT_EQ(points, 3u);
-  ASSERT_TRUE(retention_manager::read_header(_status.path() / "2.prot", true,
-                                             &itv, &points));
-  ASSERT_EQ(points, 2u);
+  auto header =
+      retention_manager::read_header(_metrics.path() / "1.prot", false);
+  ASSERT_TRUE(header);
+  ASSERT_EQ(header->interval, interval);
+  ASSERT_EQ(header->points, 3u);
+  header = retention_manager::read_header(_status.path() / "2.prot", true);
+  ASSERT_TRUE(header);
+  ASSERT_EQ(header->points, 2u);
 }
 
 /* A truncated buffer file is rejected, and removed at start. */
@@ -189,9 +188,7 @@ TEST_F(rrd_retention_manager_test, truncated_buffer_file_removed) {
   }
   auto path = _metrics.path() / "1.prot";
   std::filesystem::resize_file(path, std::filesystem::file_size(path) - 1);
-  uint32_t itv;
-  size_t points;
-  ASSERT_FALSE(retention_manager::read_header(path, false, &itv, &points));
+  ASSERT_FALSE(retention_manager::read_header(path, false));
 
   auto m = _manager();
   ASSERT_EQ(m->buffer_points({1, false}), 0u);

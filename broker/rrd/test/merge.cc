@@ -103,10 +103,9 @@ TEST(rrd_merge_format_test, sorted_unique_keeps_the_last_received) {
 }
 
 TEST(rrd_merge_format_test, unknown_before_a_gap_and_at_the_end_of_the_hour) {
-  time_t start;
-  auto updates =
+  auto [start, updates] =
       temp_updates({{t0 + 300, 1}, {t0 + 600, 2}, {t0 + 1800, 3}}, std::nullopt,
-                   interval, Metric_ValueType_GAUGE, false, true, &start);
+                   interval, Metric_ValueType_GAUGE, false, true);
   ASSERT_EQ(start, static_cast<time_t>(t0));
   std::vector<std::string> expected{
       fmt::format("{}:1.000000", t0 + 300),
@@ -118,11 +117,10 @@ TEST(rrd_merge_format_test, unknown_before_a_gap_and_at_the_end_of_the_hour) {
 /* A point less than two intervals after the previous one follows it (jitter of
  * the checks); from two intervals, the time between them is a gap. */
 TEST(rrd_merge_format_test, unknown_only_from_two_intervals) {
-  time_t start;
-  auto updates = temp_updates(
+  auto [start, updates] = temp_updates(
       {{t0 + 300, 1}, {t0 + 607, 2}, {t0 + 1206, 3}, {t0 + 1806, 4}},
       retention_point{t0 + 1, 0}, interval, Metric_ValueType_COUNTER, false,
-      false, &start);
+      false);
   ASSERT_EQ(start, static_cast<time_t>(t0 + 1 - interval));
   std::vector<std::string> expected{
       fmt::format("{}:0", t0 + 1),    fmt::format("{}:1", t0 + 300),
@@ -132,10 +130,9 @@ TEST(rrd_merge_format_test, unknown_only_from_two_intervals) {
 }
 
 TEST(rrd_merge_format_test, old_primer_is_separated_by_unknown) {
-  time_t start;
-  auto updates =
+  auto [start, updates] =
       temp_updates({{t0 + 3000, 50}}, retention_point{t0, 10}, interval,
-                   Metric_ValueType_COUNTER, false, false, &start);
+                   Metric_ValueType_COUNTER, false, false);
   ASSERT_EQ(start, static_cast<time_t>(t0 - interval));
   std::vector<std::string> expected{fmt::format("{}:10", t0),
                                     fmt::format("{}:U", t0 + 2700),

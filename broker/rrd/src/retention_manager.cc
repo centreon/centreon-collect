@@ -25,6 +25,7 @@
 #include <fstream>
 #include <limits>
 
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
@@ -42,9 +43,11 @@ namespace com::centreon::broker::rrd {
 using log_v2 = com::centreon::common::log_v2::log_v2;
 using google::protobuf::internal::WireFormatLite;
 
+namespace {
 /// Memory counted for a buffer besides its points: the buffer, its entry in
 /// the table.
-static constexpr uint64_t buffer_overhead = 256;
+constexpr uint64_t buffer_overhead = 256;
+}  // namespace
 
 /**
  * @brief Lock the file of a metric or a status, waiting for the end of its
@@ -209,22 +212,20 @@ void retention_manager::_erase(absl::flat_hash_map<key, buffer>::iterator it) {
  *
  * @param path The buffer file.
  * @param is_status True for a status buffer.
- * @param interval Set to the interval of the metric (the last one present).
- * @param points Set to the number of points.
  *
- * @return false if the file can't be read or is not a buffer file.
+ * @return The interval of the metric (the last one present) and the number of
+ * points, nothing if the file can't be read or is not a buffer file.
  */
-bool retention_manager::read_header(const std::filesystem::path& path,
-                                    bool is_status,
-                                    uint32_t* interval,
-                                    size_t* points) {
+std::optional<retention_manager::buffer_header> retention_manager::read_header(
+    const std::filesystem::path& path,
+    bool is_status) {
   int fd = ::open(path.c_str(), O_RDONLY);
   if (fd < 0)
-    return false;
+    return std::nullopt;
   absl::Cleanup closer = [fd] { ::close(fd); };
   struct stat st;
   if (::fstat(fd, &st) || st.st_size > std::numeric_limits<int>::max())
-    return false;
+    return std::nullopt;
   google::protobuf::io::FileInputStream file(fd);
   google::protobuf::io::CodedInputStream input(&file);
   // The file stream skips with lseek, which succeeds past the end of the
@@ -233,26 +234,27 @@ bool retention_manager::read_header(const std::filesystem::path& path,
 
   const int values_field = is_status ? 4 : 5;
   const size_t value_size = is_status ? 1 : sizeof(double);
-  *interval = 0;
-  *points = 0;
+  buffer_header retval;
   for (;;) {
     uint32_t tag = input.ReadTag();
     if (tag == 0)
-      return input.ConsumedEntireMessage() && file.GetErrno() == 0;
+      return input.ConsumedEntireMessage() && file.GetErrno() == 0
+                 ? std::optional<buffer_header>(retval)
+                 : std::nullopt;
     int field = WireFormatLite::GetTagFieldNumber(tag);
     auto wire_type = WireFormatLite::GetTagWireType(tag);
     if (field == 1 && wire_type == WireFormatLite::WIRETYPE_VARINT) {
-      if (!input.ReadVarint32(interval))
-        return false;
+      if (!input.ReadVarint32(&retval.interval))
+        return std::nullopt;
     } else if (field == values_field &&
                wire_type == WireFormatLite::WIRETYPE_LENGTH_DELIMITED) {
       uint32_t length;
       if (!input.ReadVarint32(&length) || length % value_size ||
           !input.Skip(length))
-        return false;
-      *points += length / value_size;
+        return std::nullopt;
+      retval.points += length / value_size;
     } else if (!WireFormatLite::SkipField(&input, tag))
-      return false;
+      return std::nullopt;
   }
 }
 
@@ -290,9 +292,8 @@ void retention_manager::_load() {
       uint64_t id;
       if (!absl::SimpleAtoi(path.stem().string(), &id))
         continue;
-      uint32_t interval;
-      size_t points;
-      if (!read_header(path, is_status, &interval, &points)) {
+      std::optional<buffer_header> header = read_header(path, is_status);
+      if (!header) {
         std::error_code size_ec;
         auto size = std::filesystem::file_size(path, size_ec);
         SPDLOG_LOGGER_ERROR(_logger,
@@ -304,9 +305,9 @@ void retention_manager::_load() {
         continue;
       }
       buffer& b = _buffers[{id, is_status}];
-      b.params.interval = interval;
+      b.params.interval = header->interval;
       b.on_disk = true;
-      b.disk_points = points;
+      b.disk_points = header->points;
       b.last_activity = now;
       b.generation = ++_next_generation;
       _memory += buffer_overhead;
@@ -437,9 +438,8 @@ retention_manager::rebuilt_points retention_manager::take_rebuilt(
   buffer& b = it->second;
   retval.params = b.params;
   if (b.on_disk) {
-    file_params params;
-    std::optional<retention_point> primer;
-    _read_disk(k, &params, &retval.points, &primer);
+    if (std::optional<disk_buffer> disk = _read_disk(k))
+      retval.points = std::move(disk->points);
     std::error_code ec;
     std::filesystem::remove(_buffer_path(k), ec);
   }
@@ -474,8 +474,8 @@ void retention_manager::_spill_if_needed() {
   for (auto& [k, b] : _buffers)
     if (!b.in_merge && !b.times.empty())
       sizes.emplace_back(_capacity(b), k);
-  std::sort(sizes.begin(), sizes.end(),
-            [](const auto& a, const auto& b) { return a.first > b.first; });
+  absl::c_sort(sizes,
+               [](const auto& a, const auto& b) { return a.first > b.first; });
 
   size_t written = 0;
   for (auto& [size, k] : sizes) {
@@ -588,15 +588,14 @@ bool retention_manager::_append_to_disk(
  * @brief Read the points of the buffer file of a metric or status. An
  * unreadable file is removed.
  *
- * @return false if the file can't be read.
+ * @return The content of the file, nothing if it can't be read.
  */
-bool retention_manager::_read_disk(const key& k,
-                                   file_params* params,
-                                   std::vector<retention_point>* points,
-                                   std::optional<retention_point>* primer) {
+std::optional<retention_manager::disk_buffer> retention_manager::_read_disk(
+    const key& k) {
   std::filesystem::path path = _buffer_path(k);
   std::error_code ec;
   auto size = std::filesystem::file_size(path, ec);
+  disk_buffer retval;
   bool ok = false;
   if (!ec) {
     std::ifstream in(path, std::ios::binary);
@@ -604,11 +603,11 @@ bool retention_manager::_read_disk(const key& k,
       StatusRetentionBatch batch;
       if (in && batch.ParseFromIstream(&in) &&
           batch.times_size() == batch.states_size()) {
-        params->interval = batch.interval();
-        params->rrd_len = batch.rrd_len();
-        points->reserve(points->size() + batch.times_size());
+        retval.params.interval = batch.interval();
+        retval.params.rrd_len = batch.rrd_len();
+        retval.points.reserve(batch.times_size());
         for (int i = 0; i < batch.times_size(); ++i)
-          points->push_back(
+          retval.points.push_back(
               {batch.times(i), static_cast<double>(batch.states(i))});
         ok = true;
       }
@@ -616,14 +615,16 @@ bool retention_manager::_read_disk(const key& k,
       MetricRetentionBatch batch;
       if (in && batch.ParseFromIstream(&in) &&
           batch.times_size() == batch.values_size()) {
-        params->interval = batch.interval();
-        params->rrd_len = batch.rrd_len();
-        params->value_type = static_cast<Metric_ValueType>(batch.value_type());
-        points->reserve(points->size() + batch.times_size());
+        retval.params.interval = batch.interval();
+        retval.params.rrd_len = batch.rrd_len();
+        retval.params.value_type =
+            static_cast<Metric_ValueType>(batch.value_type());
+        retval.points.reserve(batch.times_size());
         for (int i = 0; i < batch.times_size(); ++i)
-          points->push_back({batch.times(i), batch.values(i)});
+          retval.points.push_back({batch.times(i), batch.values(i)});
         if (batch.has_primer_time() && batch.has_primer_value())
-          *primer = retention_point{batch.primer_time(), batch.primer_value()};
+          retval.primer =
+              retention_point{batch.primer_time(), batch.primer_value()};
         ok = true;
       }
     }
@@ -635,8 +636,9 @@ bool retention_manager::_read_disk(const key& k,
         "removed: {}",
         path.string(), ec ? 0 : size, _rebuild_hint(k));
     std::filesystem::remove(path, ec);
+    return std::nullopt;
   }
-  return ok;
+  return retval;
 }
 
 /**
@@ -712,11 +714,11 @@ void retention_manager::_scan(clock::time_point now) {
     }
     ++it;
   }
-  std::sort(orphans.begin(), orphans.end());
-  std::sort(big.begin(), big.end(),
-            [](const auto& a, const auto& b) { return a.first > b.first; });
-  std::sort(complete.begin(), complete.end());
-  std::sort(finished.begin(), finished.end());
+  absl::c_sort(orphans);
+  absl::c_sort(big,
+               [](const auto& a, const auto& b) { return a.first > b.first; });
+  absl::c_sort(complete);
+  absl::c_sort(finished);
   for (auto& o : orphans)
     _candidates.emplace_back(o.second, criterion::orphan);
   for (auto& o : big)
@@ -860,16 +862,15 @@ void retention_manager::_merge(job& j) {
     request.rrd_len = j.params.rrd_len;
     request.value_type = j.params.value_type;
     if (j.on_disk) {
-      file_params disk_params;
-      std::optional<retention_point> disk_primer;
-      if (_read_disk(j.k, &disk_params, &request.points, &disk_primer)) {
+      if (std::optional<disk_buffer> disk = _read_disk(j.k)) {
+        request.points = std::move(disk->points);
         if (!j.primer)
-          j.primer = disk_primer;
+          j.primer = disk->primer;
         // A buffer known by its header only has its interval, not the rest.
         if (!request.rrd_len) {
-          request.interval = disk_params.interval;
-          request.rrd_len = disk_params.rrd_len;
-          request.value_type = disk_params.value_type;
+          request.interval = disk->params.interval;
+          request.rrd_len = disk->params.rrd_len;
+          request.value_type = disk->params.value_type;
         }
       }
     }

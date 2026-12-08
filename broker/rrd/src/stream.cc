@@ -35,8 +35,7 @@
 #include "com/centreon/broker/rrd/internal.hh"
 #include "com/centreon/common/pool.hh"
 
-using namespace com::centreon::broker;
-using namespace com::centreon::broker::rrd;
+namespace com::centreon::broker::rrd {
 
 namespace {
 
@@ -113,8 +112,6 @@ stream<T>::stream(std::filesystem::path metrics_path,
       _write_status(write_status),
       _backend(backend_path, cache_size),
       _logger{log_v2::instance().get(log_v2::RRD)} {}
-
-namespace com::centreon::broker::rrd {
 
 /**
  *  Standard constructor.
@@ -196,7 +193,6 @@ stream<cached<asio::ip::tcp::socket>>::stream(
   _backend.connect_remote("localhost", port);
   _retention = _make_retention(retention_cfg, _backend);
 }
-}  // namespace com::centreon::broker::rrd
 
 /**
  *  Read data.
@@ -761,8 +757,8 @@ void stream<T>::_rebuild_data(const RebuildMessage& rm) {
   }
 }
 
-template class com::centreon::broker::rrd::stream<lib>;
-template class com::centreon::broker::rrd::stream<
-    cached<asio::local::stream_protocol::socket>>;
-template class com::centreon::broker::rrd::stream<
-    cached<asio::ip::tcp::socket>>;
+template class stream<lib>;
+template class stream<cached<asio::local::stream_protocol::socket>>;
+template class stream<cached<asio::ip::tcp::socket>>;
+
+}  // namespace com::centreon::broker::rrd
