@@ -128,47 +128,45 @@ constexpr uint64_t gap_intervals = 2;
  * @param value_type Type of the metric.
  * @param is_status True for a status.
  * @param final_unknown Add the unknown value that ends the last hour.
- * @param start Set to the last update the new file must have before these
- * updates: one interval before the first one.
  *
- * @return The updates, as "time:value".
+ * @return The updates, as "time:value", and the last update the new file must
+ * have before them: one interval before the first one (0 without point).
  */
-std::vector<std::string> temp_updates(
-    const std::vector<retention_point>& pts,
-    const std::optional<retention_point>& primer,
-    uint32_t interval,
-    Metric_ValueType value_type,
-    bool is_status,
-    bool final_unknown,
-    time_t* start) {
-  std::vector<std::string> retval;
+temp_file_updates temp_updates(const std::vector<retention_point>& pts,
+                               const std::optional<retention_point>& primer,
+                               uint32_t interval,
+                               Metric_ValueType value_type,
+                               bool is_status,
+                               bool final_unknown) {
+  temp_file_updates retval;
   if (pts.empty())
     return retval;
-  retval.reserve(pts.size() + pts.size() / 4 + 3);
+  retval.updates.reserve(pts.size() + pts.size() / 4 + 3);
 
   uint64_t prev;
   if (primer && primer->time < pts.front().time) {
-    retval.push_back(
+    retval.updates.push_back(
         fmt::format("{}:{}", primer->time,
                     rrd_value(primer->value, value_type, is_status)));
     prev = primer->time;
-    *start = primer->time - interval;
+    retval.start = primer->time - interval;
   } else {
     prev = pts.front().time - interval;
-    *start = prev;
+    retval.start = prev;
   }
 
   for (const retention_point& p : pts) {
     if (p.time - prev >= gap_intervals * interval)
-      retval.push_back(fmt::format("{}:U", p.time - interval));
-    retval.push_back(fmt::format("{}:{}", p.time,
-                                 rrd_value(p.value, value_type, is_status)));
+      retval.updates.push_back(fmt::format("{}:U", p.time - interval));
+    retval.updates.push_back(fmt::format(
+        "{}:{}", p.time, rrd_value(p.value, value_type, is_status)));
     prev = p.time;
   }
 
   if (final_unknown) {
     uint64_t hour_end = (prev / 3600 + 1) * 3600;
-    retval.push_back(fmt::format("{}:U", std::max(hour_end, prev + interval)));
+    retval.updates.push_back(
+        fmt::format("{}:U", std::max(hour_end, prev + interval)));
   }
   return retval;
 }
@@ -254,13 +252,12 @@ merge_result merge_into_rrd(
   if (::stat(request.rrd_path.c_str(), &file_stat)) {
     // No file: it is created from the points.
     uint32_t interval = effective_interval(request.interval);
-    time_t start;
-    std::vector<std::string> updates =
+    temp_file_updates tmp =
         temp_updates(pts, std::nullopt, interval, request.value_type,
-                     request.is_status, false, &start);
-    file_creator.create_exact(tmp_path.string(), request.rrd_len, start,
+                     request.is_status, false);
+    file_creator.create_exact(tmp_path.string(), request.rrd_len, tmp.start,
                               interval, request.value_type, false, {});
-    lib::update_or_throw(tmp_path, updates);
+    lib::update_or_throw(tmp_path, tmp.updates);
     _sync_file(tmp_path, nullptr, logger);
     if (::rename(tmp_path.c_str(), request.rrd_path.c_str()))
       throw com::centreon::exceptions::msg_fmt(
@@ -299,13 +296,13 @@ merge_result merge_into_rrd(
     if (!request.is_status && (params.value_type == Metric_ValueType_COUNTER ||
                                params.value_type == Metric_ValueType_DERIVE))
       primer = request.primer;
-    time_t start;
-    std::vector<std::string> updates =
+    temp_file_updates to_merge =
         temp_updates(before, primer, params.interval, params.value_type,
-                     request.is_status, true, &start);
-    file_creator.create_exact(to_merge_path.string(), params.rrd_len, start,
-                              params.interval, params.value_type, true, {});
-    lib::update_or_throw(to_merge_path, updates);
+                     request.is_status, true);
+    file_creator.create_exact(to_merge_path.string(), params.rrd_len,
+                              to_merge.start, params.interval,
+                              params.value_type, true, {});
+    lib::update_or_throw(to_merge_path, to_merge.updates);
     file_creator.create_exact(
         tmp_path.string(), params.rrd_len, last_update, params.interval,
         params.value_type, false,

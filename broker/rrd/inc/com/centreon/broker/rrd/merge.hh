@@ -82,14 +82,21 @@ std::string rrd_value(double value,
 
 std::vector<retention_point> sorted_unique(std::vector<retention_point> pts);
 
-std::vector<std::string> temp_updates(
-    const std::vector<retention_point>& pts,
-    const std::optional<retention_point>& primer,
-    uint32_t interval,
-    Metric_ValueType value_type,
-    bool is_status,
-    bool final_unknown,
-    time_t* start);
+/**
+ * @brief The updates of a temporary file and the last update it must have
+ * before them.
+ */
+struct temp_file_updates {
+  time_t start = 0;
+  std::vector<std::string> updates;
+};
+
+temp_file_updates temp_updates(const std::vector<retention_point>& pts,
+                               const std::optional<retention_point>& primer,
+                               uint32_t interval,
+                               Metric_ValueType value_type,
+                               bool is_status,
+                               bool final_unknown);
 
 merge_result merge_into_rrd(
     const merge_request& request,
