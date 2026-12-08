@@ -1175,8 +1175,8 @@ bool engine::host_exists(uint64_t host_id) noexcept {
  *  @return  The host id or 0.
  */
 uint64_t engine::get_host_id(const std::string& name) {
-  host_map::const_iterator found{host::hosts.find(name)};
-  return found != host::hosts.end() ? found->second->host_id() : 0u;
+  const std::shared_ptr<host> hst = host::find_host(name);
+  return hst ? hst->host_id() : 0u;
 }
 
 /**
@@ -3988,8 +3988,9 @@ void host::resolve(uint32_t& w, uint32_t& e) {
   } else {
     for (service_map_unsafe::iterator it{services.begin()}, end{services.end()};
          it != end; ++it) {
-      service_map::const_iterator found{service::services.find(it->first)};
-      if (found == service::services.end() || !found->second) {
+      std::shared_ptr<service> serv =
+          service::find_service(it->first.first, it->first.second);
+      if (!serv) {
         engine_logger(log_verification_error, basic)
             << "Error: Host '" << name() << "' has a service '"
             << it->first.second << "' that does not exist!";
@@ -3998,7 +3999,7 @@ void host::resolve(uint32_t& w, uint32_t& e) {
             it->first.second);
         ++errors;
       } else {
-        it->second = found->second.get();
+        it->second = serv.get();
       }
     }
   }
