@@ -27,9 +27,7 @@
 
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <deque>
-#include <mutex>
 
 #include "com/centreon/broker/rrd/merge.hh"
 
@@ -154,6 +152,13 @@ class retention_manager {
 
   /// Events received by the stream, see event_received().
   std::atomic<uint64_t> _events;
+  /* Number of buffers, read without lock by has_buffers(). Only the stream
+   * creates buffers (add()), the merges only remove some: when the stream
+   * reads 0, it stays 0 until the stream itself adds a buffer. */
+  std::atomic<size_t> _buffer_count;
+  /* A summary is still to be logged (merges done, end of the failures):
+   * evaluate() keeps posting the jobs that log it even without buffer. */
+  std::atomic<bool> _summary_pending;
 
   mutable absl::Mutex _data_m;
   absl::flat_hash_map<key, buffer> _buffers ABSL_GUARDED_BY(_data_m);
@@ -180,10 +185,9 @@ class retention_manager {
   /// After a failed write of a buffer file, no other one before this time.
   clock::time_point _next_spill ABSL_GUARDED_BY(_data_m);
 
-  /// The file being merged, guarded by _merging_m (see file_lock).
-  std::mutex _merging_m;
-  std::condition_variable _merging_cv;
-  std::optional<key> _merging;
+  /// The file being merged (see file_lock).
+  absl::Mutex _merging_m;
+  std::optional<key> _merging ABSL_GUARDED_BY(_merging_m);
 
   std::filesystem::path _rrd_path(const key& k) const;
   std::filesystem::path _buffer_path(const key& k) const;
@@ -251,12 +255,18 @@ class retention_manager {
    * @brief While it lives, no merge runs on the file of a metric or status:
    * its constructor waits for the end of the merge of this file if one runs.
    */
-  class file_lock {
-    retention_manager* _mgr;
-    std::unique_lock<std::mutex> _lock;
+  class ABSL_SCOPED_LOCKABLE file_lock {
+    retention_manager* const _mgr;
+    const key _key;
+
+    bool _file_free() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mgr->_merging_m);
 
    public:
-    file_lock(retention_manager* mgr, const key& k);
+    file_lock(retention_manager* mgr, const key& k)
+        ABSL_EXCLUSIVE_LOCK_FUNCTION(mgr->_merging_m);
+    ~file_lock() noexcept ABSL_UNLOCK_FUNCTION();
+    file_lock(const file_lock&) = delete;
+    file_lock& operator=(const file_lock&) = delete;
   };
 
   retention_manager(const retention_config& config,
@@ -268,6 +278,13 @@ class retention_manager {
   ~retention_manager() noexcept;
 
   void event_received() { ++_events; }
+  /**
+   * @brief Tell if a buffer exists, without lock. Called by the stream only:
+   * false stays false until it adds a buffer itself (see _buffer_count).
+   */
+  bool has_buffers() const {
+    return _buffer_count.load(std::memory_order_acquire) != 0;
+  }
   route_decision route(const key& k, uint64_t time) const;
   void written(const key& k, uint64_t time);
   void add(const key& k,

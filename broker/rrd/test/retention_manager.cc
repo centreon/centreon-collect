@@ -118,6 +118,48 @@ TEST_F(rrd_retention_manager_test, route_from_the_last_refusal) {
   ASSERT_EQ(m->route({1, true}, t0), retention_manager::route_decision::write);
 }
 
+/* has_buffers() follows the buffers, those found on disk at start included. */
+TEST_F(rrd_retention_manager_test, has_buffers_follows_the_buffers) {
+  {
+    auto m = _manager();
+    ASSERT_FALSE(m->has_buffers());
+    m->add({1, false}, gauge, {t0, 1}, 0);
+    ASSERT_TRUE(m->has_buffers());
+    m->remove({1, false});
+    ASSERT_FALSE(m->has_buffers());
+    m->add({2, false}, gauge, {t0, 1}, 0);
+  }
+  auto m = _manager();
+  ASSERT_TRUE(m->has_buffers());
+}
+
+/* Without buffer, evaluate() posts no job, except to log a summary of the
+ * last merges. */
+TEST_F(rrd_retention_manager_test, evaluate_without_buffer) {
+  auto m = _manager();
+  m->evaluate();
+  _io_context.restart();
+  ASSERT_EQ(_io_context.poll(), 0u);
+
+  m->add({1, false}, gauge, {t0 + 60, 1}, 0);
+  _now += 3600s;
+  _run(*m);
+  ASSERT_FALSE(m->has_buffers());
+
+  // The merge is not summarized yet.
+  _now += retention_manager::scan_interval;
+  m->evaluate();
+  _io_context.restart();
+  ASSERT_EQ(_io_context.poll(), 1u);
+
+  _now += retention_manager::summary_interval;
+  _run(*m);
+  _now += retention_manager::scan_interval;
+  m->evaluate();
+  _io_context.restart();
+  ASSERT_EQ(_io_context.poll(), 0u);
+}
+
 /* The header gives the exact number of points without reading them. */
 TEST_F(rrd_retention_manager_test, read_header_counts_the_points) {
   auto m = _manager();

@@ -54,9 +54,22 @@ static constexpr uint64_t buffer_overhead = 256;
  * @param k The metric or status.
  */
 retention_manager::file_lock::file_lock(retention_manager* mgr, const key& k)
-    : _mgr{mgr}, _lock{mgr->_merging_m} {
-  _mgr->_merging_cv.wait(
-      _lock, [this, &k] { return !_mgr->_merging || *_mgr->_merging != k; });
+    : _mgr{mgr}, _key{k} {
+  mgr->_merging_m.LockWhen(absl::Condition(this, &file_lock::_file_free));
+}
+
+/**
+ * @brief Destructor: merges can start again on the file.
+ */
+retention_manager::file_lock::~file_lock() noexcept {
+  _mgr->_merging_m.unlock();
+}
+
+/**
+ * @brief Tell if the file of the lock is not being merged.
+ */
+bool retention_manager::file_lock::_file_free() const {
+  return !_mgr->_merging || *_mgr->_merging != _key;
 }
 
 /**
@@ -80,6 +93,8 @@ retention_manager::retention_manager(
       _now{std::move(now)},
       _logger{log_v2::instance().get(log_v2::RRD)},
       _events{0},
+      _buffer_count{0},
+      _summary_pending{false},
       _memory{0},
       _next_generation{0},
       _busy{false},
@@ -182,6 +197,8 @@ void retention_manager::_erase(absl::flat_hash_map<key, buffer>::iterator it) {
   _memory -= buffer_overhead;
   _failing.erase(it->first);
   _buffers.erase(it);
+  // Release: a stream that reads 0 sees the end of the merge of this buffer.
+  _buffer_count.fetch_sub(1, std::memory_order_release);
 }
 
 /**
@@ -294,6 +311,7 @@ void retention_manager::_load() {
       _memory += buffer_overhead;
     }
   }
+  _buffer_count.store(_buffers.size(), std::memory_order_release);
   if (!_buffers.empty())
     SPDLOG_LOGGER_INFO(_logger, "RRD: {} retention buffers found on disk",
                        _buffers.size());
@@ -312,6 +330,9 @@ void retention_manager::_load() {
 retention_manager::route_decision retention_manager::route(
     const key& k,
     uint64_t time) const {
+  // The usual case: no late point, nothing to look up.
+  if (!has_buffers())
+    return route_decision::write;
   absl::ReaderMutexLock lck(_data_m);
   auto it = _buffers.find(k);
   if (it == _buffers.end() || it->second.last_update == 0 ||
@@ -327,6 +348,8 @@ retention_manager::route_decision retention_manager::route(
  * its time.
  */
 void retention_manager::written(const key& k, uint64_t time) {
+  if (!has_buffers())
+    return;
   absl::MutexLock lck(_data_m);
   auto it = _buffers.find(k);
   if (it != _buffers.end() && it->second.last_update < time)
@@ -355,6 +378,7 @@ void retention_manager::add(const key& k,
   if (created) {
     b.generation = ++_next_generation;
     _memory += buffer_overhead;
+    _buffer_count.fetch_add(1, std::memory_order_relaxed);
   }
   if (params.interval) {
     b.params.interval = params.interval;
@@ -436,7 +460,7 @@ void retention_manager::_spill_if_needed() {
   // The flat part of each buffer stays in memory when its points go to disk:
   // only the points count, otherwise a memory taken by many buffers would
   // trigger a sort and a write at each point without ever going down.
-  auto points_memory = [this] {
+  auto points_memory = [this]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m) {
     return _memory - buffer_overhead * _buffers.size();
   };
   if (points_memory() <= _config.memory_limit)
@@ -737,6 +761,10 @@ void retention_manager::_post_job() {
  * buffers every scan_interval.
  */
 void retention_manager::evaluate() {
+  // Without buffer, nothing to merge nor to scan; only a summary still to
+  // log needs a job.
+  if (!has_buffers() && !_summary_pending.load(std::memory_order_relaxed))
+    return;
   absl::MutexLock lck(_data_m);
   if (_busy || _stopping)
     return;
@@ -787,15 +815,14 @@ void retention_manager::_run_job() {
  */
 void retention_manager::_merge(job& j) {
   {
-    std::lock_guard<std::mutex> lck(_merging_m);
+    absl::MutexLock lck(_merging_m);
     _merging = j.k;
   }
+  // The file_locks waiting for this file wake up at the unlock: absl::Mutex
+  // evaluates their condition again.
   absl::Cleanup unlock = [this] {
-    {
-      std::lock_guard<std::mutex> lck(_merging_m);
-      _merging.reset();
-    }
-    _merging_cv.notify_all();
+    absl::MutexLock lck(_merging_m);
+    _merging.reset();
   };
 
   bool alive;
@@ -856,6 +883,7 @@ void retention_manager::_merge(job& j) {
                         duration.count() / 1000.0);
     ++_merges;
     ++_summary_merges;
+    _summary_pending.store(true, std::memory_order_relaxed);
     _merged_points += result.merged_points;
     _summary_points += result.merged_points;
     _merge_duration += duration;
@@ -943,6 +971,8 @@ void retention_manager::_summaries(clock::time_point now) {
     _was_failing = false;
     _next_failure_summary = clock::time_point();
   }
+  _summary_pending.store(_summary_merges != 0 || _was_failing,
+                         std::memory_order_relaxed);
 }
 
 /**
