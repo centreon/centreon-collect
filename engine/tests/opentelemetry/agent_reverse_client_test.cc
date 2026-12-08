@@ -18,12 +18,18 @@
 
 #include <gtest/gtest.h>
 
+#include "com/centreon/engine/host.hh"
+#include "com/centreon/engine/service.hh"
+
+#include "com/centreon/engine/command_manager.hh"
+
 #include "opentelemetry/proto/collector/metrics/v1/metrics_service.pb.h"
 #include "opentelemetry/proto/common/v1/common.pb.h"
 #include "opentelemetry/proto/metrics/v1/metrics.pb.h"
 
 #include "com/centreon/engine/modules/opentelemetry/centreon_agent/agent_reverse_client.hh"
 #include "com/centreon/engine/modules/opentelemetry/centreon_agent/to_agent_connector.hh"
+#include "com/centreon/engine/modules/opentelemetry/centreon_agent/agent_impl.hh"
 
 using namespace com::centreon::engine::modules::opentelemetry;
 using namespace com::centreon::engine::modules::opentelemetry::centreon_agent;
@@ -161,4 +167,94 @@ TEST(agent_reverse_client, update_config) {
   to_test.update(agent_conf);
   ASSERT_EQ(fake_connector::all_fake.size(), 1);
   ASSERT_EQ(fake_connector::all_fake.begin()->second, third_conn);
+}
+
+/**
+ * @brief to_agent_connector that records the time of each connection attempt
+ * Like Engine at module load, a configuration is pushed right after the first
+ * attempt: both its read and its write fail.
+ */
+class counting_connector : public to_agent_connector {
+  agent_config::pointer _agent_conf;
+  absl::Mutex _m;
+  std::vector<std::chrono::steady_clock::time_point> _starts
+      ABSL_GUARDED_BY(_m);
+
+ public:
+  counting_connector(const grpc_config::pointer& conf,
+                     const agent_config::pointer& agent_conf,
+                     const agent_stat::pointer& stats,
+                     std::chrono::milliseconds reconnect_delay)
+      : to_agent_connector(conf,
+                           g_io_context,
+                           agent_conf,
+                           [](const metric_request_ptr&) {},
+                           spdlog::default_logger(),
+                           stats),
+        _agent_conf(agent_conf) {
+    _reconnect_delay = reconnect_delay;
+  }
+
+  void start() override {
+    bool first;
+    {
+      absl::MutexLock l(_m);
+      first = _starts.empty();
+      _starts.push_back(std::chrono::steady_clock::now());
+    }
+    to_agent_connector::start();
+    if (first) {
+      agent_impl_base::all_agent_calc_and_send_config_if_needed(_agent_conf);
+      // run the queued configuration computation, as the engine loop does
+      com::centreon::engine::command_manager::instance().execute();
+    }
+  }
+
+  bool wait_for_starts(size_t nb, std::chrono::seconds timeout) {
+    absl::MutexLock l(_m);
+    auto enough = [this, nb]() ABSL_SHARED_LOCKS_REQUIRED(_m) {
+      return _starts.size() >= nb;
+    };
+    return _m.AwaitWithTimeout(absl::Condition(&enough),
+                               absl::FromChrono(timeout));
+  }
+
+  std::chrono::steady_clock::time_point start_time(size_t index) {
+    absl::MutexLock l(_m);
+    return _starts[index];
+  }
+};
+
+/**
+ * @brief with no agent listening, each failed connection must ask for exactly
+ * one reconnection: neither its read and write failures nor the cancellation
+ * of a replaced connection may schedule more, otherwise attempts multiply and
+ * kill the established connections
+ */
+TEST(agent_reverse_client, one_reconnection_per_failure) {
+  // a port with no listener: connections are refused
+  unsigned short port;
+  {
+    asio::ip::tcp::acceptor acceptor(
+        *g_io_context,
+        asio::ip::tcp::endpoint(asio::ip::make_address("127.0.0.1"), 0));
+    port = acceptor.local_endpoint().port();
+  }
+
+  constexpr std::chrono::milliseconds reconnect_delay(500);
+  agent_stat::pointer stats = std::make_shared<agent_stat>(g_io_context);
+  auto agent_conf = std::make_shared<agent_config>(60, 100, 10);
+  auto to_test = std::make_shared<counting_connector>(
+      std::make_shared<grpc_config>(fmt::format("127.0.0.1:{}", port), false),
+      agent_conf, stats, reconnect_delay);
+  to_test->start();
+
+  bool four_attempts = to_test->wait_for_starts(4, std::chrono::seconds(20));
+  to_test->shutdown();
+  ASSERT_TRUE(four_attempts) << "reconnections expected after failures";
+
+  // one reconnection per failure: the 4th attempt comes 3 delays after the
+  // first one. Duplicated reconnections bring it after 1 or 2 delays.
+  ASSERT_GE(to_test->start_time(3) - to_test->start_time(0),
+            reconnect_delay * 5 / 2);
 }
