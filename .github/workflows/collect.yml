@@ -1373,8 +1373,9 @@ jobs:
 
   clear-branch-cache:
     runs-on: ubuntu-26.04
-    # The delivery jobs restore the package caches: clear them only once they are done.
-    needs: [get-environment, deliver-rpm-pulp, deliver-deb-pulp]
+    # Every job restoring the run-scoped package caches must be listed here:
+    # clear them only once all are done; a failed one keeps them so a rerun works.
+    needs: [get-environment, robot-test, dockerize, dockerize-engine-broker, deliver-rpm-pulp, deliver-deb-pulp]
     env:
       GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
     if: |
