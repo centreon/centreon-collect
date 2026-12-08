@@ -322,7 +322,7 @@ void conf_session<connection_class>::answer_to_request(
   whitelist_cache wcache;
 
   e_get_otel_commands_ret ret = get_otel_commands(
-      host,
+      host, false,
       [this, &resp, &host](
           const std::string& cmd_name, const std::string& cmd_line,
           const std::string& service, [[maybe_unused]] uint64_t host_id,

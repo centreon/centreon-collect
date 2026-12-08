@@ -80,6 +80,7 @@ message AgentInfo {
   string os_name = 9;     // OTel os.name: almalinux, mint linux,...
   string arch = 10;       // OTel host.arch: amd64, arm64, x86...
   string machine_id = 11; // OTel host.id: /etc/machine-id
+  bool event_handler_managed = 12; // true if this cma version manages event handlers
 }
 
 // Agent configuration sent by Engine

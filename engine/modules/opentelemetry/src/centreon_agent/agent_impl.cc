@@ -412,6 +412,7 @@ void agent_impl<bireactor_class>::_calc_and_send_config_if_needed() {
       const std::string& peer = get_peer();
       e_get_otel_commands_ret command_added = get_otel_commands(
           _agent_info->init().host(),
+          _agent_info->init().event_handler_managed(),
           [cnf, &peer, crypt_credentials](
               const std::string& cmd_name, const std::string& cmd_line,
               const std::string& service, uint64_t host_id, uint64_t service_id,

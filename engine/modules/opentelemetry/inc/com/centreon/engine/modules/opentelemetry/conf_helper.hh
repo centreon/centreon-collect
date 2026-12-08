@@ -67,6 +67,7 @@ using command_cb =
  */
 e_get_otel_commands_ret get_otel_commands(
     const std::string& host_name,
+    bool event_handler_ready,
     command_cb&& handler,
     whitelist_cache& whitelist_cache,
     const std::shared_ptr<spdlog::logger>& logger);

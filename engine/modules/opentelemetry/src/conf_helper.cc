@@ -218,6 +218,7 @@ static bool _fill_host_event_handler(
  */
 e_get_otel_commands_ret get_otel_commands(
     const std::string& host_name,
+    bool event_handler_ready,
     command_cb&& handler,
     whitelist_cache& whitelist_cache,
     const std::shared_ptr<spdlog::logger>& logger) {
@@ -233,6 +234,18 @@ e_get_otel_commands_ret get_otel_commands(
       }
     }
     return false;
+  };
+
+  bool event_handler_not_ready_logged = false;
+
+  auto log_event_handler_not_managed = [&]() {
+    if (!event_handler_not_ready_logged) {
+      event_handler_not_ready_logged = true;
+      SPDLOG_LOGGER_WARN(logger,
+                         "Event handlers are configured but this "
+                         "agent does not manage them for host {}",
+                         host_name);
+    }
   };
 
   e_get_otel_commands_ret ret = e_get_otel_commands_ret::no_cma_service;
@@ -257,14 +270,20 @@ e_get_otel_commands_ret get_otel_commands(
     cmd_line = hst->get_check_command_line(macros);
 
     if (!pb_config.global_host_event_handler().empty()) {
-      _fill_host_event_handler(pb_config.global_host_event_handler(), macros,
-                               *hst, true, whitelist_cache, logger,
-                               global_event_handler);
+      if (event_handler_ready) {
+        _fill_host_event_handler(pb_config.global_host_event_handler(), macros,
+                                 *hst, true, whitelist_cache, logger,
+                                 global_event_handler);
+      }
     }
 
     if (!hst->event_handler().empty()) {
-      _fill_host_event_handler(hst->event_handler(), macros, *hst, false,
-                               whitelist_cache, logger, event_handler);
+      if (!event_handler_ready) {
+        log_event_handler_not_managed();
+      } else {
+        _fill_host_event_handler(hst->event_handler(), macros, *hst, false,
+                                 whitelist_cache, logger, event_handler);
+      }
     }
     clear_volatile_macros_r(macros);
 
@@ -303,14 +322,21 @@ e_get_otel_commands_ret get_otel_commands(
       global_event_handler.clear();
       event_handler.clear();
       if (!pb_config.global_service_event_handler().empty()) {
-        _fill_service_event_handler(pb_config.global_service_event_handler(),
-                                    macros, *serv, true, whitelist_cache,
-                                    logger, global_event_handler);
+        if (event_handler_ready) {
+          _fill_service_event_handler(pb_config.global_service_event_handler(),
+                                      macros, *serv, true, whitelist_cache,
+                                      logger, global_event_handler);
+        }
       }
 
       if (!serv->event_handler().empty()) {
-        _fill_service_event_handler(serv->event_handler(), macros, *serv, false,
-                                    whitelist_cache, logger, event_handler);
+        if (!event_handler_ready) {
+          log_event_handler_not_managed();
+        } else {
+          _fill_service_event_handler(serv->event_handler(), macros, *serv,
+                                      false, whitelist_cache, logger,
+                                      event_handler);
+        }
       }
       clear_volatile_macros_r(macros);
 

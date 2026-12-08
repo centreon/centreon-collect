@@ -227,8 +227,9 @@ TEST_F(conf_helper_test, unknown_host) {
   handler_recorder recorder;
   whitelist_cache cache;
 
-  e_get_otel_commands_ret ret = get_otel_commands(
-      "nonexistent_host", std::move(recorder), cache, spdlog::default_logger());
+  e_get_otel_commands_ret ret =
+      get_otel_commands("nonexistent_host", true, std::move(recorder), cache,
+                        spdlog::default_logger());
 
   ASSERT_EQ(ret, e_get_otel_commands_ret::unknown_host);
   ASSERT_TRUE(recorder.records.empty());
@@ -243,7 +244,7 @@ TEST_F(conf_helper_test, no_otel_command) {
   whitelist_cache cache;
 
   e_get_otel_commands_ret ret = get_otel_commands(
-      "plain_host", std::move(recorder), cache, spdlog::default_logger());
+      "plain_host", true, std::move(recorder), cache, spdlog::default_logger());
 
   ASSERT_EQ(ret, e_get_otel_commands_ret::no_cma_service);
   ASSERT_TRUE(recorder.records.empty());
@@ -259,7 +260,7 @@ TEST_F(conf_helper_test, host_and_otl_services_reported) {
   whitelist_cache cache;
 
   e_get_otel_commands_ret ret = get_otel_commands(
-      "test_host", std::move(recorder), cache, spdlog::default_logger());
+      "test_host", true, std::move(recorder), cache, spdlog::default_logger());
 
   ASSERT_EQ(ret, e_get_otel_commands_ret::success);
   ASSERT_EQ(recorder.records.size(), 3U);
@@ -296,7 +297,7 @@ TEST_F(conf_helper_test, handler_receives_check_parameters) {
   handler_recorder recorder;
   whitelist_cache cache;
 
-  get_otel_commands("test_host", std::move(recorder), cache,
+  get_otel_commands("test_host", true, std::move(recorder), cache,
                     spdlog::default_logger());
   ASSERT_EQ(recorder.records.size(), 3U);
 
@@ -339,7 +340,7 @@ TEST_F(conf_helper_test, handler_returns_false) {
   whitelist_cache cache;
 
   e_get_otel_commands_ret ret = get_otel_commands(
-      "test_host", std::move(recorder), cache, spdlog::default_logger());
+      "test_host", true, std::move(recorder), cache, spdlog::default_logger());
 
   ASSERT_EQ(ret, e_get_otel_commands_ret::no_cma_service);
   ASSERT_EQ(recorder.records.size(), 3U);
@@ -353,7 +354,7 @@ TEST_F(conf_helper_test, whitelist_cache_filled) {
   handler_recorder recorder;
   whitelist_cache cache;
 
-  get_otel_commands("test_host", std::move(recorder), cache,
+  get_otel_commands("test_host", true, std::move(recorder), cache,
                     spdlog::default_logger());
 
   ASSERT_EQ(cache.whitelist_instance_id,
@@ -382,7 +383,7 @@ TEST_F(conf_helper_test, whitelist_cache_negative) {
   cache.data.emplace("echo 0", false);
 
   e_get_otel_commands_ret ret = get_otel_commands(
-      "test_host", std::move(recorder), cache, spdlog::default_logger());
+      "test_host", true, std::move(recorder), cache, spdlog::default_logger());
 
   ASSERT_EQ(ret, e_get_otel_commands_ret::success);
   ASSERT_EQ(recorder.records.size(), 2U);
@@ -398,7 +399,7 @@ TEST_F(conf_helper_test, whitelist_cache_cleared_on_instance_change) {
   handler_recorder recorder;
   whitelist_cache cache;
 
-  get_otel_commands("test_host", std::move(recorder), cache,
+  get_otel_commands("test_host", true, std::move(recorder), cache,
                     spdlog::default_logger());
   ASSERT_EQ(cache.data.size(), 3U);
 
@@ -410,7 +411,7 @@ TEST_F(conf_helper_test, whitelist_cache_cleared_on_instance_change) {
   recorder.reset();
 
   e_get_otel_commands_ret ret = get_otel_commands(
-      "test_host", std::move(recorder), cache, spdlog::default_logger());
+      "test_host", true, std::move(recorder), cache, spdlog::default_logger());
 
   ASSERT_EQ(ret, e_get_otel_commands_ret::success);
   ASSERT_EQ(recorder.records.size(), 3U);
@@ -457,7 +458,7 @@ TEST_F(conf_helper_test, event_handlers) {
   resolve_event_handlers();
 
   e_get_otel_commands_ret ret = get_otel_commands(
-      "test_host", std::move(recorder), cache, spdlog::default_logger());
+      "test_host", true, std::move(recorder), cache, spdlog::default_logger());
 
   ASSERT_EQ(ret, e_get_otel_commands_ret::success);
   ASSERT_EQ(recorder.records.size(), 3U);
@@ -504,7 +505,7 @@ TEST_F(conf_helper_test, event_handlers_reported_when_disabled_globally) {
   resolve_event_handlers();
 
   e_get_otel_commands_ret ret = get_otel_commands(
-      "test_host", std::move(recorder), cache, spdlog::default_logger());
+      "test_host", true, std::move(recorder), cache, spdlog::default_logger());
 
   ASSERT_EQ(ret, e_get_otel_commands_ret::success);
   ASSERT_EQ(recorder.records.size(), 3U);
@@ -513,6 +514,48 @@ TEST_F(conf_helper_test, event_handlers_reported_when_disabled_globally) {
   ASSERT_TRUE(recorder.records[0].event_handler_enabled);
   ASSERT_EQ(recorder.records[1].global_event_handler, "echo GS");
   ASSERT_EQ(recorder.records[2].global_event_handler, "echo GS");
+}
+
+/**
+ * @brief check that when the agent does not manage event handlers, neither
+ * global nor per host/service event handlers are given to the handler, while
+ * the check commands still are
+ */
+TEST_F(conf_helper_test, event_handlers_not_given_when_agent_not_ready) {
+  pb_config.set_enable_event_handlers(true);
+  pb_config.set_global_host_event_handler("gehcmd");
+  pb_config.set_global_service_event_handler("gehsvc");
+  add_raw_command("gehcmd", "echo GH");
+  add_raw_command("gehsvc", "echo GS");
+  add_raw_command("ehcmd", "echo HSTEH");
+  add_raw_command("ehsvc", "echo SVCEH");
+
+  std::shared_ptr<host> hst = host::hosts["test_host"];
+  std::shared_ptr<service> svc = service::services_by_id[{1, 2}];
+  ASSERT_TRUE(hst);
+  ASSERT_TRUE(svc);
+  hst->set_event_handler("ehcmd");
+  hst->set_event_handler_enabled(true);
+  svc->set_event_handler("ehsvc");
+  svc->set_event_handler_enabled(true);
+
+  handler_recorder recorder;
+  whitelist_cache cache;
+
+  resolve_event_handlers();
+
+  e_get_otel_commands_ret ret = get_otel_commands(
+      "test_host", false, std::move(recorder), cache, spdlog::default_logger());
+
+  ASSERT_EQ(ret, e_get_otel_commands_ret::success);
+  ASSERT_EQ(recorder.records.size(), 3U);
+  ASSERT_EQ(recorder.records[0].cmd_line, "echo 0");
+  for (const handler_recorder::record& rec : recorder.records) {
+    ASSERT_TRUE(rec.global_event_handler.empty()) << rec.cmd_name;
+    ASSERT_TRUE(rec.event_handler.empty()) << rec.cmd_name;
+  }
+  // event handler command lines are not examined by the whitelist
+  ASSERT_EQ(cache.data.size(), 3U);
 }
 
 /**
@@ -543,7 +586,7 @@ TEST_F(conf_helper_test, event_handler_with_arguments) {
   resolve_event_handlers();
 
   e_get_otel_commands_ret ret = get_otel_commands(
-      "test_host", std::move(recorder), cache, spdlog::default_logger());
+      "test_host", true, std::move(recorder), cache, spdlog::default_logger());
 
   ASSERT_EQ(ret, e_get_otel_commands_ret::success);
   ASSERT_EQ(recorder.records.size(), 3U);
@@ -600,7 +643,7 @@ TEST_F(conf_helper_test, event_handler_state_macros_are_kept) {
   resolve_event_handlers();
 
   e_get_otel_commands_ret ret = get_otel_commands(
-      "test_host", std::move(recorder), cache, spdlog::default_logger());
+      "test_host", true, std::move(recorder), cache, spdlog::default_logger());
 
   ASSERT_EQ(ret, e_get_otel_commands_ret::success);
   ASSERT_EQ(recorder.records.size(), 3U);
@@ -646,7 +689,7 @@ TEST_F(conf_helper_test, event_handler_unknown_command) {
   resolve_event_handlers();
 
   e_get_otel_commands_ret ret = get_otel_commands(
-      "test_host", std::move(recorder), cache, spdlog::default_logger());
+      "test_host", true, std::move(recorder), cache, spdlog::default_logger());
 
   ASSERT_EQ(ret, e_get_otel_commands_ret::success);
   ASSERT_EQ(recorder.records.size(), 3U);
@@ -673,7 +716,7 @@ TEST_F(conf_helper_test, host_event_handler_disabled) {
 
   resolve_event_handlers();
 
-  get_otel_commands("test_host", std::move(recorder), cache,
+  get_otel_commands("test_host", true, std::move(recorder), cache,
                     spdlog::default_logger());
 
   ASSERT_EQ(recorder.records.size(), 3U);
@@ -695,7 +738,7 @@ TEST_F(conf_helper_test, global_host_event_handler_not_given_to_services) {
 
   resolve_event_handlers();
 
-  get_otel_commands("test_host", std::move(recorder), cache,
+  get_otel_commands("test_host", true, std::move(recorder), cache,
                     spdlog::default_logger());
 
   ASSERT_EQ(recorder.records.size(), 3U);
@@ -721,7 +764,7 @@ TEST_F(conf_helper_test, host_event_handler_not_given_to_services) {
 
   resolve_event_handlers();
 
-  get_otel_commands("test_host", std::move(recorder), cache,
+  get_otel_commands("test_host", true, std::move(recorder), cache,
                     spdlog::default_logger());
 
   ASSERT_EQ(recorder.records.size(), 3U);
@@ -755,7 +798,7 @@ TEST_F(conf_helper_test, event_handler_rejected_by_whitelist) {
   resolve_event_handlers();
 
   e_get_otel_commands_ret ret = get_otel_commands(
-      "test_host", std::move(recorder), cache, spdlog::default_logger());
+      "test_host", true, std::move(recorder), cache, spdlog::default_logger());
 
   ASSERT_EQ(ret, e_get_otel_commands_ret::success);
   ASSERT_EQ(recorder.records.size(), 3U);
@@ -779,7 +822,7 @@ TEST_F(conf_helper_test, service_check_rejected_by_whitelist) {
   resolve_event_handlers();
 
   e_get_otel_commands_ret ret = get_otel_commands(
-      "test_host", std::move(recorder), cache, spdlog::default_logger());
+      "test_host", true, std::move(recorder), cache, spdlog::default_logger());
 
   ASSERT_EQ(ret, e_get_otel_commands_ret::success);
   ASSERT_EQ(recorder.records.size(), 2U);
@@ -807,7 +850,7 @@ TEST_F(conf_helper_test, event_handler_other_macros_expanded) {
 
   resolve_event_handlers();
 
-  get_otel_commands("test_host", std::move(recorder), cache,
+  get_otel_commands("test_host", true, std::move(recorder), cache,
                     spdlog::default_logger());
 
   ASSERT_EQ(recorder.records.size(), 3U);
@@ -838,7 +881,7 @@ TEST_F(conf_helper_test, whitelist_cache_contains_event_handlers) {
 
   resolve_event_handlers();
 
-  get_otel_commands("test_host", std::move(recorder), cache,
+  get_otel_commands("test_host", true, std::move(recorder), cache,
                     spdlog::default_logger());
 
   // 3 check commands + host event handler + global service event handler
@@ -869,7 +912,7 @@ TEST_F(conf_helper_test, state_macros_kept_for_agent_only) {
 
   handler_recorder recorder;
   whitelist_cache cache;
-  get_otel_commands("test_host", std::move(recorder), cache,
+  get_otel_commands("test_host", true, std::move(recorder), cache,
                     spdlog::default_logger());
 
   nagios_macros* mac = get_global_macros();
