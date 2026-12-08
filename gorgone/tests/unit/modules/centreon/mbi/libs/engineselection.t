@@ -60,6 +60,17 @@ sub test_values {
         'perl',
         'the last engine line should win.'
     );
+    # "\xe9" is printed as the single byte 0xE9: "sélection" saved as Latin-1, not valid UTF-8.
+    is(
+        selected(selection_file('latin1.conf', "# s\xe9lection\nengine=spring\n")),
+        'spring',
+        'a comment that is not UTF-8 should be ignored.'
+    );
+    is(
+        selected(selection_file('bom.conf', "\xEF\xBB\xBFengine=spring\n")),
+        'spring',
+        'a leading UTF-8 byte order mark should be ignored.'
+    );
 }
 
 sub test_refusals {

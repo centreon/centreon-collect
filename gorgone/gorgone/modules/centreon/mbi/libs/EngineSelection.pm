@@ -46,6 +46,9 @@ sub selected_engine {
     open(my $fh, '<', $file) or die "cannot read $file: $!\n";
     my $engine = 'perl';
     while (my $line = <$fh>) {
+        # A UTF-8 byte order mark, added by some editors, would hide the first key: drop it, as the
+        # other parsers do.
+        $line =~ s/^\xEF\xBB\xBF// if ($. == 1);
         next if ($line =~ /^\s*(#|$)/);
         my ($key, $value) = $line =~ /^\s*([^=]+?)\s*=\s*(.*?)\s*$/;
         next if (!defined($key) || $key ne 'engine');
