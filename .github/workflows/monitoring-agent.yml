@@ -650,7 +650,7 @@ jobs:
           echo "VERSION_EXE=$VERSION_EXE" >> "$GITHUB_ENV"
 
       - name: Deliver the installer on Pulp
-        uses: ./.github/actions/installers-delivery-pulp
+        uses: centreon/github-actions/pulp/installers-delivery@pulp/v1
         with:
           module_name: monitoring-agent
           major_version: ${{ needs.get-environment.outputs.cma_major_version }}
