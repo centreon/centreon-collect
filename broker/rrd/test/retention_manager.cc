@@ -60,11 +60,30 @@ class rrd_retention_manager_test : public ::testing::Test {
     _config.merge_samples_threshold = 100;
   }
 
-  std::unique_ptr<retention_manager> _manager() {
-    return std::make_unique<retention_manager>(
-        _config, [this](const std::filesystem::path&) { ++_flushes; },
-        _io_context, [this] { return _now; });
+  /**
+   * Runs the merges still posted before destroying the manager: its stop()
+   * waits for them, and a test that fails between two run_one() would hang
+   * instead of failing.
+   */
+  struct manager_deleter {
+    boost::asio::io_context* io_context;
+    void operator()(retention_manager* m) const {
+      io_context->restart();
+      io_context->poll();
+      delete m;
+    }
+  };
+  using manager_ptr = std::unique_ptr<retention_manager, manager_deleter>;
+
+  manager_ptr _manager(const retention_config& config) {
+    return manager_ptr(
+        new retention_manager(
+            config, [this](const std::filesystem::path&) { ++_flushes; },
+            _io_context, [this] { return _now; }),
+        manager_deleter{&_io_context});
   }
+
+  manager_ptr _manager() { return _manager(_config); }
 
   /** Start the merges that are due and run them all. */
   void _run(retention_manager& m) {
@@ -360,16 +379,14 @@ TEST_F(rrd_retention_manager_test, two_managers_independent) {
   other_config.metrics_dir = other.path();
   other_config.status_dir = other.path();
   auto m1 = _manager();
-  retention_manager m2(
-      other_config, [](const std::filesystem::path&) {}, _io_context,
-      [this] { return _now; });
+  auto m2 = _manager(other_config);
   m1->add({1, false}, gauge, {t0, 1}, 0);
-  m2.add({1, false}, gauge, {t0, 2}, 0);
-  m2.add({1, false}, gauge, {t0 + 60, 2}, 0);
+  m2->add({1, false}, gauge, {t0, 2}, 0);
+  m2->add({1, false}, gauge, {t0 + 60, 2}, 0);
   m1->stop();
   ASSERT_TRUE(std::filesystem::exists(_metrics.path() / "1.prot"));
   ASSERT_FALSE(std::filesystem::exists(other.path() / "1.prot"));
-  ASSERT_EQ(m2.buffer_points({1, false}), 2u);
+  ASSERT_EQ(m2->buffer_points({1, false}), 2u);
   ASSERT_EQ(m1->buffer_points({1, false}), 1u);
 }
 
