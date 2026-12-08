@@ -265,7 +265,7 @@ sequenceDiagram
         S->>R: add(k, params, p, 0, rebuilding = true)
     else
         S->>S: _write_point(k, params, p)
-        Note over S,R: file_lock(k): waits for the end of a merge of this file
+        Note over S,R: file_lock(k) if a buffer exists: waits for the end of a merge of this file
         S->>R: route(k, t)
         alt duplicate (t == known L)
             S-->>S: ERROR "ignored update error"
@@ -505,26 +505,28 @@ flowchart TD
     NEXT -->|yes| IDLE
 ```
 
-- **Evaluation**: `evaluate()` is called after each event by `write()`, and by `flush()`, which the failover calls when the queue is empty, then when idle at most once a second. It boils down to an O(1) test; all the buffers are scanned at most every 2 s (`scan_interval`). A buffer that reaches the size threshold does not trigger a scan at once: it waits until it stops growing (`settle_delay`), and the next scan finds it. No dedicated timer.
+- **Evaluation**: `evaluate()` is called after each event by `write()`, and by `flush()`, which the failover calls when the queue is empty, then when idle at most once a second. It boils down to an O(1) test, without lock when no buffer exists and no summary is pending (`_summary_pending`); all the buffers are scanned at most every 2 s (`scan_interval`). A buffer that reaches the size threshold does not trigger a scan at once: it waits until it stops growing (`settle_delay`), and the next scan finds it. No dedicated timer.
 - **Candidate list**: a scan fills a list of identifiers (never pointers), popped afterwards. Each candidate is checked again just before its merge, since it may have received a point or disappeared since the scan.
 - **Chaining**: at the end of a merge, the task itself posts the next one, without waiting for traffic. Only one task exists at a time (`_busy`): the shared pool runs only one merge of this output at a time, without a dedicated thread.
 - The scan also removes the buffers that only keep a primer and have become orphans.
 
 ### 8.2 Mutual exclusion with writes
 
-A write and a merge of the same file never overlap. The merge sets `_merging` (the identifier being merged) under `_merging_m` when it starts on the pool, not when it is posted. The `file_lock` of the stream takes `_merging_m` and waits on `_merging_cv` until the target file is no longer being merged; it keeps the mutex during the whole write, so a merge that starts also waits for the end of the write in progress.
+A write and a merge of the same file never overlap. The merge sets `_merging` (the identifier being merged) under `_merging_m` when it starts on the pool, not when it is posted. The `file_lock` of the stream takes `_merging_m` (`absl::Mutex`, `LockWhen`) once the target file is no longer being merged; it keeps the mutex during the whole write, so a merge that starts also waits for the end of the write in progress. `_merging` is annotated `ABSL_GUARDED_BY(_merging_m)` and `file_lock` is an annotated scoped lock: clang with `-Wthread-safety` checks that `_merging` is never read or written outside the lock.
+
+Without any buffer (`has_buffers()`, atomic counter `_buffer_count`), the stream takes no `file_lock`: no merge runs, and none can start during the write, since only the stream creates buffers. For the same reason, `route()` answers "direct write" and `written()` does nothing without taking `_data_m`. The usual case, without late point, thus takes no lock of the retention.
 
 ```mermaid
 sequenceDiagram
     participant F as failover thread
     participant P as pool thread
-    participant M as _merging_m / _merging_cv
+    participant M as _merging_m
     P->>M: _merging = k (merge of k)
     F->>M: file_lock(k): _merging == k, wait
     Note over F: the stream is blocked,<br/>the next events stay<br/>in the muxer, unacknowledged
     P->>P: FLUSH, rrd_create --source, fsync, rename
-    P->>M: _merging = empty, notify_all
-    M-->>F: wake up
+    P->>M: _merging = empty, Unlock
+    M-->>F: wake up (condition of LockWhen evaluated again)
     F->>F: route, write in the merged file
     F->>M: end of the file_lock
 ```
@@ -648,7 +650,7 @@ Possible causes: corrupted RRD file, permissions, full disk, failed rrdcached `F
 | Lock | Guards |
 |---|---|
 | `retention_manager::_data_m` (`absl::Mutex`) | Buffer table, memory counter, `_busy`, `_stopping`, candidates, statistics. Never held during `merge_into_rrd()`; held while a `.prot` is written (budget, stop) and while `take_rebuilt()` reads a `.prot` |
-| `_merging_m` + `_merging_cv` | Identifier being merged; held by the `file_lock` during a whole write of the stream |
+| `_merging_m` (`absl::Mutex`) | Identifier being merged (`_merging`); held by the `file_lock` during a whole write of the stream, if a buffer exists |
 | `cached::_socket_m` | rrdcached socket, shared by the stream (`UPDATE`) and the merge (`FLUSH`) |
 
 ## 11. Operations
