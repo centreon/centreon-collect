@@ -72,7 +72,7 @@ jobs:
           ARCH: ${{ inputs.arch }}
         run: |
           set -euo pipefail
-          GHCR_REF="ghcr.io/centreon/$IMAGE_NAME:$TEST_IMG_VERSION"
+          GHCR_REF="ghcr.io/centreon/$IMAGE_NAME:$TEST_IMG_VERSION-copytest"
           SRC_REF="$REGISTRY_URL/$IMAGE_NAME:$TEST_IMG_VERSION"
 
           for attempt in 1 2 3; do
@@ -211,7 +211,7 @@ jobs:
           ARCH: ${{ inputs.arch }}
         run: |
           set -euo pipefail
-          GHCR_REF="ghcr.io/centreon/$IMAGE_NAME:$TEST_IMG_VERSION"
+          GHCR_REF="ghcr.io/centreon/$IMAGE_NAME:$TEST_IMG_VERSION-copytest"
           # login is retried too: ghcr can answer a transient error on login
           for attempt in 1 2 3; do
             if echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin && docker pull --platform "linux/$ARCH" "$GHCR_REF"; then
