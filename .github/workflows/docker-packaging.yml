@@ -69,6 +69,8 @@ jobs:
             distrib: jammy
           - runner: centreon-ubuntu-26.04-xlarge
             distrib: noble
+          - runner: centreon-ubuntu-26.04-arm-xlarge
+            distrib: noble
 
     runs-on: ${{ matrix.runner }}
 
