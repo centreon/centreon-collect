@@ -1178,18 +1178,20 @@ std::shared_ptr<check> scheduler::default_check_builder(
  * @brief execute an event handler of a check
  *
  * Called through the command_executor given to checks: a check that has to
- * run its global or per host/service event handler resolves its macros
- * (HOSTSTATE, SERVICESTATETYPE, SERVICEATTEMPT...) and delegates here the
- * execution of the resulting command line.
- * The handler is turned into a pseudo check by _check_builder (so the command
- * line, possibly encrypt::-prefixed, is handled by the same build path as any
- * check) and queued by _insert_in_queue: it starts like a regular check and
- * counts against max_concurrent_checks.
- * Its completion handler only releases that concurrency slot, status, outputs
+ * run its global or per host/service event handler decrypts it, resolves its
+ * state macros (HOSTSTATE, SERVICESTATETYPE, SERVICEATTEMPT...) and delegates
+ * here the execution of the resulting command line.
+ * The handler is turned into a pseudo check by _check_builder and appended to
+ * _event_handler_queue, which _start_waiting_check drains before the waiting
+ * checks, regardless of the check period; it counts against
+ * max_concurrent_checks.
+ * Its completion handler only releases that concurrency slot: status, outputs
  * and perfdata of an event handler are dropped, and the pseudo check is given
  * a no-op command executor so that it cannot trigger nested event handlers.
+ * The handler is dropped if the check belongs to a previous configuration.
  *
- * @param command_line event handler command line to execute
+ * @param command_line decrypted event handler command line, state macros
+ * resolved
  * @param service the check that raised the event
  */
 void scheduler::_run_event_handler(const std::string& command_line,

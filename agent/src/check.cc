@@ -278,12 +278,14 @@ void check::_timeout_timer_handler(const boost::system::error_code& err,
   if (err) {
     return;
   }
-  std::string_view event_handler =
-      _event_handler_checker ? "event handler " : "";
   if (start_check_index == _running_check_index) {
-    SPDLOG_LOGGER_ERROR(_logger, "check timeout {}for service {} cmd: {}",
-                        event_handler, _service.service_description(),
-                        get_command_name());
+    if (_event_handler_checker) {
+      SPDLOG_LOGGER_ERROR(_logger, "check timeout for service {} event handler",
+                          _service.service_description());
+    } else {
+      SPDLOG_LOGGER_ERROR(_logger, "check timeout for service {} cmd: {}",
+                          _service.service_description(), get_command_name());
+    }
     this->_on_timeout();
     on_completion(start_check_index, 3 /*unknown*/,
                   std::list<com::centreon::common::perfdata>(),

@@ -203,18 +203,23 @@ static bool _fill_host_event_handler(
  * This function must be called from engine main thread, not grpc ones
  *
  * For each command, the global and the host/service event handler command
- * lines are also given to handler, empty when not configured, with the
- * event_handler_enabled flag of the object. The global enable_event_handlers
- * is not checked here: it is sent to the agent apart. Their state macros
- * ($SERVICESTATE$, $HOSTSTATE$...) are left unresolved for the agent.
+ * lines are also given to handler, with the event_handler_enabled flag of the
+ * object. They are empty when not configured, not managed by the agent,
+ * unknown or not allowed by the whitelist. The global enable_event_handlers
+ * is not checked here: it is sent to the agent apart. The state macros of the
+ * event handler command lines ($SERVICESTATE$, $HOSTSTATE$...) are left for
+ * the agent to resolve.
  *
  * @param host_name name of the host supervised by the agent or telegraf
+ * @param event_handler_ready false if the agent does not manage event
+ * handlers (older CMA, telegraf): no event handler is built, and the
+ * configured ones are logged once as not managed
  * @param handler callback called on every opentelemetry command found
  * @param whitelist_cache cache of previous whitelist approvals
  * @param logger logger
- * @return success at least one opentelemetry command was found
+ * @return success handler accepted at least one command
  * @return unknown_host the host name was not found in the host list
- * @return no_cma_service no opentelemetry command was found
+ * @return no_cma_service no opentelemetry command found or none accepted
  */
 e_get_otel_commands_ret get_otel_commands(
     const std::string& host_name,
@@ -237,12 +242,22 @@ e_get_otel_commands_ret get_otel_commands(
   };
 
   bool event_handler_not_ready_logged = false;
-
   auto log_event_handler_not_managed = [&]() {
     if (!event_handler_not_ready_logged) {
       event_handler_not_ready_logged = true;
       SPDLOG_LOGGER_WARN(logger,
                          "Event handlers are configured but this "
+                         "agent does not manage them for host {}",
+                         host_name);
+    }
+  };
+
+  bool global_event_handler_not_ready_logged = false;
+  auto log_global_event_handler_not_managed = [&]() {
+    if (!global_event_handler_not_ready_logged) {
+      global_event_handler_not_ready_logged = true;
+      SPDLOG_LOGGER_INFO(logger,
+                         "global Event handlers are configured but this "
                          "agent does not manage them for host {}",
                          host_name);
     }
@@ -270,7 +285,9 @@ e_get_otel_commands_ret get_otel_commands(
     cmd_line = hst->get_check_command_line(macros);
 
     if (!pb_config.global_host_event_handler().empty()) {
-      if (event_handler_ready) {
+      if (!event_handler_ready) {
+        log_global_event_handler_not_managed();
+      } else {
         _fill_host_event_handler(pb_config.global_host_event_handler(), macros,
                                  *hst, true, whitelist_cache, logger,
                                  global_event_handler);
@@ -322,7 +339,9 @@ e_get_otel_commands_ret get_otel_commands(
       global_event_handler.clear();
       event_handler.clear();
       if (!pb_config.global_service_event_handler().empty()) {
-        if (event_handler_ready) {
+        if (!event_handler_ready) {
+          log_global_event_handler_not_managed();
+        } else {
           _fill_service_event_handler(pb_config.global_service_event_handler(),
                                       macros, *serv, true, whitelist_cache,
                                       logger, global_event_handler);
