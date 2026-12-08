@@ -43,7 +43,6 @@ namespace com::centreon::broker::rrd {
 template <typename T>
 class cached : public backend {
   asio::io_context _io_context;
-  bool _batch;
   lib _lib;
   absl::Mutex _socket_m;
   T _socket ABSL_GUARDED_BY(_socket_m);
@@ -69,49 +68,46 @@ class cached : public backend {
                     err.message());
 
     // Read response.
-    if (!_batch) {
-      asio::streambuf stream;
-      std::string line;
+    asio::streambuf stream;
+    std::string line;
 
+    asio::read_until(_socket, stream, '\n', err);
+
+    if (err)
+      throw msg_fmt("RRD: error while getting response from rrdcached: {}",
+                    err.message());
+
+    std::istream is(&stream);
+    std::getline(is, line);
+
+    int lines;
+    try {
+      lines = std::stoi(line);
+    } catch (...) {
+      lines = -1;
+    }
+
+    if (lines < 0)
+      throw broker::rrd::exceptions::update(
+          "RRD: rrdcached query failed on file '{}' ({}): {}", filename,
+          command, line);
+    while (lines > 0) {
       asio::read_until(_socket, stream, '\n', err);
-
       if (err)
-        throw msg_fmt("RRD: error while getting response from rrdcached: {}",
-                      err.message());
+        throw msg_fmt(
+            "RRD: error while getting response from rrdcached for file "
+            "'{}': {}",
+            filename, err.message());
 
       std::istream is(&stream);
       std::getline(is, line);
-
-      int lines;
-      try {
-        lines = std::stoi(line);
-      } catch (...) {
-        lines = -1;
-      }
-
-      if (lines < 0)
-        throw broker::rrd::exceptions::update(
-            "RRD: rrdcached query failed on file '{}' ({}): {}", filename,
-            command, line);
-      while (lines > 0) {
-        asio::read_until(_socket, stream, '\n', err);
-        if (err)
-          throw msg_fmt(
-              "RRD: error while getting response from rrdcached for file "
-              "'{}': {}",
-              filename, err.message());
-
-        std::istream is(&stream);
-        std::getline(is, line);
-        --lines;
-      }
+      --lines;
     }
   }
 
  public:
   cached(std::filesystem::path tmpl_path, uint32_t cache_size)
-      : _batch{false},
-        _lib{std::move(tmpl_path), cache_size},
+      : _lib{std::move(tmpl_path), cache_size},
         _socket{_io_context} {}
   /**
    * @brief Open an RRD file which already exists.
@@ -164,7 +160,6 @@ class cached : public backend {
    */
   void close() override {
     _filename.clear();
-    _batch = false;
   }
 
   /**
@@ -192,16 +187,6 @@ class cached : public backend {
     if (::remove(filename.c_str()))
       SPDLOG_LOGGER_ERROR(_logger, "RRD: could not remove file '{}': {}",
                           filename, strerror(errno));
-  }
-
-  /**
-   *  Initiates the bulk load of multiple commands.
-   */
-  void begin() override {
-    // Send BATCH command to rrdcached.
-    absl::MutexLock lck(_socket_m);
-    _batch = true;
-    _send_to_cached("BATCH\n", _filename);
   }
 
   /**
@@ -255,18 +240,6 @@ class cached : public backend {
           "RRD: could not set keep alive option on socket '{}"
           ":{} : {}",
           address, port, ec.message());
-    }
-  }
-
-  /**
-   *  Commit current transaction.
-   */
-  void commit() override {
-    if (_batch) {
-      // Send a . on the line to indicate that transaction is over.
-      absl::MutexLock lck(_socket_m);
-      _batch = false;
-      _send_to_cached(".\n", _filename);
     }
   }
 
