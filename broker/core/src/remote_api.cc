@@ -1715,19 +1715,19 @@ void api::_on_result(uint64_t poller_id, const RemoteResult& r) {
                          "of this broker, reloading it",
                          d.id);
       asio::post(*_io_context, [content = std::move(own_config),
-                                file = _conf.own_config_file, id = d.id,
+                                dest = _conf.own_config_file, id = d.id,
                                 logger = _logger]() {
         if (content) {
-          std::string err = write_file_atomically(file, *content);
+          std::string err = write_file_atomically(dest, *content);
           if (!err.empty()) {
             SPDLOG_LOGGER_ERROR(logger,
                                 "remote api: deployment {}: cannot write {} "
                                 "({}), no reload",
-                                id, file, err);
+                                id, dest, err);
             return;
           }
           SPDLOG_LOGGER_INFO(logger, "remote api: deployment {}: {} written",
-                             id, file);
+                             id, dest);
         }
         ::kill(::getpid(), SIGHUP);
       });
