@@ -25,6 +25,8 @@
 #include <fmt/ranges.h>
 #include <fmt/std.h>
 
+#include <iterator>
+
 #include "bbdo/storage/metric.hh"
 #include "bbdo/storage/remove_graph.hh"
 #include "bbdo/storage/status.hh"
@@ -111,7 +113,9 @@ stream<T>::stream(std::filesystem::path metrics_path,
       _write_metrics(write_metrics),
       _write_status(write_status),
       _backend(backend_path, cache_size),
-      _logger{log_v2::instance().get(log_v2::RRD)} {}
+      _logger{log_v2::instance().get(log_v2::RRD)},
+      _metrics_prefix{(_metrics_path / "").string()},
+      _status_prefix{(_status_path / "").string()} {}
 
 /**
  *  Standard constructor.
@@ -219,21 +223,19 @@ void stream<T>::update() {
 }
 
 /**
- * @brief Path of the RRD file of a metric or a status, built once and kept
- * until the file is removed.
+ * @brief Path of the RRD file of a metric or a status.
  *
  * @param k The metric or status.
  *
- * @return <metrics_path>/<metric_id>.rrd or <status_path>/<index_id>.rrd.
+ * @return <metrics_path>/<metric_id>.rrd or <status_path>/<index_id>.rrd,
+ * valid until the next call.
  */
 template <typename T>
 const std::string& stream<T>::_path(const retention_manager::key& k) {
-  auto [it, inserted] = _paths.try_emplace(k);
-  if (inserted)
-    it->second = ((k.is_status ? _status_path : _metrics_path) /
-                  fmt::format("{}.rrd", k.id))
-                     .string();
-  return it->second;
+  _path_buffer.clear();
+  fmt::format_to(std::back_inserter(_path_buffer), "{}{}.rrd",
+                 k.is_status ? _status_prefix : _metrics_prefix, k.id);
+  return _path_buffer;
 }
 
 /**
@@ -384,7 +386,6 @@ void stream<T>::_remove(const retention_manager::key& k) {
   retention_manager::merge_guard lock(_retention.get(), k);
   _retention->remove(k);
   _backend.remove(_path(k));
-  _paths.erase(k);
 }
 
 /**
