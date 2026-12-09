@@ -19,9 +19,6 @@
 #include <gtest/gtest.h>
 #include <sstream>
 
-#include <filesystem>
-#include <fstream>
-
 #include "com/centreon/broker/neb/cbmod.hh"
 #include "com/centreon/engine/bam_virtual_host.hh"
 #include "com/centreon/engine/comment.hh"
@@ -45,13 +42,13 @@ using namespace com::centreon::engine;
 using com::centreon::broker::neb::cbmod;
 
 /* host::find_host() and service::find_service() resolve the BAM virtual host
- * '_Module_BAM_<id>' with either the Broker uid (1001 here) or the
- * 'poller_id' key (1 here). */
+ * '_Module_BAM_<id>' with either the 'poller_id' key (1 here) or the Broker
+ * uid (1001 here). */
 class bam_virtual_host_test : public ::testing::Test {
  public:
   void SetUp() override {
     init_config_state();
-    bam_virtual_host::set_poller_ids(1001, 1);
+    bam_virtual_host::set_poller_ids(1, 1001);
   }
 
   void TearDown() override {
@@ -280,35 +277,92 @@ TEST_F(bam_virtual_host_test, retention_downtime_unknown_service_ignored) {
                   .empty());
 }
 
-TEST(bam_virtual_host, other_name) {
-  bam_virtual_host::set_poller_ids(1001, 1);
-  auto from_poller_id = bam_virtual_host::other_name("_Module_BAM_1001");
+/* Tests of bam_virtual_host and cbmod::read_poller_ids() alone: the ids are
+ * reset and the Broker configuration file removed even when a test fails. */
+class bam_virtual_host_ids_test : public ::testing::Test {
+ protected:
+  std::filesystem::path _broker_config;
+
+ public:
+  void SetUp() override {
+    _broker_config =
+        std::filesystem::temp_directory_path() /
+        fmt::format(
+            "bam_virtual_host_{}_{}.json",
+            ::testing::UnitTest::GetInstance()->current_test_info()->name(),
+            getpid());
+  }
+
+  void TearDown() override {
+    bam_virtual_host::set_poller_ids(0, 0);
+    std::filesystem::remove(_broker_config);
+  }
+
+  void write_broker_config(const std::string& ids) {
+    std::ofstream f(_broker_config);
+    f << R"({"centreonBroker": {"broker_id": 1, "broker_name": "test", )" << ids
+      << R"(, "poller_name": "test"}})";
+  }
+};
+
+TEST_F(bam_virtual_host_ids_test, other_name) {
+  bam_virtual_host::set_poller_ids(1, 1001);
+  auto from_poller_id = bam_virtual_host::other_name("_Module_BAM_1");
   ASSERT_TRUE(from_poller_id);
-  ASSERT_EQ(from_poller_id->get(), "_Module_BAM_1");
-  auto from_uid = bam_virtual_host::other_name("_Module_BAM_1");
+  ASSERT_EQ(from_poller_id->get(), "_Module_BAM_1001");
+  auto from_uid = bam_virtual_host::other_name("_Module_BAM_1001");
   ASSERT_TRUE(from_uid);
-  ASSERT_EQ(from_uid->get(), "_Module_BAM_1001");
+  ASSERT_EQ(from_uid->get(), "_Module_BAM_1");
   ASSERT_FALSE(bam_virtual_host::other_name("_Module_BAM_7"));
   ASSERT_FALSE(bam_virtual_host::other_name("_Module_BAM_"));
   ASSERT_FALSE(bam_virtual_host::other_name("_Module_BAM_1x"));
   ASSERT_FALSE(bam_virtual_host::other_name("host_1001"));
-  bam_virtual_host::set_poller_ids(0, 0);
+}
+
+TEST_F(bam_virtual_host_ids_test, no_uid_no_fallback) {
+  bam_virtual_host::set_poller_ids(1, 0);
+  ASSERT_FALSE(bam_virtual_host::other_name("_Module_BAM_1"));
   ASSERT_FALSE(bam_virtual_host::other_name("_Module_BAM_0"));
 }
 
-TEST(bam_virtual_host, cbmod_read_poller_ids) {
-  std::filesystem::path file{std::filesystem::temp_directory_path() /
-                             "bam_virtual_host_read_poller_ids.json"};
-  {
-    std::ofstream f(file);
-    f << R"({"centreonBroker": {"broker_id": 1, "broker_name": "test",
-             "poller_id": 2, "uid": 123456789012345678,
-             "poller_name": "test"}})";
-  }
-  std::pair<uint64_t, uint64_t> ids = cbmod::read_poller_ids(file.string());
-  std::filesystem::remove(file);
-  ASSERT_EQ(ids.second, 123456789012345678u);
+TEST_F(bam_virtual_host_ids_test, no_poller_id_no_fallback) {
+  bam_virtual_host::set_poller_ids(0, 1001);
+  ASSERT_FALSE(bam_virtual_host::other_name("_Module_BAM_1001"));
+  ASSERT_FALSE(bam_virtual_host::other_name("_Module_BAM_0"));
+}
+
+TEST_F(bam_virtual_host_ids_test, reset_removes_fallback) {
+  bam_virtual_host::set_poller_ids(1, 1001);
+  ASSERT_TRUE(bam_virtual_host::other_name("_Module_BAM_1"));
+  bam_virtual_host::set_poller_ids(1, 0);
+  ASSERT_FALSE(bam_virtual_host::other_name("_Module_BAM_1"));
+  ASSERT_FALSE(bam_virtual_host::other_name("_Module_BAM_1001"));
+}
+
+TEST_F(bam_virtual_host_ids_test, read_poller_ids_with_uid) {
+  write_broker_config(R"("poller_id": 2, "uid": 123456789012345678)");
+  std::pair<uint64_t, uint64_t> ids =
+      cbmod::read_poller_ids(_broker_config.string());
   ASSERT_EQ(ids.first, 2u);
+  ASSERT_EQ(ids.second, 123456789012345678u);
+}
+
+TEST_F(bam_virtual_host_ids_test, read_poller_ids_without_uid) {
+  write_broker_config(R"("poller_id": 2)");
+  std::pair<uint64_t, uint64_t> ids =
+      cbmod::read_poller_ids(_broker_config.string());
+  ASSERT_EQ(ids.first, 2u);
+  ASSERT_EQ(ids.second, 0u);
+}
+
+TEST_F(bam_virtual_host_ids_test, read_poller_ids_invalid_file) {
+  {
+    std::ofstream f(_broker_config);
+    f << "{ not json";
+  }
+  ASSERT_THROW(cbmod::read_poller_ids(_broker_config.string()), std::exception);
+  ASSERT_THROW(cbmod::read_poller_ids(_broker_config.string() + ".missing"),
+               std::exception);
 }
 
 TEST_F(bam_virtual_host_test, delete_service_downtime_by_uid_name) {

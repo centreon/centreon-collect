@@ -17,15 +17,9 @@
  */
 #include "com/centreon/engine/bam_virtual_host.hh"
 
-#include <absl/strings/match.h>
-#include <absl/strings/numbers.h>
-#include <fmt/format.h>
-#include <functional>
-
 namespace com::centreon::engine::bam_virtual_host {
 
 namespace {
-constexpr std::string_view prefix{"_Module_BAM_"};
 std::string _poller_id_bam_name;
 std::string _uid_bam_name;
 }  // namespace
