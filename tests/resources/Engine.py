@@ -3047,6 +3047,46 @@ def ctn_process_host_check_result(hst: str, state: int, output: str):
 
 
 @ctn_external_command
+def ctn_enable_event_handlers():
+    """
+    Enable event handlers on a program-wide basis (ENABLE_EVENT_HANDLERS).
+    """
+    return "ENABLE_EVENT_HANDLERS\n"
+
+
+@ctn_external_command
+def ctn_disable_event_handlers():
+    """
+    Disable event handlers on a program-wide basis (DISABLE_EVENT_HANDLERS).
+    """
+    return "DISABLE_EVENT_HANDLERS\n"
+
+
+@ctn_external_command
+def ctn_enable_svc_event_handler(hst: str, svc: str):
+    """
+    Enable the event handler of a service (ENABLE_SVC_EVENT_HANDLER).
+
+    Args:
+        hst: Host name of the service.
+        svc: Service description.
+    """
+    return f"ENABLE_SVC_EVENT_HANDLER;{hst};{svc}\n"
+
+
+@ctn_external_command
+def ctn_disable_svc_event_handler(hst: str, svc: str):
+    """
+    Disable the event handler of a service (DISABLE_SVC_EVENT_HANDLER).
+
+    Args:
+        hst: Host name of the service.
+        svc: Service description.
+    """
+    return f"DISABLE_SVC_EVENT_HANDLER;{hst};{svc}\n"
+
+
+@ctn_external_command
 def ctn_schedule_service_downtime(hst: str, svc: str, duration: int):
     """
     Schedule a downtime on a service.

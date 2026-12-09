@@ -126,6 +126,7 @@ if(WITH_TESTING)
       ${TESTS_DIR}/macros/pbmacro_hostname.cc
       ${TESTS_DIR}/macros/pbmacro_service.cc
       ${TESTS_DIR}/external_commands/pbanomalydetection.cc
+      ${TESTS_DIR}/external_commands/pbevent_handlers_test.cc
       ${TESTS_DIR}/external_commands/pbhost.cc
       ${TESTS_DIR}/external_commands/pbservice.cc
       ${TESTS_DIR}/main.cc
@@ -139,8 +140,10 @@ if(WITH_TESTING)
       ${TESTS_DIR}/notifications/service_flapping_notification.cc
       ${TESTS_DIR}/notifications/service_downtime_notification_test.cc
       ${TESTS_DIR}/opentelemetry/agent_check_result_builder_test.cc
+      ${TESTS_DIR}/opentelemetry/agent_impl_event_handler_test.cc
       ${TESTS_DIR}/opentelemetry/agent_reverse_client_test.cc
       ${TESTS_DIR}/opentelemetry/certificate_service_test.cc
+      ${TESTS_DIR}/opentelemetry/conf_helper_test.cc
       ${TESTS_DIR}/opentelemetry/grpc_config_test.cc
       ${TESTS_DIR}/opentelemetry/host_serv_extractor_test.cc
       ${TESTS_DIR}/opentelemetry/open_telemetry_test.cc

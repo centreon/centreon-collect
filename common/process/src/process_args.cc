@@ -184,11 +184,27 @@ void process_args::_copy_from(const process_args& from) {
 void process_args::dump(std::string* output) const {
   output->reserve(1024);
   output->push_back('[');
-  for (const char* arg : _c_args) {
-    if (arg) {
-      output->push_back('"');
-      output->append(arg);
-      output->append("\", ");
+  if (!_encrypted_args.empty()) {
+    bool first = true;
+    for (const char* arg : _c_args) {
+      if (first) {
+        first = false;
+        if (arg) {
+          output->push_back('"');
+          output->append(arg);
+          output->append("\", ");
+        }
+      } else if (arg) {
+        output->append("***, ");
+      }
+    }
+  } else {
+    for (const char* arg : _c_args) {
+      if (arg) {
+        output->push_back('"');
+        output->append(arg);
+        output->append("\", ");
+      }
     }
   }
   output->push_back(']');

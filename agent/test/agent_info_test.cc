@@ -35,6 +35,8 @@ TEST(agent_info, fill_agent_info_otel_fields) {
   EXPECT_EQ(info.os_type(), "linux");
 #endif
   EXPECT_FALSE(info.arch().empty());
+  EXPECT_TRUE(info.encryption_ready());
+  EXPECT_TRUE(info.event_handler_managed());
 
   // ips must be sorted and unique, so that two collects compare equal
   std::vector<std::string> ips(info.ips().begin(), info.ips().end());

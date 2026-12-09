@@ -627,6 +627,7 @@ class fake_open_telemetry : public commands::otel::open_telemetry_base {
     forced.emplace_back(host_id, serv_id);
   }
   certificate_info get_otel_service_certificate_info() override { return {}; }
+  void enable_event_handler(uint64_t, uint64_t, bool) override {}
 };
 }  // namespace
 
