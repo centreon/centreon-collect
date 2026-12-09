@@ -30,6 +30,7 @@
 #include "com/centreon/broker/neb/downtime.hh"
 #include "com/centreon/broker/neb/service_status.hh"
 #include "common/log_v2/log_v2.hh"
+#include "downtime_sender.hh"
 #include "test-visitor.hh"
 
 using namespace com::centreon::broker;
@@ -40,6 +41,7 @@ class KpiBA : public ::testing::Test {
   std::unique_ptr<bam::configuration::applier::state> _aply_state;
   std::unique_ptr<bam::configuration::state> _state;
   std::unique_ptr<test_visitor> _visitor;
+  std::unique_ptr<bam::test::downtime_sender> _dts;
   std::shared_ptr<spdlog::logger> _logger;
 
  public:
@@ -51,6 +53,7 @@ class KpiBA : public ::testing::Test {
     _aply_state = std::make_unique<bam::configuration::applier::state>(_logger);
     _state = std::make_unique<bam::configuration::state>(_logger);
     _visitor = std::make_unique<test_visitor>("test-visitor");
+    _dts = std::make_unique<bam::test::downtime_sender>(_logger);
   }
 
   void TearDown() override {
@@ -367,7 +370,7 @@ TEST_F(KpiBA, KpiBaDt) {
   dt->entry_time = now + 12;
   dt->actual_start_time = now + 12;
   dt->was_started = true;
-  kpis[0]->service_update(dt, _visitor.get());
+  _dts->send(kpis[0], dt, _visitor.get());
 
   auto events = _visitor->queue();
 
@@ -481,7 +484,7 @@ TEST_F(KpiBA, KpiBaDtPb) {
   dt_obj.set_entry_time(now + 12);
   dt_obj.set_actual_start_time(now + 12);
   dt_obj.set_started(true);
-  kpis[0]->service_update(dt, _visitor.get());
+  _dts->send(kpis[0], dt, _visitor.get());
 
   auto events = _visitor->queue();
 
@@ -592,7 +595,7 @@ TEST_F(KpiBA, KpiBaDtOff) {
   dt->actual_start_time = now + 12;
   dt->actual_end_time = -1;
   dt->was_started = true;
-  kpis[0]->service_update(dt, _visitor.get());
+  _dts->send(kpis[0], dt, _visitor.get());
 
   /* Let's remove the downtime from the service. */
   dt = std::make_shared<neb::downtime>();
@@ -603,7 +606,7 @@ TEST_F(KpiBA, KpiBaDtOff) {
   dt->deletion_time = now + 20;
   dt->was_started = true;
   dt->was_cancelled = true;
-  kpis[0]->service_update(dt, _visitor.get());
+  _dts->send(kpis[0], dt, _visitor.get());
   ASSERT_TRUE(!test_ba->in_downtime());
 
   auto events = _visitor->queue();
@@ -715,7 +718,7 @@ TEST_F(KpiBA, KpiBaDtOffPb) {
     dt_obj.set_actual_start_time(now + 12);
     dt_obj.set_actual_end_time(-1);
     dt_obj.set_started(true);
-    kpis[0]->service_update(dt, _visitor.get());
+    _dts->send(kpis[0], dt, _visitor.get());
   }
 
   /* Let's remove the downtime from the service. */
@@ -729,7 +732,7 @@ TEST_F(KpiBA, KpiBaDtOffPb) {
     dt_obj.set_deletion_time(now + 20);
     dt_obj.set_started(true);
     dt_obj.set_cancelled(true);
-    kpis[0]->service_update(dt, _visitor.get());
+    _dts->send(kpis[0], dt, _visitor.get());
   }
   ASSERT_TRUE(!test_ba->in_downtime());
 
@@ -835,7 +838,7 @@ TEST_F(KpiBA, KpiBaOkDtOff) {
   dt->actual_start_time = now + 12;
   dt->actual_end_time = -1;
   dt->was_started = true;
-  kpis[0]->service_update(dt, _visitor.get());
+  _dts->send(kpis[0], dt, _visitor.get());
   ASSERT_FALSE(test_ba->in_downtime());
 
   /* Let's remove the downtime from the service. */
@@ -847,7 +850,7 @@ TEST_F(KpiBA, KpiBaOkDtOff) {
   dt->deletion_time = now + 20;
   dt->was_started = true;
   dt->was_cancelled = true;
-  kpis[0]->service_update(dt, _visitor.get());
+  _dts->send(kpis[0], dt, _visitor.get());
   ASSERT_FALSE(test_ba->in_downtime());
 }
 
@@ -942,7 +945,7 @@ TEST_F(KpiBA, KpiBaOkDtOffPb) {
     dt_obj.set_actual_start_time(now + 12);
     dt_obj.set_actual_end_time(-1);
     dt_obj.set_started(true);
-    kpis[0]->service_update(dt, _visitor.get());
+    _dts->send(kpis[0], dt, _visitor.get());
   }
   ASSERT_FALSE(test_ba->in_downtime());
 
@@ -957,7 +960,7 @@ TEST_F(KpiBA, KpiBaOkDtOffPb) {
     dt_obj.set_deletion_time(now + 20);
     dt_obj.set_started(true);
     dt_obj.set_cancelled(true);
-    kpis[0]->service_update(dt, _visitor.get());
+    _dts->send(kpis[0], dt, _visitor.get());
   }
   ASSERT_FALSE(test_ba->in_downtime());
 }

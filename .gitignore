@@ -167,3 +167,6 @@ compile_commands.json
 
 #AI
 CLAUDE.local.md
+
+# tests-launcher
+tests-launcher/results

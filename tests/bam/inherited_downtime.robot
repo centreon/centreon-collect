@@ -2,6 +2,7 @@
 Documentation       Centreon Broker and BAM
 
 Resource            ../resources/import.resource
+Resource            ../resources/bam_downtimes.resource
 
 Suite Setup         Ctn Clean Before Suite
 Suite Teardown      Ctn Clean After Suite
@@ -105,7 +106,7 @@ BEBAMIDT2
 
     # KPI set to critical
     Ctn Process Service Result Hard    host_16    service_314    2    output critical for service_314
-    ${result}    Ctn Check Service Status With Timeout    host_16    service_314    2    60  HARD
+    ${result}    Ctn Check Service Status With Timeout    host_16    service_314    2    60    HARD
     Should Be True    ${result}    The service (host_16,service_314) is not CRITICAL as expected
 
     # The BA should become critical
@@ -128,7 +129,7 @@ BEBAMIDT2
         Ctn Stop Engine
         ${start}    Ctn Get Round Current Date
         Ctn Start Engine
-	Ctn Wait For Engine To Be Ready    ${start}
+        Ctn Wait For Engine To Be Ready    ${start}
 
         # Broker is restarted
         Log To Console    Broker is stopped (step ${i})
@@ -204,12 +205,12 @@ BEBAMIGNDT1
 
     # KPI set to ok
     Ctn Process Service Result Hard    host_16    service_313    0    output critical for service_313
-    ${result}    Ctn Check Service Status With Timeout    host_16    service_313    0    60  HARD
+    ${result}    Ctn Check Service Status With Timeout    host_16    service_313    0    60    HARD
     Should Be True    ${result}    The service (host_16,service_313) is not OK as expected
 
     # KPI set to critical
     Ctn Process Service Result Hard    host_16    service_314    2    output critical for service_314
-    ${result}    Ctn Check Service Status With Timeout    host_16    service_314    2    60  HARD
+    ${result}    Ctn Check Service Status With Timeout    host_16    service_314    2    60    HARD
     Should Be True    ${result}    The service (host_16,service_314) is not CRITICAL as expected
 
     # The BA should become critical
@@ -304,12 +305,12 @@ BEBAMIGNDT2
 
     # KPI set to ok
     Ctn Process Service Result Hard    host_16    service_313    0    output critical for service_313
-    ${result}    Ctn Check Service Status With Timeout    host_16    service_313    0    60  HARD
+    ${result}    Ctn Check Service Status With Timeout    host_16    service_313    0    60    HARD
     Should Be True    ${result}    The service (host_16,service_313) is not OK as expected
 
     # KPI set to critical
     Ctn Process Service Result Hard    host_16    service_314    2    output critical for 314
-    ${result}    Ctn Check Service Status With Timeout    host_16    service_314    2    60  HARD
+    ${result}    Ctn Check Service Status With Timeout    host_16    service_314    2    60    HARD
     Should Be True    ${result}    The service (host_16,service_314) is not CRITICAL as expected
 
     # The BA should become critical
@@ -355,6 +356,97 @@ BEBAMIGNDT2
     ${result}    Ctn Check Ba Status With Timeout    test    2    60
     Should Be True    ${result}    The critical service is no more in downtime, the BA should be critical.
     Log To Console    The BA is now critical (no more downtime)
+
+    Ctn Stop Engine
+    Ctn Kindly Stop Broker
+
+BEBAMDTOVLB2
+    [Documentation]    Scenario: a short downtime ending inside a long one on a service of a BA that inherits downtimes
+    ...    Given BBDO version 2 is running
+    ...    And a BA of type 'worst' inheriting the downtimes of its two critical services
+    ...    And a fixed downtime of one hour is set on both services
+    ...    And the BA inherits a downtime
+    ...    When a fixed downtime of 30 seconds is also set on one service and ends
+    ...    And the services of the BA become warning
+    ...    Then the inherited downtime of the BA is not deleted
+    ...    And the BA is still in downtime, in mod_bam and in its current reporting event
+    [Tags]    broker    downtime    engine    bam    MON-212913
+    ${start}    Ctn Overlapping Downtimes Setup
+    ...    ${{ [("host_16", "service_314"), ("host_16", "service_303")] }}    ${False}
+
+    Ctn Set Long Downtimes On The Services And Wait For The Inherited One
+
+    # The short downtime is set on service_314, then ends by itself.
+    Ctn Schedule Service Fixed Downtime    host_16    service_314    30
+    ${result}    Ctn Check Downtimes With Timeout    4    60
+    Should Be True    ${result}    Four downtimes are expected: two long, one short and the inherited one.
+    Ctn Wait For The End Of The Short Downtime On service_314    90s
+
+    Ctn BA Should Still Be In Downtime After A KPI Change    ${1}    host_16    service_314    host_16    service_303
+    ${content}    Create List    EXTERNAL COMMAND: DEL_SVC_DOWNTIME_FULL;_Module_BAM_1;ba_1;
+    ${result}    Ctn Find In Log With Timeout    ${engineLog0}    ${start}    ${content}    1
+    Should Not Be True    ${result}    BAM should not have deleted the inherited downtime of ba_1.
+
+    Ctn Stop Engine
+    Ctn Kindly Stop Broker
+
+BEBAMDTOVLB6
+    [Documentation]    Scenario: Engine restarts, then Broker is reloaded, during overlapping downtimes on a service of a BA that inherits downtimes
+    ...    Given BBDO version 2 is running
+    ...    And a BA of type 'worst' inheriting the downtimes of its two critical services
+    ...    And a fixed downtime of one hour is set on both services
+    ...    And the BA inherits a downtime
+    ...    And a fixed downtime of 180 seconds is also set on one service
+    ...    When Engine is restarted, as from the Centreon interface
+    ...    And Broker is reloaded after it
+    ...    And the short downtime ends
+    ...    And the services of the BA become warning
+    ...    Then the BA still has one inherited downtime, not deleted nor duplicated
+    ...    And the BA is still in downtime, in mod_bam and in its current reporting event
+    [Tags]    broker    downtime    engine    bam    start    stop    MON-212913
+    ${start}    Ctn Overlapping Downtimes Setup
+    ...    ${{ [("host_16", "service_314"), ("host_16", "service_303")] }}    ${False}
+
+    Ctn Set Long Downtimes On The Services And Wait For The Inherited One
+    Ctn Schedule Service Fixed Downtime    host_16    service_314    180
+    ${result}    Ctn Check Downtimes With Timeout    4    60
+    Should Be True    ${result}    Four downtimes are expected: two long, one short and the inherited one.
+
+    Ctn Restart Engine And Reload Broker
+
+    Ctn Wait For The End Of The Short Downtime On service_314    240s
+
+    Ctn BA Should Still Be In Downtime After A KPI Change    ${1}    host_16    service_314    host_16    service_303
+    ${result}    Ctn Check Service Downtime With Timeout    _Module_BAM_1    ba_1    1    60
+    Should Be True    ${result}    The BA ba_1 should still have exactly one inherited downtime.
+    ${content}    Create List    EXTERNAL COMMAND: DEL_SVC_DOWNTIME_FULL;_Module_BAM_1;ba_1;
+    ${result}    Ctn Find In Log With Timeout    ${engineLog0}    ${start}    ${content}    1
+    Should Not Be True    ${result}    BAM should not have deleted the inherited downtime of ba_1.
+
+    Ctn Stop Engine
+    Ctn Kindly Stop Broker
+
+BEBAMDTOVLB9
+    [Documentation]    Scenario: a downtime set by a user on a BA survives an Engine restart
+    ...    Given BBDO version 2 is running
+    ...    And a BA of type 'worst' with one service is in critical state due to its service
+    ...    And a fixed downtime of one hour is set by a user on the BA
+    ...    When Engine is restarted, then Broker is reloaded, as from the Centreon interface
+    ...    And the service of the BA becomes warning
+    ...    Then the BA still has its downtime
+    ...    And the BA is still in downtime, in mod_bam and in its reporting events
+    [Tags]    broker    downtime    engine    bam    start    stop    MON-212913
+    Ctn Overlapping Downtimes Setup    ${{ [("host_16", "service_314")] }}    ${False}
+
+    Ctn Schedule Service Fixed Downtime    _Module_BAM_1    ba_1    3600
+    ${result}    Ctn Check Service Downtime With Timeout    _Module_BAM_1    ba_1    1    60
+    Should Be True    ${result}    The BA ba_1 is not in downtime as it should be
+
+    Ctn Restart Engine And Reload Broker
+
+    ${result}    Ctn Check Service Downtime With Timeout    _Module_BAM_1    ba_1    1    60
+    Should Be True    ${result}    The downtime set on ba_1 did not survive the Engine restart.
+    Ctn BA Should Still Be In Downtime After A KPI Change    ${1}    host_16    service_314
 
     Ctn Stop Engine
     Ctn Kindly Stop Broker

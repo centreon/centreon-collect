@@ -45,7 +45,6 @@ class kpi_service : public service_listener, public kpi {
 
   bool _acknowledged;
   bool _downtimed;
-  absl::flat_hash_set<uint32_t> _downtime_ids;
   std::array<double, 5> _impacts;
   timestamp _last_check;
   std::string _output;
@@ -87,10 +86,9 @@ class kpi_service : public service_listener, public kpi {
                       io::stream* visitor = nullptr) override;
   void service_update(std::shared_ptr<neb::acknowledgement> const& ack,
                       io::stream* visitor = nullptr) override;
-  void service_update(std::shared_ptr<neb::downtime> const& dt,
-                      io::stream* visitor = nullptr) override;
-  void service_update(const std::shared_ptr<neb::pb_downtime>& dt,
-                      io::stream* visitor = nullptr) override;
+  void downtime_update(bool in_downtime,
+                       time_t at,
+                       io::stream* visitor = nullptr) override;
   void set_acknowledged(bool acknowledged);
   void set_downtimed(bool downtimed);
   void set_impact_critical(double impact);
