@@ -396,7 +396,7 @@ stateDiagram-v2
     Mixed --> Merging: chosen
     Merging --> [*]: success, no point left
     Merging --> Primer: success, COUNTER or DERIVE
-    Merging --> Memory: failure, points given back, retry delay
+    Merging --> Disk: failure, points written to disk, retry delay
     Primer --> Memory: add() of a point
     Primer --> [*]: orphan without point (_scan)
     Memory --> [*]: remove() or START of a rebuild
@@ -631,14 +631,14 @@ flowchart TD
     S1 --> S2{"no point left,<br/>no primer?"}
     S2 -->|yes| ER["buffer removed:<br/>end of the episode, L forgotten"]
     S2 -->|no| KEEP["buffer kept with L"]
-    OK -->|no| F1["memory points put back first<br/>retry delay, failure counted"]
+    OK -->|no| F1["memory points put back first<br/>then written to the .prot<br/>retry delay, failure counted"]
 ```
 
 If the buffer was removed before the merge started, the merge does nothing. If it is removed during the merge (`remove_graph`, START of a rebuild), the removal waits for the end of the merge under the `merge_guard`, then removes the merged file; no file is created again by the `rename`.
 
 ### 9.5 Failures
 
-Possible causes: corrupted RRD file, permissions, full disk, failed rrdcached `FLUSH`. A failing buffer is never given up: its retry delay starts at 120 s (`retry_delay`) and doubles at each consecutive failure up to 3600 s (`max_retry_delay`): 120, 240, 480, 960, 1920, then 3600 s. It is reset after a success. The buffer thus resumes by itself when the cause disappears; a corrupted file costs only one attempt per hour, until the rebuild that removes it. New late points keep going to the buffer, bounded by the memory budget. A `.prot` file unreadable at merge time is removed with an ERROR, and the merge goes on with the points in memory.
+Possible causes: corrupted RRD file, permissions, full disk, failed rrdcached `FLUSH`. A failing buffer is never given up: its retry delay starts at 120 s (`retry_delay`) and doubles at each consecutive failure up to 3600 s (`max_retry_delay`): 120, 240, 480, 960, 1920, then 3600 s. It is reset after a success. The buffer thus resumes by itself when the cause disappears; a corrupted file costs only one attempt per hour, until the rebuild that removes it. The memory points of a failed merge are appended at once to the `.prot` file, after those of the disk, which stayed there: a crash before the next merge does not lose them, and a failing buffer no longer takes memory. If this write fails too (full disk), they stay in memory. New late points keep going to the buffer, bounded by the memory budget. A `.prot` file unreadable at merge time is removed with an ERROR, and the merge goes on with the points in memory.
 
 ## 10. Concurrency
 
@@ -699,7 +699,7 @@ Added to those of the endpoint (`stream::statistics()`):
 - **Hour in progress in the file**: if the last merged point falls in the hour the file has not finished, the hourly accumulator of the result comes from the file alone. The fine archive is exact; the difference shows only in long-period graphs. The end of episode criterion (3 intervals) protects the fine archive from the same problem: do not lower it under one interval.
 - **Duplicate detector**: only the duplicate of L is reported; an older duplicate is merged without its own log.
 - **Disk cost**: each merge rewrites the whole file (about 450 KB for 180 days at 5 min), without pacing. The statistics let the load be watched; a pause proportional to the duration of the previous merge would be the first remedy.
-- **Crash**: the points in memory are lost, like those of the muxer queues and of rrdcached.
+- **Crash**: the points in memory are lost, like those of the muxer queues and of rrdcached; those of a failed merge are already on disk (§ 9.5).
 - **Last update in the future**: if L is in the future (clock of a poller ahead, `rrdtool update` from another tool), every current point is late. No criterion normally fires: the buffer receives a point per interval, and the episode is complete only when the clock catches up with L. The graph stays frozen until then, or until the buffer reaches `retention_merge_samples_threshold` points (34 h at 1 min with 2048), then the cycle starts again. No point is lost. If the future date comes from another tool, a rebuild of the graph creates the file again from the database and corrects L; if it comes from a poller, the future point is in the database too, and only fixing its clock then waiting for L ends the delay.
 - **Clock going backwards**: the failover no longer calls `flush()` when idle until the clock has caught up with its next timeout; the merges then wait for traffic.
 - **Rebuild interrupted** by a stop of `cbd`: it does not resume.
