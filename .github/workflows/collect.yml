@@ -587,8 +587,9 @@ jobs:
 
   clear-branch-cache:
     runs-on: ubuntu-26.04
-    # The delivery jobs restore the package caches: clear them only once they are done.
-    needs: [get-environment, deliver-rpm-pulp, deliver-deb-pulp]
+    # Every job restoring the run-scoped package caches must be listed here:
+    # clear them only once all are done; a failed one keeps them so a rerun works.
+    needs: [get-environment, robot-test, deliver-rpm-pulp, deliver-deb-pulp]
     env:
       GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
     if: |
@@ -604,12 +605,12 @@ jobs:
         env:
           GH_REF_NAME: ${{ github.ref_name }}
         run: |
-          mapfile -t cache_keys < <(gh cache list --ref "refs/heads/$GH_REF_NAME" --json key -q '.[] | .key')
-          echo $cache_keys
-          while read row; do
-            gh cache delete $row
-            echo "Cache $row was deleted."
-          done <<< "$cache_keys"
+          mapfile -t cache_keys < <(gh cache list --ref "refs/heads/$GH_REF_NAME" --limit 1000 --json key -q '.[] | .key')
+          echo "${#cache_keys[@]} cache(s) to delete"
+          for key in "${cache_keys[@]}"; do
+            gh cache delete "$key" --ref "refs/heads/$GH_REF_NAME"
+            echo "Cache $key was deleted."
+          done
         shell: bash
 
   create-jira-nightly-ticket:
