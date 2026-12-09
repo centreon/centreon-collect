@@ -99,7 +99,8 @@ Test Teardown       Ctn Stop Engine Broker And Save Logs
 
 ### Keywords
 
-- Python keywords live in `tests/resources/<Component>.py` (`Common.py`, `Engine.py`, `Broker.py`, `Agent.py`...). A function `ctn_<name>` is called `Ctn <Name>` from Robot. Every new keyword has the `ctn_` prefix and a docstring.
+- Python keywords live in `tests/resources/<Component>.py` (`Common.py`, `Engine.py`, `Broker.py`, `Agent.py`...). A function `ctn_<name>` is called `Ctn <Name>` from Robot. Every new keyword has the `ctn_` prefix.
+- Every function and method of the Python modules of `tests/resources/`, keyword or not (helpers, classes such as `DbConf` in `db_conf.py`), has a docstring: what it does, its arguments, and what it returns when it returns something. A function that is added or changed gets one; the existing ones are completed when they are touched.
 - Look for an existing keyword before writing one; extend it with an optional argument rather than duplicating it.
 - A keyword that waits takes a `timeout` argument in seconds and returns a boolean; the test asserts on it.
 - Robot turns every public function of a library module into a keyword, imported ones included: import the module (`import subprocess`), not the function (`from subprocess import run` would shadow `Run`).
