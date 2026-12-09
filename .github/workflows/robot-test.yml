@@ -53,10 +53,10 @@ jobs:
       contents: read
       packages: write
     env:
-      IMAGE_NAME: centreon-collect-${{ inputs.database_type }}-${{ inputs.distrib }}${{ inputs.arch == 'arm64' && '-arm64' || '' }}-test
+      IMAGE_NAME: centreon-collect-${{ inputs.database_type }}-${{ inputs.distrib }}-test
     steps:
       - name: Checkout sources
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/scripts
 
@@ -82,28 +82,39 @@ jobs:
             sleep $((attempt * 10))
           done
 
-          if docker buildx imagetools inspect "$GHCR_REF" > /dev/null 2>&1; then
-            echo "$GHCR_REF already exists, nothing to push"
+          # platforms of an image: from the index, or from the config of a single manifest
+          platforms() {
+            local raw
+            raw=$(docker buildx imagetools inspect --raw "$1") || return 1
+            if jq -e '.manifests' <<< "$raw" > /dev/null; then
+              jq -r '.manifests[].platform | select(.architecture != "unknown") | "\(.os)/\(.architecture)"' <<< "$raw"
+            else
+              docker buildx imagetools inspect --format '{{json .Image}}' "$1" | jq -r '"\(.os)/\(.architecture)"'
+            fi
+          }
+
+          # the tag alone is not enough: it must hold the platform of this runner
+          if grep -qx "linux/$ARCH" < <(platforms "$GHCR_REF" 2> /dev/null); then
+            echo "$GHCR_REF already holds linux/$ARCH, nothing to push"
             exit 0
           fi
 
           echo "$REGISTRY_PASSWORD" | docker login "$REGISTRY_URL" -u "$REGISTRY_USERNAME" --password-stdin
 
-          # push a single-platform manifest (no index, no attestation) so each tag is one ghcr version
-          RAW=$(docker buildx imagetools inspect --raw "$SRC_REF")
-          if echo "$RAW" | jq -e '.manifests' > /dev/null; then
-            DIGEST=$(echo "$RAW" | jq -r --arg arch "$ARCH" '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch)][0].digest // empty')
-            [[ -n "$DIGEST" ]] || { echo "No linux/$ARCH manifest in $SRC_REF"; exit 1; }
-            SRC_REF="$REGISTRY_URL/$IMAGE_NAME@$DIGEST"
-          fi
-
-          docker pull "$SRC_REF"
-          docker tag "$SRC_REF" "$GHCR_REF"
+          # carbon copy of the whole image (index or single manifest): same digest on both
+          # registries, so the amd64 and arm64 groups of a multi-arch image push the same content
           for attempt in 1 2 3; do
-            docker push "$GHCR_REF" && exit 0
-            echo "Push failed (attempt $attempt/3)"
+            docker buildx imagetools create --prefer-index=false --tag "$GHCR_REF" "$SRC_REF" && break
+            [[ $attempt -lt 3 ]] || exit 1
+            echo "Copy failed (attempt $attempt/3)"
             sleep $((attempt * 10))
           done
+
+          if grep -qx "linux/$ARCH" < <(platforms "$GHCR_REF"); then
+            echo "$GHCR_REF copied from $SRC_REF: $(platforms "$GHCR_REF" | paste -sd,)"
+            exit 0
+          fi
+          echo "::error::$GHCR_REF has no linux/$ARCH image ($SRC_REF: $(platforms "$SRC_REF" | paste -sd,))"
           exit 1
         shell: bash
 
@@ -125,7 +136,7 @@ jobs:
 
     steps:
       - name: Checkout sources
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: List features
         id: list-features
@@ -172,11 +183,11 @@ jobs:
       packages: read
 
     env:
-      IMAGE_NAME: centreon-collect-${{ inputs.database_type }}-${{ inputs.distrib }}${{ inputs.arch == 'arm64' && '-arm64' || '' }}-test
+      IMAGE_NAME: centreon-collect-${{ inputs.database_type }}-${{ inputs.distrib }}-test
 
     steps:
       - name: Checkout sources
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Parse distrib name
         id: parse-distrib
@@ -185,7 +196,7 @@ jobs:
           distrib: ${{ inputs.distrib }}
 
       - name: Restore packages
-        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ./*.${{ steps.parse-distrib.outputs.package_extension }}
           key: ${{ github.run_id }}-${{ github.sha }}-${{ steps.parse-distrib.outputs.package_extension }}-centreon-collect-${{ steps.parse-distrib.outputs.repo_distrib_name }}-${{ inputs.arch }}-${{ github.head_ref || github.ref_name }}
@@ -197,12 +208,14 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
           TEST_IMG_VERSION: ${{ inputs.test_img_version }}
+          ARCH: ${{ inputs.arch }}
         run: |
           set -euo pipefail
           GHCR_REF="ghcr.io/centreon/$IMAGE_NAME:$TEST_IMG_VERSION"
           # login is retried too: ghcr can answer a transient error on login
           for attempt in 1 2 3; do
-            if echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin && docker pull "$GHCR_REF"; then
+            if echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin && docker pull --platform "linux/$ARCH" "$GHCR_REF"; then
+              echo "Pulled $GHCR_REF for $(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$GHCR_REF")"
               echo "image=$GHCR_REF" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -312,7 +325,7 @@ jobs:
 
       - name: Upload Test Results
         if: ${{ failure() }}
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reports-${{ needs.robot-test-list.outputs.test_group_name }}-${{ steps.feature-path.outputs.feature_name_with_dash }}
           path: reports
@@ -330,17 +343,17 @@ jobs:
       ! contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download Artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: reports-${{ needs.robot-test-list.outputs.test_group_name }}-*
           path: reports
           merge-multiple: true
 
       - name: Upload the regrouped artifact
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reports-${{ needs.robot-test-list.outputs.test_group_name }}
           path: reports/
@@ -381,7 +394,7 @@ jobs:
           echo "End of Deleting"
         shell: bash
 
-      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.10"
 
