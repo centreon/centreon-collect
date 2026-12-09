@@ -35,10 +35,6 @@ double ba::_normalize(double d) {
   return d;
 };
 
-static bool time_is_undefined(uint64_t t) {
-  return t == 0 || t == static_cast<uint64_t>(-1);
-}
-
 /**
  *  Constructor.
  *
@@ -195,6 +191,9 @@ void ba::set_initial_event(const pb_ba_event& event) {
   if (!_event) {
     _event = std::make_shared<pb_ba_event>(event);
     _in_downtime = data.in_downtime();
+    /* Until the inherited downtime is read from the cache, the downtime of
+     * the last event is taken as set on the BA. */
+    _own_downtime = _in_downtime;
     SPDLOG_LOGGER_TRACE(_logger, "ba initial event downtime: {}", _in_downtime);
     _last_kpi_update = data.start_time();
     _initial_events.push_back(_event);
@@ -289,83 +288,93 @@ void ba::visit(io::stream* visitor) {
 }
 
 /**
- *  @brief Notify BA of a downtime
+ *  @brief The BA virtual service entered or left downtime (downtimes set on
+ *  the BA itself, kept by service_book). The BA is in downtime while it has
+ *  one of them or an inherited downtime.
  *
- *  Used to watch for downtime.
- *
- *  @param dt       Downtime of the service.
- *  @param visitor  Visitor that will receive events.
+ *  @param in_downtime  Whether a downtime set on the BA runs.
+ *  @param at           Date of the transition, 0 when unknown.
+ *  @param visitor      Visitor that will receive events.
  */
-void ba::service_update(const std::shared_ptr<neb::downtime>& dt,
-                        io::stream* visitor) {
-  if (dt->host_id == _host_id && dt->service_id == _service_id) {
-    // Log message.
-    SPDLOG_LOGGER_DEBUG(
-        _logger,
-        "BAM: BA {} '{}' is getting notified of a downtime on its service ({}, "
-        "{})",
-        _id, _name, _host_id, _service_id);
-
-    // Check if there was a change. A cancelled downtime is over, even when it
-    // carries no actual_end_time (poller restart cancellation).
-    bool in_downtime(dt->was_started && dt->actual_end_time.is_null() &&
-                     !dt->was_cancelled);
-    if (_in_downtime != in_downtime) {
-      SPDLOG_LOGGER_TRACE(_logger, "ba: service_update downtime: {}",
-                          _in_downtime);
-      _in_downtime = in_downtime;
-
-      // Generate status event.
-      visit(visitor);
-
-      notify_parents_of_change(visitor);
-    }
-  } else
-    SPDLOG_LOGGER_DEBUG(
-        _logger,
-        "BAM: BA {} '{}' has got an invalid downtime event. This should never "
-        "happen. Check your database: got (host {}, service {}) expected ({}, "
-        "{})",
-        _id, _name, dt->host_id, dt->service_id, _host_id, _service_id);
+void ba::downtime_update(bool in_downtime, time_t at, io::stream* visitor) {
+  SPDLOG_LOGGER_DEBUG(_logger,
+                      "BAM: BA {} '{}': downtime set on the BA {} at {}", _id,
+                      _name, in_downtime ? "starts" : "ends", at);
+  _own_downtime = in_downtime;
+  /* The BA events are dated by _last_kpi_update: a downtime of the BA moves
+   * it too, or its event would start at the last KPI change, the start of
+   * the current event. */
+  if (at > 0)
+    _last_kpi_update = std::max(_last_kpi_update, timestamp(at));
+  if (_update_in_downtime()) {
+    visit(visitor);
+    notify_parents_of_change(visitor);
+  }
 }
 
 /**
- *  @brief Notify BA of a downtime (protobuf)
- *
- *  Used to watch for downtime.
- *
- *  @param dt       Downtime of the service.
- *  @param visitor  Visitor that will receive events.
+ *  @brief Suspend or resume the inherited downtime commands while the central
+ *  Engine is stopped or announces its downtimes again.
  */
-void ba::service_update(const std::shared_ptr<neb::pb_downtime>& dt,
-                        io::stream* visitor) {
-  auto& downtime = dt->obj();
-  assert(downtime.host_id() == _host_id &&
-         downtime.service_id() == _service_id);
+void ba::suspend_inherited_downtime_commands(bool suspended) {
+  _inherited_commands_suspended = suspended;
+}
 
-  // Check if there was a change. A cancelled downtime is over, even when it
-  // carries no actual_end_time (poller restart cancellation).
-  bool in_downtime(downtime.started() &&
-                   time_is_undefined(downtime.actual_end_time()) &&
-                   !downtime.cancelled());
-
-  // Log message.
-  SPDLOG_LOGGER_DEBUG(
-      _logger,
-      "BAM: BA {} '{}' is getting notified of a pb downtime {} on its service "
-      "({}, {}) in downtime {}",
-      _id, _name, downtime.id(), _host_id, _service_id, in_downtime);
-
-  if (_in_downtime != in_downtime) {
-    SPDLOG_LOGGER_TRACE(_logger, "ba: service_update downtime: from {} to {}",
-                        _in_downtime, in_downtime);
-    _in_downtime = in_downtime;
-
-    // Generate status event.
-    visit(visitor);
-
-    notify_parents_of_change(visitor);
+/**
+ *  @brief Reconcile the inherited downtime BAM wants with the BAM downtimes
+ *  Engine announced again on the BA virtual service, at the end of the
+ *  re-announcement of the central Engine:
+ *  - wanted and announced once: nothing to do;
+ *  - wanted and not announced (older Engine, or lost): set it again;
+ *  - not wanted and announced (removal lost while Engine was stopped):
+ *    remove it;
+ *  - wanted and announced several times: remove them all, set one again.
+ *
+ *  @param engine_bam_downtimes  BAM downtimes Engine announced again.
+ *  @param visitor               Visitor that will receive the commands.
+ */
+void ba::reconcile_inherited_downtime(size_t engine_bam_downtimes,
+                                      io::stream* visitor) {
+  /* A BA no longer inheriting keeps no inherited downtime. */
+  if (_dt_behaviour != configuration::ba::dt_inherit && _inherited_downtime) {
+    _inherited_downtime.reset();
+    _update_in_downtime();
   }
+  bool wanted = _inherited_downtime && _inherited_downtime->obj().in_downtime();
+  SPDLOG_LOGGER_DEBUG(_logger,
+                      "BAM: BA {} reconciles its inherited downtime: wanted "
+                      "{}, announced by Engine {} time(s)",
+                      _id, wanted, engine_bam_downtimes);
+  if (!visitor)
+    return;
+  auto command = [this, visitor](bool in_downtime) {
+    auto dwn = std::make_shared<pb_inherited_downtime>();
+    dwn->mut_obj().set_ba_id(_id);
+    dwn->mut_obj().set_in_downtime(in_downtime);
+    visitor->write(dwn);
+  };
+  if (engine_bam_downtimes > 0 && (!wanted || engine_bam_downtimes > 1))
+    command(false);
+  if (wanted && engine_bam_downtimes != 1)
+    command(true);
+}
+
+/**
+ *  @brief Compute the downtime state of the BA from its two sources: the
+ *  downtimes set on the BA itself and its inherited downtime.
+ *
+ *  @return True if the state changed.
+ */
+bool ba::_update_in_downtime() {
+  bool in_downtime =
+      _own_downtime ||
+      (_inherited_downtime && _inherited_downtime->obj().in_downtime());
+  if (in_downtime == _in_downtime)
+    return false;
+  SPDLOG_LOGGER_TRACE(_logger, "ba {}: in downtime from {} to {}", _id,
+                      _in_downtime, in_downtime);
+  _in_downtime = in_downtime;
+  return true;
 }
 
 /**
@@ -386,8 +395,13 @@ void ba::save_inherited_downtime(persistent_cache& cache) const {
  */
 void ba::set_inherited_downtime(const pb_inherited_downtime& dwn) {
   _inherited_downtime.reset(new pb_inherited_downtime(dwn.obj()));
+  /* The downtime of the last event came from the inheritance. A downtime
+   * also set on the BA itself is restored afterwards by
+   * monitoring_stream::_seed_downtimes(), through downtime_update(); the
+   * downtime BAM sets for the inheritance does not call it. */
   if (_inherited_downtime->obj().in_downtime())
-    _in_downtime = true;
+    _own_downtime = false;
+  _update_in_downtime();
 }
 
 /**
@@ -399,8 +413,13 @@ void ba::set_inherited_downtime(const inherited_downtime& dwn) {
   _inherited_downtime.reset(new pb_inherited_downtime);
   _inherited_downtime->mut_obj().set_ba_id(dwn.ba_id);
   _inherited_downtime->mut_obj().set_in_downtime(dwn.in_downtime);
+  /* The downtime of the last event came from the inheritance. A downtime
+   * also set on the BA itself is restored afterwards by
+   * monitoring_stream::_seed_downtimes(), through downtime_update(); the
+   * downtime BAM sets for the inheritance does not call it. */
   if (_inherited_downtime->obj().in_downtime())
-    _in_downtime = true;
+    _own_downtime = false;
+  _update_in_downtime();
 }
 
 /**
@@ -482,9 +501,9 @@ void ba::_compute_inherited_downtime(io::stream* visitor) {
     _inherited_downtime->mut_obj().set_in_downtime(true);
     SPDLOG_LOGGER_TRACE(_logger,
                         "ba: inherited downtime computation downtime true");
-    _in_downtime = true;
+    _update_in_downtime();
 
-    if (visitor)
+    if (visitor && !_inherited_commands_suspended)
       visitor->write(
           std::make_shared<pb_inherited_downtime>(_inherited_downtime->obj()));
   }
@@ -494,11 +513,11 @@ void ba::_compute_inherited_downtime(io::stream* visitor) {
     _inherited_downtime->mut_obj().set_in_downtime(false);
     SPDLOG_LOGGER_TRACE(_logger,
                         "ba: inherited downtime computation downtime false");
-    _in_downtime = false;
 
-    if (visitor)
+    if (visitor && !_inherited_commands_suspended)
       visitor->write(std::move(_inherited_downtime));
     _inherited_downtime.reset();
+    _update_in_downtime();
   } else
     SPDLOG_LOGGER_TRACE(
         _logger, "ba: inherited downtime computation downtime not changed ({})",

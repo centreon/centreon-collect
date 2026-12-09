@@ -19,6 +19,7 @@
 #include <spdlog/fmt/ostr.h>
 
 #include "com/centreon/broker/bam/monitoring_stream.hh"
+#include "com/centreon/broker/bbdo2_to_bbdo3.hh"
 
 #include "bbdo/bam/ba_status.hh"
 #include "bbdo/bam/kpi_status.hh"
@@ -32,6 +33,8 @@
 #include "com/centreon/broker/multiplexing/publisher.hh"
 #include "com/centreon/broker/neb/acknowledgement.hh"
 #include "com/centreon/broker/neb/downtime.hh"
+#include "com/centreon/broker/neb/instance.hh"
+#include "com/centreon/broker/neb/instance_configuration.hh"
 #include "com/centreon/broker/neb/service.hh"
 #include "com/centreon/common/pool.hh"
 #include "common/log_v2/log_v2.hh"
@@ -78,8 +81,11 @@ monitoring_stream::monitoring_stream(
   _prepare();
 
   // Let's update BAs then we will be able to load the cache with inherited
-  // downtimes.
+  // downtimes. The cache is read here only: it is written when the stream is
+  // destroyed, so a reload would read a stale one (MON-212913).
   update();
+  _read_cache();
+  _seed_downtimes();
 }
 
 /**
@@ -102,6 +108,7 @@ monitoring_stream::~monitoring_stream() {
  *  @return Number of acknowledged events.
  */
 int32_t monitoring_stream::flush() {
+  _expire_downtimes();
   _execute();
   _pending_request = 0;
   int retval = _pending_events;
@@ -348,8 +355,7 @@ void monitoring_stream::update() {
     _ba_mapping = s.get_ba_svc_mapping();
     _rebuild();
     initialize();
-    // Read cache.
-    _read_cache();
+    SPDLOG_LOGGER_DEBUG(_logger, "BAM: configuration applied");
   } catch (const configuration::reader_exception& e) {
     SPDLOG_LOGGER_ERROR(_logger, e.what());
     if (e.ba_id()) {  // we create a fake pb_ba_status to fill comment field of
@@ -384,6 +390,7 @@ int monitoring_stream::write(const std::shared_ptr<io::data>& data) {
   SPDLOG_LOGGER_TRACE(_logger, "BAM: monitoring_stream write {}", *data);
   // Take this event into account.
   ++_pending_events;
+  _expire_downtimes();
 
   // this lambda asks mysql to do a commit if we have
   // _conf_queries_per_transaction waiting requests
@@ -477,34 +484,50 @@ int monitoring_stream::write(const std::shared_ptr<io::data>& data) {
       _applier.book_service().update(ack, &ev_cache);
       ev_cache.commit_to(pblshr);
     } break;
-    case neb::downtime::static_type(): {
-      std::shared_ptr<neb::downtime> dt(
-          std::static_pointer_cast<neb::downtime>(data));
-      SPDLOG_LOGGER_TRACE(
-          _logger,
-          "BAM: processing downtime ({}) on service ({}, {}) started: {}, "
-          "stopped: {}",
-          dt->internal_id, dt->host_id, dt->service_id, dt->was_started,
-          dt->was_cancelled);
-      multiplexing::publisher pblshr;
-      event_cache_visitor ev_cache;
-      _applier.book_service().update(dt, &ev_cache);
-      ev_cache.commit_to(pblshr);
-    } break;
+    case neb::downtime::static_type():
     case neb::pb_downtime::static_type(): {
-      std::shared_ptr<neb::pb_downtime> dt(
-          std::static_pointer_cast<neb::pb_downtime>(data));
-      auto& downtime = dt->obj();
+      /* BBDO 2: handled in its protobuf form; bbdo2_to_bbdo3() returns a
+       * BBDO 3 downtime as is. */
+      auto dt =
+          std::static_pointer_cast<neb::pb_downtime>(bbdo2_to_bbdo3(data));
+      const auto& downtime = dt->obj();
       SPDLOG_LOGGER_TRACE(_logger,
-                          "BAM: processing downtime (pb) ({}) on service "
-                          "({}, {}) started: {}, "
-                          "stopped: {}",
+                          "BAM: processing downtime ({}) on service ({}, {}) "
+                          "started: {}, stopped: {}",
                           downtime.id(), downtime.host_id(),
                           downtime.service_id(), downtime.started(),
                           downtime.cancelled());
       multiplexing::publisher pblshr;
       event_cache_visitor ev_cache;
       _applier.book_service().update(dt, &ev_cache);
+      ev_cache.commit_to(pblshr);
+    } break;
+    case neb::instance::static_type():
+    case neb::pb_instance::static_type(): {
+      /* BBDO 2: handled in its protobuf form. */
+      auto inst = std::static_pointer_cast<neb::pb_instance>(
+          data->type() == neb::instance::static_type() ? bbdo2_to_bbdo3(data)
+                                                       : data);
+      SPDLOG_LOGGER_TRACE(_logger, "BAM: processing instance {} (running: {})",
+                          inst->obj().instance_id(), inst->obj().running());
+      multiplexing::publisher pblshr;
+      event_cache_visitor ev_cache;
+      _applier.book_service().update(inst, &ev_cache);
+      ev_cache.commit_to(pblshr);
+    } break;
+    case neb::instance_configuration::static_type():
+    case neb::pb_instance_configuration::static_type(): {
+      auto conf = std::static_pointer_cast<neb::pb_instance_configuration>(
+          data->type() == neb::instance_configuration::static_type()
+              ? bbdo2_to_bbdo3(data)
+              : data);
+      SPDLOG_LOGGER_TRACE(_logger,
+                          "BAM: processing instance configuration {} (loaded: "
+                          "{})",
+                          conf->obj().poller_id(), conf->obj().loaded());
+      multiplexing::publisher pblshr;
+      event_cache_visitor ev_cache;
+      _applier.book_service().update(conf, &ev_cache);
       ev_cache.commit_to(pblshr);
     } break;
     case bam::ba_status::static_type(): {
@@ -563,54 +586,23 @@ int monitoring_stream::write(const std::shared_ptr<io::data>& data) {
       commit_if_needed();
       break;
     case inherited_downtime::static_type(): {
-      std::string cmd;
-      timestamp now = timestamp::now();
       inherited_downtime const& dwn =
           *std::static_pointer_cast<inherited_downtime const>(data);
-      SPDLOG_LOGGER_TRACE(
-          _logger, "BAM: processing inherited downtime (ba id {}, now {}",
-          dwn.ba_id, now);
-      if (dwn.in_downtime)
-        cmd = fmt::format(
-            "[{}] "
-            "SCHEDULE_SVC_DOWNTIME;_Module_BAM_{};ba_{};{};{};1;0;0;Centreon "
-            "Broker BAM Module;Automatic downtime triggered by BA downtime "
-            "inheritance\n",
-            now, config::applier::state::instance().poller_id(), dwn.ba_id, now,
-            4102444799);
-      else
-        cmd = fmt::format(
-            "[{}] DEL_SVC_DOWNTIME_FULL;_Module_BAM_{};ba_{};;;1;0;;Centreon "
-            "Broker BAM Module;Automatic downtime triggered by BA downtime "
-            "inheritance\n",
-            now, config::applier::state::instance().poller_id(), dwn.ba_id);
-      _write_external_command(cmd);
+      SPDLOG_LOGGER_TRACE(_logger,
+                          "BAM: processing inherited downtime (ba id {}, in "
+                          "downtime {})",
+                          dwn.ba_id, dwn.in_downtime);
+      _write_inherited_downtime_command(dwn.ba_id, dwn.in_downtime);
     } break;
     case pb_inherited_downtime::static_type(): {
-      std::string cmd;
-      timestamp now = timestamp::now();
       pb_inherited_downtime const& dwn =
           *std::static_pointer_cast<pb_inherited_downtime const>(data);
       SPDLOG_LOGGER_TRACE(_logger,
-                          "BAM: processing pb inherited downtime (ba id {}, "
-                          "now {}, in downtime {})",
-                          dwn.obj().ba_id(), now, dwn.obj().in_downtime());
-      if (dwn.obj().in_downtime())
-        cmd = fmt::format(
-            "[{}] "
-            "SCHEDULE_SVC_DOWNTIME;_Module_BAM_{};ba_{};{};{};1;0;0;Centreon "
-            "Broker BAM Module;Automatic downtime triggered by BA downtime "
-            "inheritance\n",
-            now, config::applier::state::instance().poller_id(),
-            dwn.obj().ba_id(), now, 4102444799);
-      else
-        cmd = fmt::format(
-            "[{}] DEL_SVC_DOWNTIME_FULL;_Module_BAM_{};ba_{};;;1;0;;Centreon "
-            "Broker BAM Module;Automatic downtime triggered by BA downtime "
-            "inheritance\n",
-            now, config::applier::state::instance().poller_id(),
-            dwn.obj().ba_id());
-      _write_external_command(cmd);
+                          "BAM: processing pb inherited downtime (ba id {}, in "
+                          "downtime {})",
+                          dwn.obj().ba_id(), dwn.obj().in_downtime());
+      _write_inherited_downtime_command(dwn.obj().ba_id(),
+                                        dwn.obj().in_downtime());
     } break;
     case extcmd::pb_ba_info::static_type(): {
       _logger->info("BAM: dump BA");
@@ -819,6 +811,97 @@ void monitoring_stream::_write_external_command(const std::string& cmd) {
                    _ext_cmd_file);
   } else
     SPDLOG_LOGGER_DEBUG(_logger, "BAM: sent external command '{}'", cmd);
+}
+
+/**
+ *  @brief Set or remove the inherited downtime of a BA in Engine. BAM finds
+ *  its downtimes again by their author and comment (service_book).
+ *
+ *  @param ba_id        The BA.
+ *  @param in_downtime  Set (true) or remove (false) the downtime.
+ */
+void monitoring_stream::_write_inherited_downtime_command(uint32_t ba_id,
+                                                          bool in_downtime) {
+  timestamp now = timestamp::now();
+  uint64_t poller_id = config::applier::state::instance().poller_id();
+  std::string cmd;
+  if (in_downtime)
+    cmd = fmt::format(
+        "[{}] SCHEDULE_SVC_DOWNTIME;_Module_BAM_{};ba_{};{};{};1;0;0;{};{}\n",
+        now, poller_id, ba_id, now, 4102444799,
+        service_book::bam_downtime_author, service_book::bam_downtime_comment);
+  else
+    cmd = fmt::format(
+        "[{}] DEL_SVC_DOWNTIME_FULL;_Module_BAM_{};ba_{};;;1;0;;{};{}\n", now,
+        poller_id, ba_id, service_book::bam_downtime_author,
+        service_book::bam_downtime_comment);
+  _write_external_command(cmd);
+}
+
+/**
+ *  @brief After a Broker restart, give service_book the downtimes still
+ *  running according to the storage database, kept up to date by
+ *  unified_sql: a downtime that ends later is then found among the others of
+ *  its service (MON-212913). No event is written: the KPIs and BAs are
+ *  already in downtime from their last event.
+ */
+void monitoring_stream::_seed_downtimes() {
+  std::string query(fmt::format(
+      "SELECT internal_id, instance_id, host_id, service_id, author,"
+      " comment_data, start_time, end_time, duration, fixed,"
+      " actual_start_time FROM {}.downtimes"
+      " WHERE started=1 AND cancelled=0 AND actual_end_time IS NULL"
+      " AND deletion_time IS NULL AND service_id IS NOT NULL"
+      " AND service_id<>0",
+      _storage_db_cfg.get_name()));
+  std::promise<database::mysql_result> promise;
+  std::future<database::mysql_result> future = promise.get_future();
+  _mysql.run_query_and_get_result(query, std::move(promise), 0);
+  try {
+    database::mysql_result res(future.get());
+    size_t count = 0;
+    while (_mysql.fetch_row(res)) {
+      auto dt = std::make_shared<neb::pb_downtime>();
+      auto& obj = dt->mut_obj();
+      obj.set_id(res.value_as_u64(0));
+      obj.set_instance_id(res.value_as_u64(1));
+      obj.set_host_id(res.value_as_u64(2));
+      obj.set_service_id(res.value_as_u64(3));
+      obj.set_author(res.value_as_str(4));
+      obj.set_comment_data(res.value_as_str(5));
+      obj.set_start_time(res.value_as_u64(6));
+      obj.set_end_time(res.value_as_u64(7));
+      obj.set_duration(res.value_as_u32(8));
+      obj.set_fixed(res.value_as_bool(9));
+      obj.set_actual_start_time(res.value_as_u64(10));
+      obj.set_actual_end_time(-1);
+      obj.set_deletion_time(-1);
+      obj.set_started(true);
+      _applier.book_service().update(dt, nullptr);
+      ++count;
+    }
+    SPDLOG_LOGGER_DEBUG(_logger, "BAM: {} running downtimes read in storage",
+                        count);
+  } catch (const std::exception& e) {
+    SPDLOG_LOGGER_ERROR(
+        _logger, "BAM: could not read the running downtimes: {}", e.what());
+  }
+}
+
+/**
+ *  @brief End the downtimes whose Engine did not end them (see
+ *  service_book::expire_downtimes()), at most once a minute, from write()
+ *  and flush(), without timer.
+ */
+void monitoring_stream::_expire_downtimes() {
+  time_t now = time(nullptr);
+  if (now < _last_expiration + 60)
+    return;
+  _last_expiration = now;
+  multiplexing::publisher pblshr;
+  event_cache_visitor ev_cache;
+  _applier.book_service().expire_downtimes(now, &ev_cache);
+  ev_cache.commit_to(pblshr);
 }
 
 /**

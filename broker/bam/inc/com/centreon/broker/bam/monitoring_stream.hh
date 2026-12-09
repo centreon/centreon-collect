@@ -86,6 +86,8 @@ class monitoring_stream : public io::stream {
   uint32_t _pending_events;
   unsigned _pending_request;
   database_config _storage_db_cfg;
+  /* Last check of the downtimes whose Engine did not end them. */
+  time_t _last_expiration = 0;
   std::shared_ptr<persistent_cache> _cache;
 
   asio::steady_timer _forced_svc_checks_timer;
@@ -109,6 +111,9 @@ class monitoring_stream : public io::stream {
   void _write_external_command(const std::string& cmd);
 
   void _read_cache();
+  void _seed_downtimes();
+  void _write_inherited_downtime_command(uint32_t ba_id, bool in_downtime);
+  void _expire_downtimes();
   void _write_cache();
   void _execute();
 

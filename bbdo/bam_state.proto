@@ -1,5 +1,5 @@
 /**
- * Copyright 2024 Centreon
+ * Copyright 2024-2026 Centreon
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -38,10 +38,39 @@ message ServiceState {
 }
 
 /**
+ * @brief A downtime of a stopped or restarting Engine instance, waiting for
+ *        its re-announcement.
+ */
+/* Ignore */
+message PendingDowntime {
+  uint64 host_id = 1;
+  uint64 service_id = 2;
+  uint64 id = 3;
+  /* Its scheduled end: end_time if fixed, start + duration if flexible. */
+  int64 expected_end = 4;
+}
+
+/**
+ * @brief State of an Engine instance as BAM follows it: a restarted Broker
+ *        knows whether the instance was stopped or starting (announcing its
+ *        downtimes again), and which of its downtimes wait for their re-announcement:
+ *        the storage database already holds them as ended.
+ */
+/* Ignore */
+message InstanceState {
+  uint64 instance_id = 1;
+  /* 0: running, 1: stopped, 2: starting (announcing its downtimes again). */
+  uint32 state = 2;
+  int64 start_time = 3;
+  repeated PendingDowntime downtime = 4;
+}
+
+/**
  * @brief This message contains the living informations of the current BA's.
  *        Thanks to them we can recompute their states when Broker is restarted.
  */
 /* io::bam, bam::de_pb_services_book_state, 48 */
 message ServicesBookState {
   repeated ServiceState service = 1;
+  repeated InstanceState instance = 2;
 }
