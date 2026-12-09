@@ -1443,6 +1443,67 @@ BAM_RELOAD_ON_CBD_RELOAD
     ${result}    Ctn Find In Log With Timeout    ${centralLog}    ${start}    ${content}    5
     Should Not Be True    ${result}    The BAM endpoint was created again by cbd reload.
 
+BA_KPI_SERVICE_CHANGED
+    [Documentation]    Scenario: A service KPI is moved to another service, then Broker is reloaded
+    ...    Given a BA of type worst with one KPI on service_302
+    ...    And service_302 is CRITICAL, so the BA is CRITICAL
+    ...    When the KPI is modified to point to service_303, keeping its id
+    ...    And Broker is reloaded
+    ...    Then the BAM endpoint is kept and BAM reads its configuration again
+    ...    And the KPI of the BA is on service_303
+    ...    And the BA follows the states of service_303
+    ...    And service_302 no longer impacts the BA
+    [Tags]    broker    engine    bam    MON-212913
+    Ctn Bam Init
+
+    @{svc}    Set Variable    ${{ [("host_16", "service_302")] }}
+    ${ba}    Ctn Create Ba With Services    test    worst    ${svc}
+
+    Ctn Start Broker
+    ${start}    Ctn Get Round Current Date
+    Ctn Start Engine
+    Ctn Wait For Engine To Be Ready    ${start}
+
+    Ctn Process Service Result Hard    host_16    service_302    2    output CRITICAL for service 302
+    ${result}    Ctn Check Ba Status With Timeout    test    2    30
+    Ctn Dump Ba On Error    ${result}    ${ba[0]}
+    Should Be True    ${result}    The BA test is not CRITICAL as expected
+
+    # The KPI keeps its id, as when it is modified in the Centreon Web form.
+    Ctn Update Service Kpi    ${ba[0]}    host_16    service_302    host_16    service_303
+
+    ${start}    Ctn Get Round Current Date
+    Ctn Reload Broker
+    ${content}    Create List    bam configuration loaded.
+    ${result}    Ctn Find In Log With Timeout    ${centralLog}    ${start}    ${content}    60
+    Should Be True    ${result}    BAM did not read its configuration again after cbd reload.
+    ${content}    Create List    create endpoint bam for endpoint
+    ${result}    Ctn Find In Log With Timeout    ${centralLog}    ${start}    ${content}    5
+    Should Not Be True    ${result}    The BAM endpoint was created again by cbd reload.
+
+    Remove File    /tmp/ba.dot
+    Ctn Broker Get Ba    51001    ${ba[0]}    /tmp/ba.dot
+    Wait Until Created    /tmp/ba.dot
+    ${result}    Grep File    /tmp/ba.dot    with service (16, 303)
+    Should Not Be Empty    ${result}    The KPI of the BA test is not on service_303.
+    ${result}    Grep File    /tmp/ba.dot    with service (16, 302)
+    Should Be Empty    ${result}    The KPI of the BA test is still on service_302.
+
+    # The BA now follows service_303.
+    Ctn Process Service Result Hard    host_16    service_303    0    output OK for service 303
+    ${result}    Ctn Check Ba Status With Timeout    test    0    30
+    Ctn Dump Ba On Error    ${result}    ${ba[0]}
+    Should Be True    ${result}    The BA test is not OK after service_303 became OK.
+
+    # service_302 is CRITICAL again before service_303 becomes WARNING. BAM
+    # handles the events in order: a BA WARNING, not CRITICAL, proves that
+    # service_302 no longer impacts it.
+    Ctn Process Service Result Hard    host_16    service_302    2    output CRITICAL again for service 302
+    Ctn Process Service Result Hard    host_16    service_303    1    output WARNING for service 303
+    ${result}    Ctn Check Ba Status With Timeout    test    1    30
+    Ctn Dump Ba On Error    ${result}    ${ba[0]}
+    Should Be True    ${result}    The BA test is not WARNING: service_302 may still impact it.
+
 BAM_CIRCULAR
     [Documentation]    Given a bad bam configuration with circular ba dependency.
     ...     Circular Ba comment must be updated with an error message

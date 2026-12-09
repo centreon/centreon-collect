@@ -2383,6 +2383,23 @@ def ctn_remove_service_kpi(id_ba: int, host: str, svc: str):
     dbconf.ctn_remove_service_kpi(id_ba, host, svc)
 
 
+def ctn_update_service_kpi(id_ba: int, host: str, svc: str, new_host: str, new_svc: str):
+    """
+    Make a service KPI of a BA point to another service. The KPI keeps its id
+    and its other columns, as when the KPI is modified in the Centreon Web
+    form.
+
+    Args:
+        id_ba: The BA ID.
+        host: the host name of the service the KPI points to.
+        svc: the description of the service the KPI points to.
+        new_host: the host name of the service the KPI must point to.
+        new_svc: the description of the service the KPI must point to.
+    """
+    global dbconf
+    dbconf.ctn_update_service_kpi(id_ba, host, svc, new_host, new_svc)
+
+
 def ctn_get_service_command_id(service: int):
     """
     Get the command ID of the service with the given ID.
