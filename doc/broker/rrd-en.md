@@ -352,7 +352,7 @@ sequenceDiagram
     end
 ```
 
-- The statuses are rebuilt from the `status` field of the points of the metrics: 100, 75 or 0, a point whose state is above 2 being ignored; an index shared by several metrics is rebuilt once.
+- The statuses are rebuilt from the `status` field of the points of the metrics: 100, 75, 0, or `U` for a state above 2 (§ 3.3); an index shared by several metrics is rebuilt once.
 - The current points received between START and END go to the buffer of their identifier, marked `rebuilding`: it benefits from the memory budget and from the write to disk at stop, and it is left out of the choice of merges until END. Waiting for them by blocking the stream is not possible: END comes through the muxer, behind them.
 - At END, a point more recent than the rebuild is written directly; a point at `last_rebuilt` is dropped without the duplicate ERROR; an older point is refused by RRD and goes to the retention: it may be missing from `data_bin` (backlog point arrived after the database was read), and the merge keeps it.
 - A rebuild interrupted by a stop of `cbd` does not resume at restart: the points set aside are on disk and will be merged as late points.
