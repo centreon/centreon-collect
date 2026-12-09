@@ -18,8 +18,8 @@
  * <http://www.gnu.org/licenses/>.
  */
 
-#ifndef CCE_MACROS_DEFINES_HH_
-#define CCE_MACROS_DEFINES_HH_
+#ifndef CCE_MACROS_DEFINES_HH
+#define CCE_MACROS_DEFINES_HH
 
 #include <cstddef>
 
@@ -203,4 +203,4 @@ constexpr size_t MACRO_SUMMARY_COUNT =
 constexpr size_t MACRO_HOST_SERVICES_COUNT =
     MACRO_TOTALHOSTSERVICESCRITICAL - MACRO_TOTALHOSTSERVICES + 1;
 
-#endif /* !CCE_MACROS_DEFINES_HH_ */
+#endif /* !CCE_MACROS_DEFINES_HH */

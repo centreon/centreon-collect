@@ -95,6 +95,10 @@ The context also holds a default group and contact: `$HOSTGROUPALIAS$` is about 
 
 A macro that makes no sense in the context is an empty string: `$SERVICESTATE$` in a host check, `$NOTIFICATIONTYPE$` outside a notification.
 
+The event handlers of a host or service monitored by the CMA agent are run by the agent, not by `Engine`. `Engine` replaces their macros when it sends the configuration to the agent, except `$HOSTSTATE$`, `$HOSTSTATETYPE$` and `$HOSTATTEMPT$` (host), `$SERVICESTATE$`, `$SERVICESTATETYPE$` and `$SERVICEATTEMPT$` (service): their value is only known when the event handler fires, so the agent replaces them.
+
+Two limits: only the state macros of the object are left to the agent, so `$HOSTSTATE$` in the event handler of a service keeps the value it had when the configuration was sent; and these macros must be written in the command line itself. Passed as an argument (`ehsvc!$SERVICESTATE$` with a command `script $ARG1$`), they lose their `$` when `$ARG1$` is cleaned, and the agent receives `script SERVICESTATE`.
+
 The notes and URLs (`notes`, `notes_url`, `action_url`) of hosts, services and their groups are not commands: their macros are replaced when they are read through `$HOSTNOTES$`, `$SERVICENOTESURL$`, etc.
 
 ### Targeting another object or a group
@@ -414,6 +418,7 @@ The "first" group or contact is read from a hash table: it is any of them.
 | event handlers, OCSP and OCHP (`sehandlers.cc`, `service.cc`) | `set_host`, plus `set_service` for a service |
 | notification (`notification::execute()`, `notification.cc`) | `set_host` of the resource, plus `set_service` for a service, then `notification`, then `set_contact` for **each** contact |
 | connector (`applier/connector.cc`) | nothing: only the macros without object are useful |
+| commands sent to the CMA agent (`modules/opentelemetry/src/conf_helper.cc`) | one context per object: `set_host`, plus `set_service` for a service; for the event handlers, the state macros are added to `kept_macros` |
 
 Then `set_arguments()` splits the configured command, `check_foo!arg1!arg2`,
 on `!` (`macros::split_arguments()`: the name is skipped, `\` escapes the
@@ -503,6 +508,8 @@ some macros always require it: the outputs and perfdata of the checks, the
 author and the comment of the notifications.
 
 A macro that cannot be resolved (`value()` returns `std::nullopt`) disappears from the line, unless `macro_context::custom_macro_depth` is positive, that is in the value of a custom macro being expanded: it is copied there as is. The `{{$X$}}` form always disappears.
+
+A macro whose name is in `macro_context::kept_macros` is not resolved: its tag, `$X$` or `{{$X$}}`, is copied as is, without cleaning. In an argument, the tag is kept by `set_arguments()`, but the value of `$ARGn$` is then cleaned like the others and loses its `$`. Only `conf_helper.cc` fills this set, for the state macros the CMA agent resolves itself.
 
 Two families read their value again with `process_macros()`, in the same context: the custom variables (`custom_variable_value()`, counter `custom_macro_depth`, limit `MAX_CUSTOM_MACRO_RECURSION_DEPTH` = 2) and the notes and URLs (`recursive_string()`, counter `notes_macro_depth`, limit `MAX_NOTES_MACRO_RECURSION_DEPTH` = 2). Each level is counted by a `depth_guard`, which decrements even if an exception is thrown. Beyond the limit, the value is returned without being read again. No other value is read again: neither the value of a user macro, nor the one of `$ARGn$` (already evaluated by `set_arguments()`).
 
