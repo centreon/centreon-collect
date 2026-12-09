@@ -20,7 +20,10 @@
 # /etc/centreon-broker/certs/ca.crt), BROKER_TLS_HOSTNAME (default
 # CENTRAL_BROKER_HOST), BROKER_CA_PEM (CA content, written to BROKER_CA_CERT if
 # absent), BROKER_CA_FINGERPRINT (SHA-256 of the CA DER, fail closed on
-# mismatch).
+# mismatch), BROKER_CA_URL (full URL of the web resource
+# .../api/latest/configuration/pollers/{uid}/broker-ca) with POLLER_TOKEN
+# (<name>:<value>) to fetch the CA when no CA file exists,
+# BROKER_CA_FETCH_TIMEOUT (seconds, default 600).
 
 ENGINE_DIR="/etc/centreon-engine"
 BROKER_DIR="/etc/centreon-broker"
@@ -59,6 +62,78 @@ if [ -n "${BROKER_CA_PEM:-}" ]; then
              "BROKER_CA_PEM, keeping the file"
     fi
 fi
+
+# CA fetched from the web API, like install.sh does (central engine: no
+# shared volume with cbd). Only when no CA file exists; retried until the web
+# answers or BROKER_CA_FETCH_TIMEOUT runs out (the poller token may not be
+# provisioned yet). The token goes through a header file: never on the
+# command line, never in the logs (xtrace off while it is written).
+if [ -n "${BROKER_CA_URL:-}" ] && [ -n "${POLLER_TOKEN:+set}" ] &&
+   [ ! -f "$BROKER_CA_CERT" ]; then
+    _caf_timeout="${BROKER_CA_FETCH_TIMEOUT:-600}"
+    case "$_caf_timeout" in ''|*[!0-9]*) _caf_timeout=600 ;; esac
+    _caf_xtrace=""
+    case "$-" in *x*) _caf_xtrace=1; set +x ;; esac
+    _caf_hdr=$(mktemp) && _caf_body=$(mktemp) &&
+        printf 'X-Centreon-Poller-Token: %s\n' "$POLLER_TOKEN" > "$_caf_hdr"
+    _caf_rc=$?
+    if [ -n "$_caf_xtrace" ]; then set -x; fi
+    if [ "$_caf_rc" -ne 0 ] || ! mkdir -p "$(dirname "$BROKER_CA_CERT")"; then
+        rm -f "${_caf_hdr:-}" "${_caf_body:-}"
+        echo "bootstrap: ERROR: cannot prepare the broker CA fetch," \
+             "refusing to start" >&2
+        exit 1
+    fi
+    _caf_deadline=$(( $(date +%s) + _caf_timeout ))
+    _caf_ok=""
+    echo "bootstrap: fetching the broker CA from $BROKER_CA_URL" \
+         "(up to ${_caf_timeout}s)"
+    while :; do
+        _caf_code=$(curl -sS --fail --max-time 30 -o "$_caf_body" \
+            -w '%{http_code}' -H @"$_caf_hdr" -H 'Accept: application/json' \
+            "$BROKER_CA_URL") || true
+        if [ "$_caf_code" = "200" ]; then
+            # JSON without jq (same parsing as install.sh): the PEM is a JSON
+            # string whose only escapes are \n and, depending on the
+            # encoder, \/.
+            tr -d '\r\n' < "$_caf_body" |
+                sed -n 's/.*"pem"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' |
+                sed 's#\\/#/#g' |
+                awk '{ gsub(/\\n/, "\n"); printf "%s", $0 }' \
+                > "$BROKER_CA_CERT.tmp" &&
+                printf '\n' >> "$BROKER_CA_CERT.tmp"
+            if grep -q -- '-----BEGIN CERTIFICATE-----' "$BROKER_CA_CERT.tmp" &&
+               chmod 0644 "$BROKER_CA_CERT.tmp" &&
+               mv "$BROKER_CA_CERT.tmp" "$BROKER_CA_CERT"; then
+                _caf_ok=1
+                break
+            fi
+            rm -f "$BROKER_CA_CERT.tmp"
+            echo "bootstrap: WARNING: the broker-ca answer holds no PEM" \
+                 "certificate, retrying"
+        else
+            echo "bootstrap: broker CA not available from $BROKER_CA_URL" \
+                 "(HTTP ${_caf_code:-000}), retrying"
+        fi
+        [ "$(date +%s)" -lt "$_caf_deadline" ] || break
+        sleep 5
+    done
+    rm -f "$_caf_hdr" "$_caf_body"
+    if [ -z "$_caf_ok" ]; then
+        echo "bootstrap: ERROR: no broker CA from $BROKER_CA_URL after" \
+             "${_caf_timeout}s, refusing to start" >&2
+        exit 1
+    fi
+    echo "bootstrap: CA written to $BROKER_CA_CERT from $BROKER_CA_URL"
+    if [ -z "${BROKER_CA_FINGERPRINT:-}" ]; then
+        echo "bootstrap: WARNING: BROKER_CA_FINGERPRINT not set, the fetched" \
+             "CA is trusted on first use"
+    fi
+    unset _caf_timeout _caf_xtrace _caf_hdr _caf_body _caf_rc _caf_deadline \
+          _caf_ok _caf_code
+fi
+# Not inherited by Engine and its plugins.
+unset POLLER_TOKEN
 
 # Optional pin of the CA actually used: SHA-256 of the DER of its first
 # certificate. Checked at every start, fail closed on mismatch.

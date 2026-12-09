@@ -105,6 +105,7 @@ wget -qO- https://apt-key.centreon.com | gpg --dearmor > /etc/apt/trusted.gpg.d/
 echo "deb [arch=amd64,arm64] https://packages.centreon.com/apt-plugins-stable/ trixie main" > /etc/apt/sources.list.d/centreon-plugins.list
 apt-get update
 apt-get install -y --no-install-recommends \
+    curl \
     libnet-curl-perl \
     libcrypt-openssl-aes-perl \
     libssh-session-perl \
