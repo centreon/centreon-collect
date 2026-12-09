@@ -63,11 +63,13 @@ class stream : public io::stream {
   /// Declared after _backend, which it flushes: destroyed first.
   std::unique_ptr<retention_manager> _retention;
 
-  /// Paths of the RRD files already written: building a path costs more than
-  /// the rest of the routing of a point. Kept as strings: a
-  /// std::filesystem::path also keeps each of its components, about 900 bytes
-  /// per file instead of 100.
-  absl::flat_hash_map<retention_manager::key, std::string> _paths;
+  /// Directories of the RRD files, ending with a separator: a path is built
+  /// for each point, and a std::filesystem::path would cost more than the rest
+  /// of its routing.
+  std::string _metrics_prefix;
+  std::string _status_prefix;
+  /// The last path built by _path(), reused to avoid an allocation per point.
+  std::string _path_buffer;
 
   void _rebuild_data(const RebuildMessage& rm);
   void _process_metric(const Metric& m);
