@@ -1,26 +1,379 @@
-# Macros d'Engine — contexte, évaluation et organisation du code
+# Macros d'Engine
 
 <!-- TOC -->
-* [Macros d'Engine — contexte, évaluation et organisation du code](#macros-dengine--contexte-évaluation-et-organisation-du-code)
+* [Macros d'Engine](#macros-dengine)
+  * [Utiliser les macros](#utiliser-les-macros)
+    * [Qu'est-ce qu'une macro ?](#quest-ce-quune-macro-)
+    * [Les sortes de macros](#les-sortes-de-macros)
+    * [Où les macros sont-elles remplacées ?](#où-les-macros-sont-elles-remplacées-)
+    * [Viser un autre objet ou un groupe](#viser-un-autre-objet-ou-un-groupe)
+    * [Des macros dans les macros](#des-macros-dans-les-macros)
+    * [Caractères particuliers](#caractères-particuliers)
+    * [Valeurs chiffrées](#valeurs-chiffrées)
+    * [Macros dans l'environnement de la commande](#macros-dans-lenvironnement-de-la-commande)
+    * [Identifiants d'événement et de problème](#identifiants-dévénement-et-de-problème)
+  * [Catalogue des macros](#catalogue-des-macros)
+    * [Hôte](#hôte)
+    * [Groupe d'hôtes](#groupe-dhôtes)
+    * [Service](#service)
+    * [Groupe de services](#groupe-de-services)
+    * [Contact](#contact)
+    * [Groupe de contacts](#groupe-de-contacts)
+    * [Notification](#notification)
+    * [Date et heure](#date-et-heure)
+    * [Totaux](#totaux)
+    * [Valeurs du poller](#valeurs-du-poller)
+  * [Fonctionnement interne](#fonctionnement-interne)
   * [1. Le contexte `macro_context`](#1-le-contexte-macro_context)
   * [2. Préparation du contexte par l'appelant](#2-préparation-du-contexte-par-lappelant)
   * [3. Évaluation d'une macro](#3-évaluation-dune-macro)
     * [Syntaxe, cas par cas](#syntaxe-cas-par-cas)
   * [4. Valeurs, caches et recalculs](#4-valeurs-caches-et-recalculs)
     * [Le périmètre d'un contact pour les `$TOTAL*$`](#le-périmètre-dun-contact-pour-les-total)
-    * [Problèmes « non traités » et mode broker](#problèmes--non-traités--et-mode-broker)
+    * [Problèmes « non traités »](#problèmes--non-traités-)
   * [5. Organisation du code](#5-organisation-du-code)
   * [6. Tests](#6-tests)
   * [7. Mesures](#7-mesures)
     * [7.1 Macros standard, par famille](#71-macros-standard-par-famille)
     * [7.2 Autres formes, macros coûteuses et parcours complets](#72-autres-formes-macros-coûteuses-et-parcours-complets)
     * [7.3 Lecture](#73-lecture)
+  * [8. Évolution envisagée : contraindre les noms de macros](#8-évolution-envisagée--contraindre-les-noms-de-macros)
+    * [La situation actuelle](#la-situation-actuelle)
+    * [La proposition](#la-proposition)
+    * [Ce que cela apporterait](#ce-que-cela-apporterait)
+    * [Ce que cela n'apporterait pas](#ce-que-cela-napporterait-pas)
+    * [Avant de décider](#avant-de-décider)
 <!-- TOC -->
 
-Ce document décrit comment Engine remplace les macros (`$HOSTNAME$`,
-`$SERVICESTATE$`, `$CONTACTEMAIL$`, `$ARG1$`, `$_HOSTFOO$`…) dans les lignes
-de commande des checks, des notifications et des event handlers. Le code est
-dans `engine/macros/`.
+Ce document décrit comment `Engine` remplace les macros (`$HOSTNAME$`, `$SERVICESTATE$`, `$CONTACTEMAIL$`, `$ARG1$`, `$_HOSTFOO$`…) dans les lignes de commande des checks, des notifications et des event handlers. Les deux premières parties s'adressent aux utilisateurs : ce qu'on peut écrire, et la liste des macros. La troisième décrit l'implémentation, dans `engine/macros/`.
+
+## Utiliser les macros
+
+### Qu'est-ce qu'une macro ?
+
+Une macro est un nom entre deux `$`, comme `$HOSTADDRESS$`, écrit dans une commande. Juste avant de lancer la commande, `Engine` remplace chaque macro par sa valeur. Avec la commande `check_ping` définie par :
+
+```
+command_line  $USER1$/check_icmp -H $HOSTADDRESS$ -w $ARG1$ -c $ARG2$
+```
+
+et un hôte d'adresse `10.0.0.1` qui l'appelle sous la forme `check_ping!200,20%!500,60%`, `Engine` lance :
+
+```
+/usr/lib64/nagios/plugins/check_icmp -H 10.0.0.1 -w 200,20% -c 500,60%
+```
+
+Les noms de macros sont sensibles à la casse : `$hostaddress$` n'est pas `$HOSTADDRESS$`.
+
+### Les sortes de macros
+
+| Sorte | Exemples | D'où vient la valeur |
+|---|---|---|
+| macros standard | `$HOSTADDRESS$`, `$SERVICESTATE$`, `$CONTACTEMAIL$`, `$DATE$` | calculée par `Engine` : configuration et état courant des objets (voir le [catalogue](#catalogue-des-macros)) |
+| macros de ressources | `$USER1$`, `$CENTREONPLUGINS$` | le fichier de ressources (`resource_file`), une ligne `$NOM$=valeur` par macro |
+| macros personnalisées | `$_HOSTSNMPCOMMUNITY$`, `$_SERVICECRITICAL$`, `$_CONTACTPHONE$` | une variable `_NOM` déclarée sur l'hôte, le service ou le contact |
+| arguments | `$ARG1$` … `$ARG32$` | les arguments de la commande, après les `!` |
+
+**Macros de ressources.** Elles servent aux chemins (`$USER1$=/usr/lib64/nagios/plugins`) et aux secrets (mots de passe, communautés SNMP), qu'on ne veut pas voir dans la configuration des objets. Leur nom est libre : `$USER1$` comme `$CENTREONPLUGINS$`. Une macro `$USERn$` non définie vaut une chaîne vide ; une autre macro non définie est une macro inconnue (voir [Caractères particuliers](#caractères-particuliers)). Le fichier est relu à chaque rechargement d'`Engine`.
+
+**Macros personnalisées.** Une variable `_SNMPCOMMUNITY` déclarée sur un hôte donne la macro `$_HOSTSNMPCOMMUNITY$` : le préfixe `_HOST`, `_SERVICE` ou `_CONTACT` dit sur quel objet chercher, et la suite est le nom de la variable, sans son `_`. Elles s'héritent des modèles comme les autres attributs. Le nom de la variable est sensible à la casse. Si l'objet n'a pas la variable, la macro est inconnue.
+
+**Arguments.** La commande d'un hôte ou d'un service s'écrit `nom!arg1!arg2…` : `$ARG1$` vaut `arg1`, `$ARG2$` vaut `arg2`, etc., 32 arguments au plus. Un `\` devant un `!` le garde dans l'argument. Un argument absent vaut une chaîne vide. Les commandes de notification d'un contact n'ont pas d'arguments : leurs `$ARGn$` sont vides.
+
+### Où les macros sont-elles remplacées ?
+
+Les macros sont remplacées dans les lignes de commande des checks d'hôtes et de services, des notifications, des event handlers et des commandes OCSP/OCHP. Chaque commande a son **contexte** : les objets sur lesquels portent les macros sans argument.
+
+| Commande | Objets du contexte |
+|---|---|
+| check d'un hôte | l'hôte |
+| check d'un service | le service et son hôte |
+| event handler, OCSP, OCHP | l'hôte, et le service pour un service |
+| notification | l'hôte, le service pour un service, et le contact notifié ; la commande est lancée une fois par contact |
+
+Le contexte contient aussi un groupe et un contact par défaut : `$HOSTGROUPALIAS$` porte sur le premier groupe de l'hôte, `$CONTACTEMAIL$` dans un check sur le premier contact de l'objet. « Premier » veut dire ici « l'un d'eux, pris au hasard » : ces macros ne sont fiables que si l'objet a un seul groupe ou un seul contact.
+
+Une macro qui n'a pas de sens dans le contexte vaut une chaîne vide : `$SERVICESTATE$` dans le check d'un hôte, `$NOTIFICATIONTYPE$` en dehors d'une notification.
+
+Les notes et les URLs (`notes`, `notes_url`, `action_url`) des hôtes, des services et de leurs groupes ne sont pas des commandes : leurs macros sont remplacées quand on les lit par `$HOSTNOTES$`, `$SERVICENOTESURL$`, etc.
+
+### Viser un autre objet ou un groupe
+
+Une macro standard ou personnalisée peut prendre un ou deux arguments, séparés par `:`, pour porter sur un autre objet que celui du contexte :
+
+| Forme | Valeur | Exemple |
+|---|---|---|
+| `$X$` | l'objet du contexte | `$HOSTSTATE$` |
+| `$X:hôte$` | l'hôte nommé (macros d'hôte) | `$HOSTSTATE:srv-db$` |
+| `$X:hôte:service$` | le service nommé (macros de service) | `$SERVICESTATE:srv-db:mysql$` |
+| `$X::service$` | le service nommé de l'hôte du contexte | `$SERVICESTATE::mysql$` |
+| `$X:contact$` | le contact nommé (macros de contact) | `$CONTACTEMAIL:jdoe$` |
+| `$X:groupe:séparateur$` | la valeur de chaque membre du groupe, séparées par `séparateur` | `$HOSTADDRESS:hg-web:,$` |
+| `$X:groupe$` | le groupe nommé (macros de groupe) | `$HOSTGROUPALIAS:hg-web$` |
+
+La forme de groupe marche avec les groupes d'hôtes pour les macros d'hôte, les groupes de services pour les macros de service, et les groupes de contacts pour les macros de contact. Les membres arrivent dans un ordre quelconque, et les valeurs vides sont sautées. Pour une macro de service, `$X:a:b$` désigne d'abord le service `b` de l'hôte `a` ; s'il n'existe pas, le groupe de services `a` avec le séparateur `b`.
+
+Les macros sans objet (date et heure, totaux, notification, valeurs du poller) ignorent leurs arguments, sauf `$ISVALIDTIME$` et `$NEXTVALIDTIME$` qui prennent une timeperiod. Les macros de ressources et les `$ARGn$` n'acceptent pas d'argument : avec un argument, elles valent une chaîne vide.
+
+Un objet qui n'existe pas, ou une forme incorrecte, donne une chaîne vide. La cause est écrite au niveau `debug` dans le log `macros` d'`Engine`.
+
+### Des macros dans les macros
+
+Une valeur peut elle-même contenir des macros. Selon l'endroit où elle se trouve, ces macros sont remplacées ou recopiées telles quelles :
+
+| La valeur… | Ses macros sont… |
+|---|---|
+| d'un argument (`check_foo!$_HOSTPORT$`) | remplacées, une fois, avant la ligne de commande |
+| d'une macro personnalisée (`$_HOSTURL$`) | remplacées, sur deux niveaux au plus |
+| des notes et URLs (`$HOSTNOTES$`, `$SERVICEACTIONURL$`…) | remplacées, sur deux niveaux au plus |
+| d'une macro de ressources (`$USER1$`) | recopiées telles quelles |
+| de `$ARGn$` dans la ligne de commande | déjà remplacées quand l'argument a été lu ; le résultat n'est pas relu |
+| de toute autre macro (sortie de check, alias, adresse…) | recopiées telles quelles |
+
+**Arguments.** Chaque argument est lu avant la ligne de commande, et ses macros y sont remplacées : `check_http!$_HOSTPORT$` donne `$ARG1$` = `8080`. Dans la ligne de commande, `$ARG1$` insère ce résultat sans le relire.
+
+**Macros personnalisées.** La valeur d'une macro personnalisée est relue, avec le même contexte : avec `_URL` = `http://$HOSTADDRESS$:$_HOSTPORT$/` sur l'hôte, `$_HOSTURL$` donne `http://10.0.0.1:8080/`. Elle peut contenir des macros standard, d'autres macros personnalisées (de l'hôte, du service ou du contact du contexte), des macros de ressources et des `$ARGn$`.
+
+Cette relecture s'arrête au **deuxième niveau** de macros personnalisées imbriquées. Avec, sur un hôte :
+
+| Variable | Valeur |
+|---|---|
+| `_TOP` | `$_HOSTMID$` |
+| `_MID` | `$_HOSTDEEP$` |
+| `_DEEP` | `$HOSTNAME$` |
+
+`$_HOSTTOP$` vaut `$HOSTNAME$`, littéralement : la valeur de `_TOP` est relue (niveau 1), celle de `_MID` aussi (niveau 2), mais celle de `_DEEP` est recopiée sans être relue. Avec seulement `_MID` et `_DEEP`, `$_HOSTMID$` vaut bien le nom de l'hôte. Cette limite empêche aussi une variable qui se cite elle-même de boucler sans fin.
+
+Dans la valeur d'une macro personnalisée, un `$…$` qui n'est pas une macro connue est **gardé tel quel**, alors qu'il disparaît dans une ligne de commande. Un filtre comme `name in ('MSSQL$SIG','MSSQL$RH')` passe ainsi intact. Pour qu'une macro inconnue disparaisse quand même, l'écrire `{{$X$}}` (voir [Caractères particuliers](#caractères-particuliers)).
+
+**Notes et URLs.** Elles sont relues de la même façon, sur deux niveaux : `notes_url` = `http://wiki/$HOSTNAME$` donne l'URL de l'hôte, et des notes qui se citent l'une l'autre s'arrêtent au deuxième niveau.
+
+**Macros de ressources et autres valeurs.** Leur valeur n'est jamais relue. Si `$USER9$=$HOSTADDRESS$`, `$USER9$` donne le texte `$HOSTADDRESS$`, pas l'adresse, y compris quand `$USER9$` est cité dans une macro personnalisée. De même, un `$` dans la sortie d'un check ne déclenche rien.
+
+### Caractères particuliers
+
+| Écriture | Résultat |
+|---|---|
+| `$$` | un `$` littéral |
+| `$X$` avec `X` inconnu | rien dans une ligne de commande ; `$X$` gardé tel quel dans la valeur d'une macro personnalisée |
+| `{{$X$}}` | la valeur de `X`, ou rien si `X` est inconnu, où que ce soit |
+| un `$` sans `$` fermant | gardé tel quel, avec la fin de la ligne |
+
+Avant d'être insérées, certaines valeurs sont **nettoyées** : les caractères de contrôle et ceux de `illegal_macro_output_chars` (par défaut `` `~$&|'"<> ``) en sont retirés. C'est toujours le cas pour les sorties et perfdata des checks (`$HOSTOUTPUT$`, `$LONGSERVICEOUTPUT$`…) et pour l'auteur et le commentaire des notifications. Dans les notifications, les event handlers et les commandes OCSP/OCHP, toutes les valeurs sont nettoyées. Dans un check, seules les sorties et perfdata le sont.
+
+### Valeurs chiffrées
+
+Si `Engine` a une clé de déchiffrement (fichier `/etc/centreon-engine/engine-context.json`), une valeur de macro qui commence par `encrypt::` est déchiffrée avant d'être insérée, et le préfixe `raw::` est retiré. Cela vaut pour toutes les macros, en pratique les macros de ressources et les macros personnalisées qui portent des mots de passe. Sans clé, ces valeurs sont insérées telles quelles.
+
+### Macros dans l'environnement de la commande
+
+Avec `enable_environment_macros=1`, `Engine` passe aussi les macros à la commande lancée, en variables d'environnement préfixées par `NAGIOS_` : `NAGIOS_HOSTNAME`, `NAGIOS_ARG1`, `NAGIOS__HOSTSNMPCOMMUNITY`… Ces valeurs-là ne sont pas relues : une macro personnalisée y garde ses `$…$`. Avec `use_large_installation_tweaks`, les totaux `$TOTAL*$` n'y figurent que s'ils ont déjà été calculés pour la commande.
+
+### Identifiants d'événement et de problème
+
+`$HOSTEVENTID$`, `$LASTHOSTEVENTID$`, `$SERVICEEVENTID$`, `$LASTSERVICEEVENTID$`, `$HOSTPROBLEMID$`, `$LASTHOSTPROBLEMID$`, `$SERVICEPROBLEMID$` et `$LASTSERVICEPROBLEMID$` lisent quatre identifiants portés par chaque hôte et chaque service. Ces macros sont leur seul usage : aucune logique d'`Engine`, rien dans `Broker` ni en base n'en dépend (le RPC d'`Engine` et `status.dat` ne font que les exposer).
+
+- Un **événement** est un changement d'état, soft ou hard. À chacun, `last_event_id` reçoit l'ancien `current_event_id` et `current_event_id` reçoit `next_event_id++`.
+- Un **problème** va de la sortie d'OK/UP au retour à OK/UP, quels que soient les changements entre les deux (WARNING ↔ CRITICAL). À la sortie d'OK/UP, `current_problem_id` reçoit `next_problem_id++` ; au retour, `last_problem_id` reçoit `current_problem_id` et `current_problem_id` revient à 0. Un script de notification se sert de `$SERVICEPROBLEMID$` pour distinguer un nouveau problème d'un problème en cours, et de `$LASTSERVICEPROBLEMID$` au rétablissement pour savoir quel problème est clos.
+
+Tous démarrent à 0. Un premier résultat égal à l'état initial (OK par défaut) n'est pas un changement d'état et les laisse à 0. Exemple sur un seul service, sans qu'aucune autre ressource change d'état entre-temps :
+
+| Résultat | `current_event_id` | `last_event_id` | `current_problem_id` | `last_problem_id` |
+|---|---|---|---|---|
+| départ | 0 | 0 | 0 | 0 |
+| OK | 0 | 0 | 0 | 0 |
+| CRITICAL | **1** | 0 | **1** | 0 |
+| WARNING | **2** | 1 | 1 | 0 |
+| OK | **3** | 2 | **0** | **1** |
+| CRITICAL | **4** | 3 | **2** | 1 |
+
+`next_event_id` et `next_problem_id` sont des compteurs **globaux au poller**, partagés par tous ses hôtes et services, qui démarrent à 1 : les identifiants d'une ressource sont croissants, avec des trous. Ils sont uniques par poller, pas sur la plateforme.
+
+`retention.dat` sauvegarde les deux compteurs (section `program`) et les quatre identifiants de chaque ressource, et les relit au démarrage. L'identifiant de notification (`$HOSTNOTIFICATIONID$`, `$SERVICENOTIFICATIONID$`) suit le même chemin : son compteur est sauvegardé sous `next_notification_id`.
+
+## Catalogue des macros
+
+Les dates `LAST*` et `*STARTTIME` sont des horodatages Unix (secondes depuis 1970). Les durées d'exécution et latences sont en secondes, avec trois décimales. Les macros marquées « nettoyée » le sont toujours (voir [Caractères particuliers](#caractères-particuliers)).
+
+### Hôte
+
+Formes : `$X$`, `$X:hôte$`, `$X:groupe d'hôtes:séparateur$`.
+
+| Macro | Valeur |
+|---|---|
+| `$HOSTNAME$` | nom de l'hôte |
+| `$HOSTDISPLAYNAME$` | nom d'affichage |
+| `$HOSTALIAS$` | alias |
+| `$HOSTADDRESS$` | adresse |
+| `$HOSTID$` | identifiant numérique |
+| `$HOSTTIMEZONE$` | fuseau horaire de l'hôte |
+| `$HOSTSTATE$`, `$HOSTSTATEID$` | état courant : `UP`, `DOWN`, `UNREACHABLE` ; `0`, `1`, `2` |
+| `$LASTHOSTSTATE$`, `$LASTHOSTSTATEID$` | état précédent, mêmes valeurs |
+| `$HOSTSTATETYPE$` | `HARD` ou `SOFT` |
+| `$HOSTATTEMPT$`, `$MAXHOSTATTEMPTS$` | tentative courante, nombre maximum de tentatives |
+| `$HOSTOUTPUT$` | sortie du dernier check, première ligne (nettoyée) |
+| `$LONGHOSTOUTPUT$` | lignes suivantes de la sortie (nettoyée) |
+| `$HOSTPERFDATA$` | perfdata du dernier check (nettoyée) |
+| `$HOSTCHECKCOMMAND$` | commande de check configurée, avec ses arguments (`nom!arg1!…`) |
+| `$HOSTCHECKTYPE$` | `ACTIVE` ou `PASSIVE` |
+| `$HOSTEXECUTIONTIME$`, `$HOSTLATENCY$` | durée d'exécution et latence du dernier check |
+| `$HOSTDURATION$`, `$HOSTDURATIONSEC$` | temps passé dans l'état courant : `1d 2h 3m 4s` ; en secondes |
+| `$HOSTDOWNTIME$` | nombre de downtimes en cours (0 hors downtime) |
+| `$HOSTPERCENTCHANGE$` | pourcentage de changement d'état (flapping), deux décimales |
+| `$LASTHOSTCHECK$`, `$LASTHOSTSTATECHANGE$` | date du dernier check, du dernier changement d'état |
+| `$LASTHOSTUP$`, `$LASTHOSTDOWN$`, `$LASTHOSTUNREACHABLE$` | dernière date où l'hôte était dans cet état |
+| `$HOSTGROUPNAME$` | nom du premier groupe de l'hôte |
+| `$HOSTGROUPNAMES$` | noms de tous ses groupes, séparés par des virgules |
+| `$HOSTPARENTS$`, `$HOSTCHILDREN$` | noms des parents, des enfants, séparés par des virgules |
+| `$HOSTNOTES$`, `$HOSTNOTESURL$`, `$HOSTACTIONURL$` | notes et URLs, leurs macros remplacées |
+| `$HOSTNOTIFICATIONNUMBER$` | numéro de la notification courante du problème |
+| `$HOSTNOTIFICATIONID$` | identifiant de la dernière notification |
+| `$HOSTEVENTID$`, `$LASTHOSTEVENTID$`, `$HOSTPROBLEMID$`, `$LASTHOSTPROBLEMID$` | voir [Identifiants d'événement et de problème](#identifiants-dévénement-et-de-problème) |
+| `$TOTALHOSTSERVICES$` | nombre de services de l'hôte |
+| `$TOTALHOSTSERVICESOK$`, `…WARNING$`, `…UNKNOWN$`, `…CRITICAL$` | nombre de services de l'hôte dans cet état |
+| `$_HOSTnom$` | variable personnalisée `_nom` de l'hôte |
+
+`$HOSTGROUPNAME$` et `$HOSTGROUPNAMES$` sont des macros d'hôte : `$HOSTGROUPNAME:srv-db$` donne le premier groupe de l'hôte `srv-db`, pas le groupe `srv-db`.
+
+### Groupe d'hôtes
+
+Formes : `$X$` (premier groupe de l'hôte du contexte), `$X:groupe$`.
+
+| Macro | Valeur |
+|---|---|
+| `$HOSTGROUPALIAS$` | alias du groupe |
+| `$HOSTGROUPMEMBERS$` | noms des hôtes membres, séparés par des virgules |
+| `$HOSTGROUPNOTES$`, `$HOSTGROUPNOTESURL$`, `$HOSTGROUPACTIONURL$` | notes et URLs du groupe, leurs macros remplacées |
+
+### Service
+
+Formes : `$X$`, `$X::service$`, `$X:hôte:service$`, `$X:groupe de services:séparateur$`.
+
+| Macro | Valeur |
+|---|---|
+| `$SERVICEDESC$` | description (nom) du service |
+| `$SERVICEDISPLAYNAME$` | nom d'affichage |
+| `$SERVICEID$` | identifiant numérique |
+| `$SERVICETIMEZONE$` | fuseau horaire du service |
+| `$SERVICESTATE$`, `$SERVICESTATEID$` | état courant : `OK`, `WARNING`, `CRITICAL`, `UNKNOWN` ; `0`, `1`, `2`, `3` |
+| `$LASTSERVICESTATE$`, `$LASTSERVICESTATEID$` | état précédent, mêmes valeurs |
+| `$SERVICESTATETYPE$` | `HARD` ou `SOFT` |
+| `$SERVICEATTEMPT$`, `$MAXSERVICEATTEMPTS$` | tentative courante, nombre maximum de tentatives |
+| `$SERVICEISVOLATILE$` | `1` si le service est volatile, `0` sinon |
+| `$SERVICEOUTPUT$` | sortie du dernier check, première ligne (nettoyée) |
+| `$LONGSERVICEOUTPUT$` | lignes suivantes de la sortie (nettoyée) |
+| `$SERVICEPERFDATA$` | perfdata du dernier check (nettoyée) |
+| `$SERVICECHECKCOMMAND$` | commande de check configurée, avec ses arguments |
+| `$SERVICECHECKTYPE$` | `ACTIVE` ou `PASSIVE` |
+| `$SERVICEEXECUTIONTIME$`, `$SERVICELATENCY$` | durée d'exécution et latence du dernier check |
+| `$SERVICEDURATION$`, `$SERVICEDURATIONSEC$` | temps passé dans l'état courant : `1d 2h 3m 4s` ; en secondes |
+| `$SERVICEDOWNTIME$` | nombre de downtimes en cours |
+| `$SERVICEPERCENTCHANGE$` | pourcentage de changement d'état (flapping), deux décimales |
+| `$LASTSERVICECHECK$`, `$LASTSERVICESTATECHANGE$` | date du dernier check, du dernier changement d'état |
+| `$LASTSERVICEOK$`, `$LASTSERVICEWARNING$`, `$LASTSERVICEUNKNOWN$`, `$LASTSERVICECRITICAL$` | dernière date où le service était dans cet état |
+| `$SERVICEGROUPNAME$` | nom du premier groupe du service |
+| `$SERVICEGROUPNAMES$` | noms de tous ses groupes, séparés par des virgules |
+| `$SERVICENOTES$`, `$SERVICENOTESURL$`, `$SERVICEACTIONURL$` | notes et URLs, leurs macros remplacées |
+| `$SERVICENOTIFICATIONNUMBER$` | numéro de la notification courante du problème |
+| `$SERVICENOTIFICATIONID$` | identifiant de la dernière notification |
+| `$SERVICEEVENTID$`, `$LASTSERVICEEVENTID$`, `$SERVICEPROBLEMID$`, `$LASTSERVICEPROBLEMID$` | voir [Identifiants d'événement et de problème](#identifiants-dévénement-et-de-problème) |
+| `$_SERVICEnom$` | variable personnalisée `_nom` du service |
+
+### Groupe de services
+
+Formes : `$X$` (premier groupe du service du contexte), `$X:groupe$`.
+
+| Macro | Valeur |
+|---|---|
+| `$SERVICEGROUPALIAS$` | alias du groupe |
+| `$SERVICEGROUPMEMBERS$` | membres, sous la forme `hôte1,service1,hôte2,service2…` |
+| `$SERVICEGROUPNOTES$`, `$SERVICEGROUPNOTESURL$`, `$SERVICEGROUPACTIONURL$` | notes et URLs du groupe, leurs macros remplacées |
+
+### Contact
+
+Formes : `$X$`, `$X:contact$`, `$X:groupe de contacts:séparateur$`.
+
+| Macro | Valeur |
+|---|---|
+| `$CONTACTNAME$` | nom du contact |
+| `$CONTACTALIAS$` | alias |
+| `$CONTACTEMAIL$` | adresse e-mail |
+| `$CONTACTPAGER$` | pager (téléphone) |
+| `$CONTACTADDRESS1$` … `$CONTACTADDRESS6$` | adresses supplémentaires `address1` … `address6` |
+| `$CONTACTTIMEZONE$` | fuseau horaire du contact |
+| `$CONTACTGROUPNAME$` | nom du premier groupe du contact |
+| `$CONTACTGROUPNAMES$` | noms de tous ses groupes, séparés par des virgules |
+| `$_CONTACTnom$` | variable personnalisée `_nom` du contact |
+
+### Groupe de contacts
+
+Formes : `$X$` (premier groupe du contact du contexte), `$X:groupe$`.
+
+| Macro | Valeur |
+|---|---|
+| `$CONTACTGROUPALIAS$` | alias du groupe |
+| `$CONTACTGROUPMEMBERS$` | noms des contacts membres, séparés par des virgules |
+
+### Notification
+
+Vides en dehors d'une notification. Pas d'argument.
+
+| Macro | Valeur |
+|---|---|
+| `$NOTIFICATIONTYPE$` | `PROBLEM`, `RECOVERY`, `ACKNOWLEDGEMENT`, `FLAPPINGSTART`, `FLAPPINGSTOP`, `FLAPPINGDISABLED`, `DOWNTIMESTART`, `DOWNTIMEEND`, `DOWNTIMECANCELLED` ou `CUSTOM` |
+| `$NOTIFICATIONNUMBER$` | numéro de la notification pour ce problème |
+| `$NOTIFICATIONISESCALATED$` | `1` si la notification est escaladée, `0` sinon |
+| `$NOTIFICATIONRECIPIENTS$` | noms de tous les contacts notifiés, séparés par des virgules |
+| `$NOTIFICATIONAUTHOR$` | auteur de l'acquittement, du downtime ou de la notification personnalisée (nettoyée) |
+| `$NOTIFICATIONAUTHORNAME$`, `$NOTIFICATIONAUTHORALIAS$` | nom et alias du contact dont le nom ou l'alias est l'auteur, vides sinon (nettoyées) |
+| `$NOTIFICATIONCOMMENT$` | commentaire de l'acquittement, du downtime ou de la notification personnalisée (nettoyée) |
+
+### Date et heure
+
+Calculées au moment du remplacement. `$SHORTDATETIME$` et `$DATE$` suivent `date_format` de la configuration (`us`, `euro`, `iso8601`, `strict-iso8601`).
+
+| Macro | Valeur |
+|---|---|
+| `$LONGDATETIME$` | date et heure au format long (`Fri Oct 13 00:30:28 CDT 2026`) |
+| `$SHORTDATETIME$` | date et heure au format court |
+| `$DATE$`, `$TIME$` | date seule ; heure seule (`HH:MM:SS`) |
+| `$TIMET$` | horodatage Unix |
+| `$ISVALIDTIME:période[:t]$` | `1` si l'instant `t` (horodatage, maintenant par défaut) est dans la timeperiod `période`, `0` sinon |
+| `$NEXTVALIDTIME:période[:t]$` | prochain instant valide de la timeperiod à partir de `t`, au format de `$TIME$` ; l'instant 0 si la période n'en a aucun |
+
+### Totaux
+
+Comptés sur les hôtes et services du **contact du contexte** (ceux dont il est contact, directement ou par un groupe), ou de tout le poller s'il n'y a pas de contact. Pas d'argument. Un hôte UP ou un service OK n'est compté que s'il a déjà été vérifié. Un problème est **non traité** (`UNHANDLED`) sauf si la ressource est en downtime, acquittée, ou si ses checks actifs sont désactivés ; le problème d'un service dont l'hôte est DOWN ou UNREACHABLE est considéré comme traité.
+
+| Macro | Valeur |
+|---|---|
+| `$TOTALHOSTSUP$`, `$TOTALHOSTSDOWN$`, `$TOTALHOSTSUNREACHABLE$` | nombre d'hôtes dans cet état |
+| `$TOTALHOSTSDOWNUNHANDLED$`, `$TOTALHOSTSUNREACHABLEUNHANDLED$` | parmi eux, les problèmes non traités |
+| `$TOTALHOSTPROBLEMS$`, `$TOTALHOSTPROBLEMSUNHANDLED$` | hôtes DOWN ou UNREACHABLE ; parmi eux, non traités |
+| `$TOTALSERVICESOK$`, `$TOTALSERVICESWARNING$`, `$TOTALSERVICESCRITICAL$`, `$TOTALSERVICESUNKNOWN$` | nombre de services dans cet état |
+| `$TOTALSERVICESWARNINGUNHANDLED$`, `$TOTALSERVICESCRITICALUNHANDLED$`, `$TOTALSERVICESUNKNOWNUNHANDLED$` | parmi eux, les problèmes non traités |
+| `$TOTALSERVICEPROBLEMS$`, `$TOTALSERVICEPROBLEMSUNHANDLED$` | services WARNING, CRITICAL ou UNKNOWN ; parmi eux, non traités |
+
+### Valeurs du poller
+
+Les mêmes pour toutes les commandes. Pas d'argument.
+
+| Macro | Valeur |
+|---|---|
+| `$POLLERNAME$`, `$POLLERID$` | nom et identifiant du poller |
+| `$ADMINEMAIL$`, `$ADMINPAGER$` | `admin_email` et `admin_pager` de la configuration |
+| `$MAINCONFIGFILE$` | chemin de `centengine.cfg` |
+| `$RESOURCEFILE$` | chemin du premier fichier de ressources |
+| `$COMMANDFILE$` | chemin du fichier de commandes externes |
+| `$LOGFILE$`, `$STATUSDATAFILE$`, `$RETENTIONDATAFILE$` | chemins du log, de `status.dat`, de `retention.dat` |
+| `$TEMPFILE$`, `$TEMPPATH$` | `/tmp/centengine.tmp`, `/tmp` |
+| `$HOSTPERFDATAFILE$`, `$SERVICEPERFDATAFILE$` | toujours vides : `Engine` n'écrit pas de fichiers de perfdata |
+| `$PROCESSSTARTTIME$` | date de démarrage d'`Engine` |
+| `$EVENTSTARTTIME$` | date à laquelle `Engine` a commencé à traiter les événements |
+
+## Fonctionnement interne
+
+Les sections numérotées qui suivent décrivent l'implémentation, pour les développeurs.
 
 ## 1. Le contexte `macro_context`
 
@@ -36,8 +389,7 @@ locale : il n'existe pas de contexte global, et rien ne passe d'une
 - `notification` : les valeurs de la notification en cours
   (`notification_values`), présentes seulement pendant l'envoi d'une
   notification :
-  - `resource`, l'hôte ou le service concerné ;
-  - `type`, `id`, `number`, `is_escalated` ;
+  - `type`, `number`, `is_escalated` ;
   - `recipients`, `author`, `author_name`, `author_alias`, `comment` ;
 - deux **caches** : `summary` pour les 16 macros `$TOTAL*$`, et
   `host_services` pour les 5 macros `$TOTALHOSTSERVICES*$` de l'hôte du
@@ -62,7 +414,7 @@ Le « premier » groupe ou contact est lu dans une table de hachage : c'est un
 | check d'hôte (`checker.cc`, `host::get_check_command_line()`) | `set_host` |
 | check de service (`service::get_check_command_line()`) | `set_host` + `set_service` |
 | event handlers, OCSP et OCHP (`sehandlers.cc`, `service.cc`) | `set_host`, plus `set_service` pour un service |
-| notification (`run_notification_commands()`, `notification_execution.cc`) | `set_host` de la ressource, plus `set_service` pour un service, puis `notification`, puis `set_contact` pour **chaque** contact |
+| notification (`notification::execute()`, `notification.cc`) | `set_host` de la ressource, plus `set_service` pour un service, puis `notification`, puis `set_contact` pour **chaque** contact |
 | connecteur (`applier/connector.cc`) | rien : seules les macros sans objet sont utiles |
 
 Ensuite `set_arguments()` découpe la commande configurée,
@@ -76,7 +428,7 @@ remplacé.
 Les commandes de notification d'un contact n'ont pas d'arguments : elles sont
 configurées par leur seul nom. Leurs `$ARGn$` sont donc vides.
 
-Les connecteurs `raw` et `raw_v2` exportent aussi toutes les macros de la
+Avec `enable_environment_macros`, les connecteurs `raw` et `raw_v2` exportent aussi toutes les macros de la
 table dans l'environnement de la commande (`NAGIOS_HOSTNAME`…), avec les
 variables custom de l'hôte, du service et du contact. Avec
 `use_large_installation_tweaks`, les `$TOTAL*$` n'y figurent que si elles sont
@@ -85,7 +437,7 @@ déjà en cache.
 ## 3. Évaluation d'une macro
 
 `macros::process_macros()` (`macros/process.cc`) parcourt la ligne : `$$`
-donne un `$`, un `$` final ou sans `$` fermant disparaît, et chaque `$…$` est
+donne un `$`, un `$` sans `$` fermant est gardé avec la fin de la ligne, et chaque `$…$` ou `{{$…$}}` est
 passé à `macros::value()` (`macros/resolve.cc`). Le nom est
 découpé sur `:` en trois parties au plus, `NOM:arg1:arg2` :
 
@@ -154,6 +506,10 @@ Le **nettoyage** retire les caractères de contrôle ASCII et les
 certaines macros l'exigent toujours : les sorties et perfdata des checks,
 l'auteur et le commentaire des notifications.
 
+Une macro qui ne se résout pas (`value()` rend `std::nullopt`) disparaît de la ligne, sauf si `macro_context::custom_macro_depth` est positif, c'est-à-dire dans la valeur d'une macro personnalisée en cours de développement : elle y est recopiée telle quelle. La forme `{{$X$}}` disparaît toujours.
+
+Deux familles relisent leur valeur avec `process_macros()`, dans le même contexte : les variables personnalisées (`custom_variable_value()`, compteur `custom_macro_depth`, limite `MAX_CUSTOM_MACRO_RECURSION_DEPTH` = 2) et les notes et URLs (`recursive_string()`, compteur `notes_macro_depth`, limite `MAX_NOTES_MACRO_RECURSION_DEPTH` = 2). Chaque niveau est compté par un `depth_guard`, qui décrémente même si une exception est levée. Au-delà de la limite, la valeur est rendue sans être relue. Aucune autre valeur n'est relue : ni celle d'une macro utilisateur, ni celle de `$ARGn$` (déjà évaluée par `set_arguments()`).
+
 ### Syntaxe, cas par cas
 
 La configuration interdit les noms vides : un argument vide ne désigne donc
@@ -211,19 +567,12 @@ les valeurs vides sont sautées.
 | statiques (`$ADMINEMAIL$`, `$POLLERNAME$`…) | lue dans la configuration ou l'état d'Engine, à chaque appel | aucune mise en cache |
 | macros utilisateur (`$USERn$`, `$CENTREONPLUGINS$`…) | `users()` de la configuration (fichier de ressources), lu à chaque appel | aucune mise en cache : un rechargement est pris en compte aussitôt |
 | `$ARGn$` | `argv`, évalué par `set_arguments()` | une commande |
-| notification (`$NOTIFICATIONTYPE$`…) | `notification`, rempli par `run_notification_commands()` | une notification |
+| notification (`$NOTIFICATIONTYPE$`…) | `notification`, rempli par `notification::execute()` | une notification |
 | hôte, service, contact, groupes | getter sur l'objet, **à chaque appel** | aucune mise en cache |
-| `$HOST/SERVICENOTIFICATIONID$`, `$HOST/SERVICENOTIFICATIONNUMBER$` | la notification en cours si elle porte sur cet objet, l'objet sinon | — |
 | `$TOTALHOSTSERVICES*$` | les services de l'hôte ; en cache dans `host_services` pour l'hôte du contexte | jusqu'au prochain `set_host` ; sur un autre hôte (`$TOTALHOSTSERVICES:h2$`), recalculé à chaque appel |
 | résumé `$TOTAL*$` (16 macros) | les hôtes et services du contact du contexte, ou de tout le poller sans contact ; en cache dans `summary` | jusqu'au prochain `set_contact`, donc recalculé pour chaque contact d'une notification |
 | date/heure | calcul à chaque appel | aucune |
 | `$_HOST…$`, `$_SERVICE…$`, `$_CONTACT…$` | variables custom de l'objet, à chaque appel | aucune |
-
-Les macros `*NOTIFICATIONID` et `*NOTIFICATIONNUMBER` lisent la notification
-en cours parce qu'en mode broker, c'est Broker qui décide la notification et
-qui fournit son identifiant et son numéro : le poller ne les connaît pas.
-Pendant la notification d'un service, `$HOSTNOTIFICATIONNUMBER$` reste celui
-de l'hôte.
 
 ### Le périmètre d'un contact pour les `$TOTAL*$`
 
@@ -242,17 +591,12 @@ changer :
 Le contact ne lit donc jamais un pointeur périmé. À 220 000 objets, le calcul
 des `$TOTAL*$` pour un contact passe ainsi d'environ 9 ms à 15 µs.
 
-### Problèmes « non traités » et mode broker
+### Problèmes « non traités »
 
 Les macros `$TOTAL*UNHANDLED$` comptent un problème comme non traité sauf si
 la ressource est en downtime (`scheduled_downtime_depth > 0`), acquittée, ou
 si ses checks actifs sont désactivés. Le problème d'un service dont l'hôte
 est DOWN ou UNREACHABLE est considéré comme traité.
-
-Elles lisent l'état **local** d'Engine. En `notification_mode = broker`, les
-downtimes et les acquittements sont gérés par Broker et ne redescendent pas
-encore vers le poller : ces macros y **surcomptent** les problèmes non
-traités. C'est un bug connu, à corriger.
 
 ## 5. Organisation du code
 
@@ -261,7 +605,7 @@ Le module `engine/macros/` a son propre `CMakeLists.txt`.
 | Fichier | Contenu |
 |---|---|
 | `macro_context.{hh,cc}` | `macro_context`, `notification_values`, `set_host()`, `set_service()`, `set_contact()` |
-| `defines.hh` | les identifiants `MACRO_*`, `MAX_COMMAND_ARGUMENTS`, `MAX_USER_MACROS`, `MACRO_ENV_VAR_PREFIX`, `STRIP_ILLEGAL_MACRO_CHARS`, la taille des caches |
+| `defines.hh` | les identifiants `MACRO_*`, `MAX_COMMAND_ARGUMENTS`, `MAX_CUSTOM_MACRO_RECURSION_DEPTH`, `MAX_NOTES_MACRO_RECURSION_DEPTH`, `MACRO_ENV_VAR_PREFIX`, `STRIP_ILLEGAL_MACRO_CHARS`, la taille des caches |
 | `descriptors.{hh,cc}` | la table des macros à identifiant : `descriptor`, `find_descriptor()`, `all_descriptors()`, les getters et la mise en forme des valeurs |
 | `resolve.{hh,cc}` | `value()`, `table_value()` : arguments, objet du contexte, nommé ou groupe, autres macros, déchiffrement, nettoyage |
 | `summary.{hh,cc}` | `generate_summary_macros()` : le comptage des `$TOTAL*$` |
@@ -599,3 +943,46 @@ Remarques :
   objets).
 - **Les formes de groupe sont environ 6 fois plus rapides** : la valeur de
   chaque membre n'est plus mise en forme par un `std::stringstream`.
+
+## 8. Évolution envisagée : contraindre les noms de macros
+
+### La situation actuelle
+
+`Engine` n'impose presque rien aux noms des macros de ressources et des macros personnalisées :
+
+- dans le fichier de ressources, `_parse_resource_file()` (`common/engine_conf/parser.cc`) vérifie seulement que le nom commence et finit par `$` ; une ligne qui ne respecte pas ça est une erreur de configuration (`Invalid user key`). `$MY-VAR$`, `$MY.VAR$` ou `$A$B$` sont acceptés, ce dernier étant stocké sous le nom `A$B` ;
+- une variable personnalisée prend comme nom la clé telle quelle, sans son `_` (`insert_customvariable()` des helpers) ;
+- `process_macros()` prend comme macro tout ce qui se trouve entre un `$` et le suivant.
+
+Cela a plusieurs conséquences :
+
+- une macro dont le nom contient un `$` est inaccessible : `$A$B$` est lu comme la macro `A`, puis le texte `B`, puis un `$` sans `$` fermant. Seule la forme `{{$A$B$}}`, qui s'arrête sur `$}}`, la lit, par effet de bord ;
+- un `:` dans le nom fonctionne pour une macro de ressources, parce que `variable_name_value()` cherche dans `users()` le texte complet, arguments compris ; il ne fonctionne pas pour une variable personnalisée, dont le nom est coupé sur le `:` ;
+- comme on ne sait pas si un `$` ouvre une macro, deux mécanismes ont été ajoutés : une macro inconnue est gardée telle quelle dans la valeur d'une macro personnalisée (règle qui dépend de `custom_macro_depth`), alors qu'elle disparaît ailleurs, et la forme `{{$X$}}` permet de forcer sa suppression.
+
+### La proposition
+
+Imposer que le nom d'une macro de ressources ou d'une macro personnalisée respecte `[_a-zA-Z][_a-zA-Z0-9-]*`. Le `-`, déjà utilisé, reste permis.
+
+### Ce que cela apporterait
+
+1. **Une lecture sans ambiguïté.** Un `$` n'ouvrirait une macro que s'il est suivi d'un nom valide, puis de `:` ou du `$` fermant ; sinon, ce serait un `$` littéral. Le cas qui a motivé la règle sur les macros inconnues se réglerait de lui-même : dans `name in ('MSSQL$SIG','MSSQL$RH')`, `$SIG` est suivi de `'`, donc ce `$` est littéral, et de même pour `$RH`.
+2. **Une seule règle pour les macros inconnues.** Une macro bien formée mais inconnue serait traitée de la même façon partout. `custom_macro_depth` ne servirait plus qu'à limiter la récursion.
+3. **Un découpage simple.** Le `:` ne pourrait plus faire partie d'un nom : `users()` serait cherché par le nom seul, et la particularité des macros de ressources avec `:` disparaîtrait.
+4. **Des erreurs au chargement.** Le parseur du fichier de ressources et les `insert_customvariable()` refuseraient un nom invalide, au lieu de stocker une macro qu'on ne pourra jamais utiliser.
+
+### Ce que cela n'apporterait pas
+
+- **Les arguments restent du texte libre.** Après le `:`, le premier argument est un nom d'objet (hôte, contact, groupe, timeperiod), le second une description de service, un séparateur ou un horodatage. Le `$` n'est interdit dans les noms d'objets que si `illegal_object_name_chars` le contient, et cette directive est vide par défaut (`state_helper.cc`). Le séparateur, lui, peut toujours contenir un `$`. Un texte comme `a$B:c d$` serait encore lu comme une macro.
+- **Le `:` dans un nom d'objet.** Une description de service contenant un `:` passe en second argument, qui garde tout le reste de la macro. Mais un hôte ou un groupe dont le nom contient un `:` ne peut pas être désigné en premier argument.
+- **L'ambiguïté de `$X:a:b$`** pour les macros de service (service `b` de l'hôte `a`, ou groupe `a` avec le séparateur `b`) reste entière.
+- **La limite de récursion** reste nécessaire contre les cycles entre macros personnalisées ou entre notes.
+- **`$$` et `{{$X$}}`** restent, pour la compatibilité.
+- **Aucun gain de performance** : la lecture est déjà linéaire.
+- **Les variables d'environnement avec un `-`** (`NAGIOS__HOSTMY-VAR`) restent illisibles par `$NAGIOS__HOSTMY-VAR` dans un script shell ; elles se lisent avec `printenv` ou depuis Perl ou Python. C'est une limite de l'export, pas une raison d'interdire le `-`.
+
+### Avant de décider
+
+- **Vérifier ce que Centreon Web laisse saisir** comme noms de macros personnalisées et de macros de ressources. Si des configurations existantes ont des noms hors de la regex, commencer par un avertissement au chargement, et ne passer à l'erreur qu'à une version suivante.
+- **Accepter un changement de comportement** : un `$UNKNOWN$` bien formé dans la valeur d'une macro personnalisée deviendrait vide, alors qu'il est gardé aujourd'hui. Le test `MacroCustomRecursive.UnknownTokensBetweenDollarsArePreserved` et `golden.txt` changeraient.
+- **Obtenir l'accord des responsables d'`Engine`** : le changement touche la syntaxe `.cfg` et `common/engine_conf/` (`docs/architecture/engine.md`, « Changes that need the owner's agreement first »). Il ferait l'objet de sa propre PR.
