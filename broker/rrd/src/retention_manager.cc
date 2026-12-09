@@ -931,6 +931,11 @@ void retention_manager::_merge(job& j) {
     _memory += _capacity(b) - before;
     if (!b.primer)
       b.primer = j.primer;
+    // Written now rather than at the next spill or stop: a crash of cbd
+    // before the next merge would lose them. If the write fails too (a full
+    // disk, often the cause of the merge failure), they stay in memory.
+    if (!b.times.empty())
+      _write_to_disk(j.k, b);
     ++b.failures;
     auto delay = retry_delay * (1 << std::min<uint32_t>(b.failures - 1, 5));
     if (delay > max_retry_delay)
