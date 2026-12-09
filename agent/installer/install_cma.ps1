@@ -7,7 +7,8 @@
     This script downloads the latest Centreon Monitoring Agent installer from GitHub
     and executes it with the specified parameters.
 .PARAMETER Version
-    The version tag to use. Available options: "25.10-latest" or "24.10-latest" (default: "25.10-latest")
+    The version series to install, for example "26.10", "25.10" or "24.10" (default: "26.10").
+    "-latest" is appended when missing. The latest released agent of the series is installed.
 .PARAMETER Token
     Authentication token. If not provided or empty, the script will prompt for it.
 .PARAMETER Endpoint
@@ -56,8 +57,8 @@
     .\install-centreon-agent.ps1 -Token "mytoken" -Endpoint "https://centreon.example.com" -HostName "myhost" -LogLevel "info"
     Full installation with custom hostname and log level.
 .EXAMPLE
-    .\install-centreon-agent.ps1 -Version "24.10-latest" -Endpoint "https://centreon.example.com" -HostName "myhost"
-    Installation using a specific version (24.10-latest instead of default 25.10-latest).
+    .\install-centreon-agent.ps1 -Version "24.10" -Endpoint "https://centreon.example.com" -HostName "myhost"
+    Installation using a specific version series (24.10 instead of the default 26.10).
 .EXAMPLE
     .\install-centreon-agent.ps1 -Endpoint "h:1" -LogFile "C:\Program Files\Centreon\agent.log"
     A value with spaces must be quoted. From cmd.exe (powershell -File ...), use double quotes: single quotes do not quote there.
@@ -68,7 +69,7 @@
 [CmdletBinding(PositionalBinding=$false)]
 param(
     [Parameter(Mandatory=$false)]
-    [string]$Version = "25.10",
+    [string]$Version = "26.10",
     
     [Parameter(Mandatory=$false)]
     [string]$Token = "",
@@ -144,6 +145,71 @@ function Write-Log {
     Write-Host "[$timestamp] [$Level] $Message"
 }
 
+# Function to get the highest centreon-monitoring-agent-<Series>.<patch> tag
+# whose GitHub release (not a pre-release) holds the Windows installer
+function Get-LatestReleasedCMATag {
+    param(
+        [array]$Tags,
+        [string]$Series
+    )
+
+    $prefix = "centreon-monitoring-agent-$Series."
+    # Each candidate costs an API call (60 per hour without authentication)
+    $maxCandidates = 5
+    $candidates = $Tags | Where-Object { $_.name.StartsWith($prefix) } | ForEach-Object {
+        $patch = $_.name.Substring($prefix.Length)
+        if ($patch -match '^\d+$') {
+            [pscustomobject]@{ Name = $_.name; Patch = [int]$patch }
+        }
+    } | Sort-Object -Property Patch -Descending | Select-Object -First $maxCandidates
+
+    if (-not $candidates) {
+        throw "No $prefix<patch> tag found in $GitHubOwner/$GitHubRepo"
+    }
+
+    foreach ($candidate in $candidates) {
+        $releaseUrl = "https://api.github.com/repos/$GitHubOwner/$GitHubRepo/releases/tags/$($candidate.Name)"
+        Write-Log "Checking release: $releaseUrl"
+        try {
+            $release = Invoke-RestMethod -Uri $releaseUrl -Method Get -Headers @{
+                "Accept" = "application/vnd.github.v3+json"
+                "User-Agent" = "PowerShell-CentreonInstaller"
+            }
+        }
+        catch {
+            # Only a missing release moves on to an older tag: any other error
+            # (rate limit, network) would install an older agent silently.
+            $err = $_
+            $status = $null
+            if ($err.Exception.Response) { $status = [int]$err.Exception.Response.StatusCode }
+            if ($status -eq 404) {
+                Write-Log "No GitHub release for tag $($candidate.Name), skipped" -Level "WARNING"
+                continue
+            }
+            $statusText = if ($status) { "HTTP $status" } else { "no response" }
+            $hint = ""
+            if ($status -eq 403 -or $status -eq 429) {
+                $hint = " GitHub allows 60 unauthenticated API calls per hour per IP address: retry later."
+            }
+            throw "GitHub API call failed for $releaseUrl ($statusText): $err.$hint"
+        }
+
+        if ($release.prerelease) {
+            Write-Log "Release $($candidate.Name) is a pre-release, skipped" -Level "WARNING"
+            continue
+        }
+
+        $assetName = "$($candidate.Name).exe"
+        if ($release.assets | Where-Object { $_.name -eq $assetName }) {
+            return $candidate.Name
+        }
+        Write-Log "Release $($candidate.Name) has no $assetName, skipped" -Level "WARNING"
+    }
+
+    $names = ($candidates | ForEach-Object { $_.Name }) -join ", "
+    throw "None of the tags $names has a published GitHub release (not a pre-release) with its .exe installer; only the $maxCandidates highest $prefix<patch> tags are checked"
+}
+
 # Function to get the CMA version from a tag
 function Get-CMAVersion {
     param(
@@ -166,7 +232,32 @@ function Get-CMAVersion {
             "Accept" = "application/vnd.github.v3+json"
             "User-Agent" = "PowerShell-CentreonInstaller"
         }
-        $commitSha = $tagResponse.object.sha
+        # An annotated tag points to a tag object, not to the commit that the
+        # tags endpoint reports: follow it (and nested tags) to the commit.
+        $tagObject = $tagResponse.object
+        $maxDepth = 5
+        $depth = 0
+        while ($tagObject.type -eq "tag") {
+            if ($depth -ge $maxDepth) {
+                throw "Tag $TagName has more than $maxDepth nested annotated tags, stopped at tag object $($tagObject.sha)"
+            }
+            Write-Log "Dereferencing annotated tag object: $($tagObject.url)"
+            try {
+                $tagObject = (Invoke-RestMethod -Uri $tagObject.url -Method Get -Headers @{
+                    "Accept" = "application/vnd.github.v3+json"
+                    "User-Agent" = "PowerShell-CentreonInstaller"
+                }).object
+            }
+            catch {
+                throw "GitHub API call failed for $($tagObject.url): $_"
+            }
+            $depth++
+        }
+        if ($tagObject.type -ne "commit") {
+            $type = if ($tagObject.type) { $tagObject.type } else { "<none>" }
+            throw "Tag $TagName does not resolve to a commit (object type: $type, from $tagUrl)"
+        }
+        $commitSha = $tagObject.sha
 
         Write-Log "Commit SHA: $commitSha"
         
@@ -214,15 +305,20 @@ function Get-CMAVersion {
         }
         
         # Find the centreon-monitoring-agent tag
-        $cmaTag = $matchingTags | Where-Object { 
+        $cmaTag = $matchingTags | Where-Object {
             $_.name -like "centreon-monitoring-agent-*"
         } | Select-Object -First 1
-        
-        if ($null -eq $cmaTag) {
-            throw "Could not find centreon-monitoring-agent tag for version $TagName"
+
+        if ($null -ne $cmaTag) {
+            $cmaVersion = $cmaTag.name
+        } else {
+            # A release can ship without a new agent: the commit of the -latest
+            # tag then has no centreon-monitoring-agent tag.
+            Write-Log "No centreon-monitoring-agent tag on commit $commitSha, looking for the latest released agent of the series" -Level "WARNING"
+            $series = $TagName -replace '-latest$', ''
+            $cmaVersion = Get-LatestReleasedCMATag -Tags $allTags -Series $series
         }
-        
-        $cmaVersion = $cmaTag.name
+
         Write-Log "Found CMA version: $cmaVersion" -Level "SUCCESS"
         
         return $cmaVersion
