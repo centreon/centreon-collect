@@ -352,7 +352,7 @@ sequenceDiagram
     end
 ```
 
-- Les statuts sont reconstruits à partir du champ `status` des points des métriques : 100, 75 ou 0, un point d'état supérieur à 2 étant ignoré ; un index partagé par plusieurs métriques n'est reconstruit qu'une fois.
+- Les statuts sont reconstruits à partir du champ `status` des points des métriques : 100, 75, 0, ou `U` pour un état supérieur à 2 (§ 3.3) ; un index partagé par plusieurs métriques n'est reconstruit qu'une fois.
 - Les points courants reçus entre START et END vont dans le buffer de leur identifiant, marqué `rebuilding` : il profite du budget mémoire et de l'écriture sur disque à l'arrêt, et il est exclu du choix des fusions jusqu'à END. Les attendre en bloquant le stream n'est pas possible : END arrive par le muxer, derrière eux.
 - À END, un point plus récent que le rebuild est écrit directement ; un point à `last_rebuilt` est écarté sans l'ERROR de doublon ; un point plus ancien est refusé par RRD et part en rétention : il peut manquer dans `data_bin` (point d'arriéré arrivé après la lecture de la base), et la fusion le garde.
 - Un rebuild interrompu par l'arrêt de `cbd` ne reprend pas au redémarrage : les points mis de côté sont sur disque et seront fusionnés comme des points en retard.
