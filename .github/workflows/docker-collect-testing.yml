@@ -73,27 +73,35 @@ jobs:
           - runner: centreon-ubuntu-26.04-small
             distrib: bookworm
             database: mariadb
+            multiarch: true
           - runner: centreon-ubuntu-26.04-arm-small
             distrib: bookworm
             database: mariadb
+            multiarch: true
           - runner: centreon-ubuntu-26.04-small
             distrib: trixie
             database: mariadb
+            multiarch: true
           - runner: centreon-ubuntu-26.04-arm-small
             distrib: trixie
             database: mariadb
+            multiarch: true
           - runner: centreon-ubuntu-26.04-small
             distrib: jammy
             database: mariadb
+            multiarch: true
           - runner: centreon-ubuntu-26.04-arm-small
             distrib: jammy
             database: mariadb
+            multiarch: true
           - runner: centreon-ubuntu-26.04-small
             distrib: noble
             database: mariadb
+            multiarch: true
           - runner: centreon-ubuntu-26.04-arm-small
             distrib: noble
             database: mariadb
+            multiarch: true
 
     runs-on: ${{ matrix.runner }}
 
@@ -104,7 +112,8 @@ jobs:
     name: build image ${{ matrix.database }} ${{ matrix.distrib }} ${{ contains(matrix.runner, 'arm') && ' arm' || '' }}
 
     env:
-      IMAGE_NAME: centreon-collect-${{ matrix.database }}-${{ matrix.distrib }}${{ contains(matrix.runner, 'arm') && '-arm64' || '' }}-test
+      IMAGE_NAME: centreon-collect-${{ matrix.database }}-${{ matrix.distrib }}-test
+      ARCH: ${{ contains(matrix.runner, 'arm') && 'arm64' || 'amd64' }}
 
     steps:
       - name: Checkout sources
@@ -129,6 +138,7 @@ jobs:
           driver-opts: image=${{ vars.DOCKER_PROXY_REGISTRY_URL }}/moby/buildkit:buildx-stable-1
 
       - name: Build image ${{ env.IMAGE_NAME }}:${{ needs.get-environment.outputs.test_img_version }}
+        id: build
         uses: docker/build-push-action@d08e5c354a6adb9ed34480a06d141179aa583294 # v7.0.0
         env:
           DOCKER_BUILD_RECORD_UPLOAD: false
@@ -142,16 +152,36 @@ jobs:
             "TRIPLET=${{ contains(matrix.runner, 'arm') && 'arm64-linux' || 'x64-linux' }}"
           platforms: ${{ contains(matrix.runner, 'arm') && 'linux/arm64' || 'linux/amd64' }}
           pull: true
-          outputs: type=image,push=true,oci-mediatypes=true,compression=zstd,compression-level=9,force-compression=true
-          # no attestation: a single manifest, so each tag is one ghcr version
+          # multi-arch: pushed by digest, the merge job tags the index
+          outputs: type=image,push=true,oci-mediatypes=true,compression=zstd,compression-level=9,force-compression=true${{ matrix.multiarch && ',push-by-digest=true,name-canonical=true' || '' }}
+          # no attestation: one manifest per platform, so no attestation versions on ghcr
           provenance: false
           sbom: false
           tags: |
-            ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/${{ env.IMAGE_NAME }}:${{ needs.get-environment.outputs.test_img_version }}
-            ghcr.io/centreon/${{ env.IMAGE_NAME }}:${{ needs.get-environment.outputs.test_img_version }}
+            ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/${{ env.IMAGE_NAME }}${{ !matrix.multiarch && format(':{0}', needs.get-environment.outputs.test_img_version) || '' }}
+            ghcr.io/centreon/${{ env.IMAGE_NAME }}${{ !matrix.multiarch && format(':{0}', needs.get-environment.outputs.test_img_version) || '' }}
+
+      - name: Export digest
+        if: matrix.multiarch
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p /tmp/digests
+          touch "/tmp/digests/${DIGEST#sha256:}"
+        shell: bash
+
+      - name: Upload digest
+        if: matrix.multiarch
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: digest-${{ env.IMAGE_NAME }}-${{ env.ARCH }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
 
       # only protects the image from the ghcr cleanup, never fails the job
       - name: Tag image with its long-lived branch
+        if: ${{ !matrix.multiarch }}
         continue-on-error: true
         env:
           GHCR_REF: ghcr.io/centreon/${{ env.IMAGE_NAME }}:${{ needs.get-environment.outputs.test_img_version }}
@@ -160,8 +190,94 @@ jobs:
         run: bash .github/scripts/ghcr-tag-test-image-branch.sh
         shell: bash
 
-  set-skip-label:
+  # one index per distrib (linux/amd64 + linux/arm64) on the internal registry and ghcr.io
+  merge:
     needs: [get-environment, dockerize]
+    # per distrib: a failed build of another image must not block this merge
+    if: |
+      ! cancelled() &&
+      needs.get-environment.outputs.skip_workflow == 'false' &&
+      needs.get-environment.outputs.stability != 'stable' &&
+      github.repository == 'centreon/centreon-collect'
+
+    strategy:
+      fail-fast: false
+      matrix:
+        distrib: [bookworm, trixie, jammy, noble]
+        database: [mariadb]
+
+    runs-on: centreon-ubuntu-26.04-small
+
+    permissions:
+      contents: read
+      packages: write
+
+    name: merge image ${{ matrix.database }} ${{ matrix.distrib }}
+
+    env:
+      IMAGE_NAME: centreon-collect-${{ matrix.database }}-${{ matrix.distrib }}-test
+      TEST_IMG_VERSION: ${{ needs.get-environment.outputs.test_img_version }}
+
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Download digests
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          path: /tmp/digests
+          pattern: digest-${{ env.IMAGE_NAME }}-*
+          merge-multiple: true
+
+      - name: Login to Registry
+        uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
+        with:
+          registry: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}
+          username: ${{ secrets.HARBOR_CENTREON_PUSH_USERNAME }}
+          password: ${{ secrets.HARBOR_CENTREON_PUSH_TOKEN }}
+
+      - name: Login to ghcr.io
+        uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create index ${{ env.IMAGE_NAME }}:${{ env.TEST_IMG_VERSION }}
+        env:
+          REGISTRY_URL: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}
+        run: |
+          set -euo pipefail
+          mapfile -t DIGESTS < <(ls /tmp/digests)
+          if [[ ${#DIGESTS[@]} -ne 2 ]]; then
+            echo "::error::Expected 2 digests (amd64, arm64) for $IMAGE_NAME, got ${#DIGESTS[@]}"
+            exit 1
+          fi
+          for image in "$REGISTRY_URL/$IMAGE_NAME" "ghcr.io/centreon/$IMAGE_NAME"; do
+            docker buildx imagetools create --tag "$image:$TEST_IMG_VERSION" "${DIGESTS[@]/#/$image@sha256:}"
+            platforms=$(docker buildx imagetools inspect --raw "$image:$TEST_IMG_VERSION" | jq -r '[.manifests[].platform | "\(.os)/\(.architecture)"] | sort | join(",")')
+            echo "$image:$TEST_IMG_VERSION: $platforms"
+            if [[ "$platforms" != "linux/amd64,linux/arm64" ]]; then
+              echo "::error::$image:$TEST_IMG_VERSION has platforms $platforms instead of linux/amd64,linux/arm64"
+              exit 1
+            fi
+          done
+        shell: bash
+
+      # only protects the image from the ghcr cleanup, never fails the job
+      - name: Tag image with its long-lived branch
+        continue-on-error: true
+        env:
+          GHCR_REF: ghcr.io/centreon/${{ env.IMAGE_NAME }}:${{ env.TEST_IMG_VERSION }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: bash .github/scripts/ghcr-tag-test-image-branch.sh
+        shell: bash
+
+  set-skip-label:
+    needs: [get-environment, dockerize, merge]
     if: |
       needs.get-environment.outputs.skip_workflow == 'false' &&
       ! cancelled() &&
