@@ -95,6 +95,10 @@ Le contexte contient aussi un groupe et un contact par défaut : `$HOSTGROUPALIA
 
 Une macro qui n'a pas de sens dans le contexte vaut une chaîne vide : `$SERVICESTATE$` dans le check d'un hôte, `$NOTIFICATIONTYPE$` en dehors d'une notification.
 
+Les event handlers d'un hôte ou d'un service supervisé par l'agent CMA sont exécutés par l'agent, pas par `Engine`. `Engine` remplace leurs macros quand il envoie la configuration à l'agent, sauf `$HOSTSTATE$`, `$HOSTSTATETYPE$` et `$HOSTATTEMPT$` (hôte), `$SERVICESTATE$`, `$SERVICESTATETYPE$` et `$SERVICEATTEMPT$` (service) : leur valeur n'est connue qu'au moment où l'event handler se déclenche, c'est donc l'agent qui les remplace.
+
+Deux limites : seules les macros d'état de l'objet sont laissées à l'agent, si bien que `$HOSTSTATE$` dans l'event handler d'un service garde la valeur qu'il avait à l'envoi de la configuration ; et ces macros doivent être écrites dans la ligne de la commande elle-même. Passées en argument (`ehsvc!$SERVICESTATE$` avec une commande `script $ARG1$`), elles perdent leurs `$` au nettoyage de `$ARG1$` et l'agent reçoit `script SERVICESTATE`.
+
 Les notes et les URLs (`notes`, `notes_url`, `action_url`) des hôtes, des services et de leurs groupes ne sont pas des commandes : leurs macros sont remplacées quand on les lit par `$HOSTNOTES$`, `$SERVICENOTESURL$`, etc.
 
 ### Viser un autre objet ou un groupe
@@ -416,6 +420,7 @@ Le « premier » groupe ou contact est lu dans une table de hachage : c'est un
 | event handlers, OCSP et OCHP (`sehandlers.cc`, `service.cc`) | `set_host`, plus `set_service` pour un service |
 | notification (`notification::execute()`, `notification.cc`) | `set_host` de la ressource, plus `set_service` pour un service, puis `notification`, puis `set_contact` pour **chaque** contact |
 | connecteur (`applier/connector.cc`) | rien : seules les macros sans objet sont utiles |
+| commandes envoyées à l'agent CMA (`modules/opentelemetry/src/conf_helper.cc`) | un contexte par objet : `set_host`, plus `set_service` pour un service ; pour les event handlers, les macros d'état sont ajoutées à `kept_macros` |
 
 Ensuite `set_arguments()` découpe la commande configurée,
 `check_foo!arg1!arg2`, sur les `!` (`macros::split_arguments()` : le nom est
@@ -507,6 +512,8 @@ certaines macros l'exigent toujours : les sorties et perfdata des checks,
 l'auteur et le commentaire des notifications.
 
 Une macro qui ne se résout pas (`value()` rend `std::nullopt`) disparaît de la ligne, sauf si `macro_context::custom_macro_depth` est positif, c'est-à-dire dans la valeur d'une macro personnalisée en cours de développement : elle y est recopiée telle quelle. La forme `{{$X$}}` disparaît toujours.
+
+Une macro dont le nom figure dans `macro_context::kept_macros` n'est pas résolue : sa balise, `$X$` ou `{{$X$}}`, est recopiée telle quelle, sans nettoyage. Dans un argument, la balise est bien gardée par `set_arguments()`, mais la valeur de `$ARGn$` est ensuite nettoyée comme les autres et perd ses `$`. Seul `conf_helper.cc` remplit cet ensemble, pour les macros d'état que l'agent CMA résout lui-même.
 
 Deux familles relisent leur valeur avec `process_macros()`, dans le même contexte : les variables personnalisées (`custom_variable_value()`, compteur `custom_macro_depth`, limite `MAX_CUSTOM_MACRO_RECURSION_DEPTH` = 2) et les notes et URLs (`recursive_string()`, compteur `notes_macro_depth`, limite `MAX_NOTES_MACRO_RECURSION_DEPTH` = 2). Chaque niveau est compté par un `depth_guard`, qui décrémente même si une exception est levée. Au-delà de la limite, la valeur est rendue sans être relue. Aucune autre valeur n'est relue : ni celle d'une macro utilisateur, ni celle de `$ARGn$` (déjà évaluée par `set_arguments()`).
 
