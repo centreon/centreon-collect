@@ -65,10 +65,12 @@ class service_listener {
       io::stream* visitor = nullptr);
   virtual void service_update(std::shared_ptr<neb::acknowledgement> const& ack,
                               io::stream* visitor = nullptr);
-  virtual void service_update(std::shared_ptr<neb::downtime> const& dt,
-                              io::stream* visitor = nullptr);
-  virtual void service_update(const std::shared_ptr<neb::pb_downtime>& dt,
-                              io::stream* visitor = nullptr);
+  virtual void downtime_update(bool in_downtime,
+                               time_t at,
+                               io::stream* visitor = nullptr);
+  virtual void suspend_inherited_downtime_commands(bool suspended);
+  virtual void reconcile_inherited_downtime(size_t engine_bam_downtimes,
+                                            io::stream* visitor = nullptr);
 };
 }  // namespace bam
 

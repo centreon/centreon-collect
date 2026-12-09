@@ -17,6 +17,7 @@
  */
 
 #include <gtest/gtest.h>
+#include <sstream>
 
 #include "cbmod_test.hh"
 #include "com/centreon/engine/configuration/applier/command.hh"
@@ -199,4 +200,47 @@ TEST_F(bam_virtual_host_test, delete_downtime_other_name_keeps_it) {
   ASSERT_EQ(
       downtimes::downtime_manager::instance().get_scheduled_downtimes().size(),
       1u);
+}
+
+/* The downtimes of a BA virtual service are kept in retention.dat like the
+ * others. BAM recognises its own inherited downtimes and reconciles them when
+ * Engine restarts; a downtime set by a user on a BA must survive the restart.
+ */
+static std::string retention_of_scheduled_downtimes() {
+  std::ostringstream os;
+  for (auto& [start, dt] :
+       downtimes::downtime_manager::instance().get_scheduled_downtimes())
+    dt->retention(os);
+  return os.str();
+}
+
+TEST_F(bam_virtual_host_test, retention_keeps_user_downtime_on_ba) {
+  create_bam_host("_Module_BAM_1");
+  time_t now = time(nullptr);
+  uint64_t downtime_id;
+  ASSERT_EQ(downtimes::downtime_manager::instance().schedule_downtime(
+                downtimes::downtime::service_downtime, 12, 25, now, "admin",
+                "maintenance of the BA", now, now + 3600, true, 0, 3600,
+                &downtime_id),
+            OK);
+  std::string ret = retention_of_scheduled_downtimes();
+  EXPECT_NE(ret.find("servicedowntime {"), std::string::npos)
+      << "a downtime set by a user on a BA is not kept in retention";
+  EXPECT_NE(ret.find("service_description=ba_1"), std::string::npos);
+}
+
+TEST_F(bam_virtual_host_test, retention_keeps_bam_inherited_downtime) {
+  create_bam_host("_Module_BAM_1");
+  time_t now = time(nullptr);
+  uint64_t downtime_id;
+  ASSERT_EQ(downtimes::downtime_manager::instance().schedule_downtime(
+                downtimes::downtime::service_downtime, 12, 25, now,
+                "Centreon Broker BAM Module",
+                "Automatic downtime triggered by BA downtime inheritance", now,
+                4102444799, true, 0, 0, &downtime_id),
+            OK);
+  std::string ret = retention_of_scheduled_downtimes();
+  EXPECT_NE(ret.find("author=Centreon Broker BAM Module"), std::string::npos)
+      << "the inherited downtime of a BA is not kept in retention: BAM "
+         "reconciles it at Engine restart instead of setting a new one";
 }
