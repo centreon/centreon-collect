@@ -396,7 +396,7 @@ stateDiagram-v2
     Mixte --> EnFusion: choisi
     EnFusion --> [*]: succès, plus aucun point
     EnFusion --> Amorce: succès, COUNTER ou DERIVE
-    EnFusion --> Memoire: échec, points rendus, délai de réessai
+    EnFusion --> Disque: échec, points écrits sur disque, délai de réessai
     Amorce --> Memoire: add() d'un point
     Amorce --> [*]: orphelin sans point (_scan)
     Memoire --> [*]: remove() ou START d'un rebuild
@@ -631,14 +631,14 @@ flowchart TD
     S1 --> S2{"plus de point,<br/>pas d'amorce ?"}
     S2 -->|oui| ER["buffer supprimé :<br/>fin de l'épisode, L oublié"]
     S2 -->|non| KEEP["buffer gardé avec L"]
-    OK -->|non| F1["points de mémoire remis en tête<br/>délai de réessai, échec compté"]
+    OK -->|non| F1["points de mémoire remis en tête<br/>puis écrits dans le .prot<br/>délai de réessai, échec compté"]
 ```
 
 Si le buffer a été supprimé avant que la fusion commence, la fusion ne fait rien. S'il est supprimé pendant (`remove_graph`, START d'un rebuild), la suppression attend la fin de la fusion sous le `merge_guard`, puis supprime le fichier fusionné ; aucun fichier n'est recréé par le `rename`.
 
 ### 9.5 Échecs
 
-Causes possibles : fichier RRD corrompu, droits, disque plein, `FLUSH` rrdcached en échec. Un buffer en échec n'est jamais abandonné : son délai de réessai part de 120 s (`retry_delay`) et double à chaque échec consécutif jusqu'à 3600 s (`max_retry_delay`) : 120, 240, 480, 960, 1920, puis 3600 s. Il revient à zéro après un succès. Le buffer reprend donc seul quand la cause disparaît ; un fichier corrompu ne coûte qu'une tentative par heure, jusqu'au rebuild qui le supprime. Les nouveaux points en retard continuent d'aller au buffer, borné par le budget mémoire. Un fichier `.prot` illisible au moment de la fusion est supprimé avec une ERROR, et la fusion continue avec les points de la mémoire.
+Causes possibles : fichier RRD corrompu, droits, disque plein, `FLUSH` rrdcached en échec. Un buffer en échec n'est jamais abandonné : son délai de réessai part de 120 s (`retry_delay`) et double à chaque échec consécutif jusqu'à 3600 s (`max_retry_delay`) : 120, 240, 480, 960, 1920, puis 3600 s. Il revient à zéro après un succès. Le buffer reprend donc seul quand la cause disparaît ; un fichier corrompu ne coûte qu'une tentative par heure, jusqu'au rebuild qui le supprime. Les points de mémoire d'une fusion en échec sont ajoutés tout de suite au fichier `.prot`, à la suite de ceux du disque, qui y sont restés : un plantage avant la fusion suivante ne les perd pas, et un buffer en échec n'occupe plus de mémoire. Si cette écriture échoue aussi (disque plein), ils restent en mémoire. Les nouveaux points en retard continuent d'aller au buffer, borné par le budget mémoire. Un fichier `.prot` illisible au moment de la fusion est supprimé avec une ERROR, et la fusion continue avec les points de la mémoire.
 
 ## 10. Concurrence
 
@@ -699,7 +699,7 @@ Ajoutées à celles de l'endpoint (`stream::statistics()`) :
 - **Heure en cours dans le fichier** : si le dernier point fusionné tombe dans l'heure que le fichier n'a pas terminée, l'accumulateur horaire du résultat vient du fichier seul. L'archive fine est exacte ; l'écart ne se voit que dans les graphes à longue période. Le critère de fin d'épisode (3 intervalles) protège l'archive fine du même problème : ne pas le descendre sous un intervalle.
 - **Détecteur de doublons** : seul le doublon de L est signalé ; un doublon plus ancien est fusionné sans log propre.
 - **Coût disque** : chaque fusion réécrit tout le fichier (environ 450 Ko pour 180 jours à 5 min), sans cadencement. Les statistiques permettent de surveiller la charge ; une pause proportionnelle à la durée de la fusion précédente serait la première parade.
-- **Plantage** : les points en mémoire sont perdus, comme ceux des files du muxer et de rrdcached.
+- **Plantage** : les points en mémoire sont perdus, comme ceux des files du muxer et de rrdcached ; ceux d'une fusion en échec sont déjà sur disque (§ 9.5).
 - **Dernière mise à jour dans le futur** : si L est dans le futur (horloge d'un poller en avance, `rrdtool update` d'un autre outil), chaque point courant est en retard. Aucun critère ne se déclenche normalement : le buffer reçoit un point par intervalle, et l'épisode n'est complet que quand l'heure rattrape L. Le graphe reste figé jusqu'à ce moment, ou jusqu'à ce que le buffer atteigne `retention_merge_samples_threshold` points (34 h à 1 min avec 2048), puis le cycle recommence. Aucun point n'est perdu. Si la date future vient d'un autre outil, un rebuild du graphe recrée le fichier depuis la base et corrige L ; si elle vient d'un poller, le point futur est aussi en base, et seule la correction de son horloge suivie de l'attente de L met fin au retard.
 - **Horloge qui recule** : le failover n'appelle plus `flush()` au repos tant qu'elle n'a pas rattrapé son prochain délai ; les fusions attendent alors le trafic.
 - **Rebuild interrompu** par l'arrêt de `cbd` : il ne reprend pas.
