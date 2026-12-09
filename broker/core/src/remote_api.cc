@@ -38,12 +38,17 @@
 #include <openssl/evp.h>
 #include <csignal>
 #include <cctype>
+#include <cerrno>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <sstream>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <nlohmann/json.hpp>
 
@@ -200,6 +205,73 @@ bool same_secret(const std::string& a, const std::string& b) {
   return diff == 0;
 }
 
+/**
+ * @brief SHA-256 of data as lowercase hex, empty on error.
+ */
+std::string sha256_hex(const std::string& data) {
+  unsigned char hash[EVP_MAX_MD_SIZE];
+  unsigned int size = 0;
+  if (!EVP_Digest(data.data(), data.size(), hash, &size, EVP_sha256(), nullptr))
+    return {};
+  return absl::BytesToHexString(
+      std::string_view(reinterpret_cast<const char*>(hash), size));
+}
+
+/**
+ * @brief Replace dest with content: temporary file in the same directory,
+ * fsync, rename. The mode and owner of the current file are kept.
+ *
+ * @return An empty string on success, else the error.
+ */
+std::string write_file_atomically(const std::string& dest,
+                                  const std::string& content) {
+  std::filesystem::path p(dest);
+  std::string tmpl =
+      (p.parent_path() / ("." + p.filename().string() + ".XXXXXX")).string();
+  struct stat st{};
+  bool exists = ::stat(dest.c_str(), &st) == 0;
+  int fd = ::mkstemp(tmpl.data());
+  if (fd < 0)
+    return fmt::format("cannot create a temporary file: {}", strerror(errno));
+  std::string err;
+  if (::fchmod(fd, exists ? (st.st_mode & 07777) : 0640) != 0)
+    err = fmt::format("fchmod: {}", strerror(errno));
+  /* Owner change is best effort: without CAP_CHOWN only the same owner
+   * works, which is the usual case (cbd owns its configuration). */
+  if (err.empty() && exists && ::fchown(fd, st.st_uid, st.st_gid) != 0)
+    SPDLOG_LOGGER_WARN(log_v2::instance().get(log_v2::CORE),
+                       "remote api: cannot keep the owner of {}: {}", dest,
+                       strerror(errno));
+  for (size_t off = 0; err.empty() && off < content.size();) {
+    ssize_t n = ::write(fd, content.data() + off, content.size() - off);
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      err = fmt::format("write: {}", strerror(errno));
+    } else {
+      off += n;
+    }
+  }
+  if (err.empty() && ::fsync(fd) != 0)
+    err = fmt::format("fsync: {}", strerror(errno));
+  if (::close(fd) != 0 && err.empty())
+    err = fmt::format("close: {}", strerror(errno));
+  if (err.empty() && ::rename(tmpl.c_str(), dest.c_str()) != 0)
+    err = fmt::format("rename: {}", strerror(errno));
+  if (!err.empty()) {
+    ::unlink(tmpl.c_str());
+    return err;
+  }
+  /* Persist the rename itself, best effort. */
+  int dfd = ::open(p.parent_path().empty() ? "." : p.parent_path().c_str(),
+                   O_RDONLY | O_DIRECTORY);
+  if (dfd >= 0) {
+    ::fsync(dfd);
+    ::close(dfd);
+  }
+  return {};
+}
+
 using answer_function = std::function<void(http::response_ptr)>;
 
 class api;
@@ -224,6 +296,9 @@ class api : public std::enable_shared_from_this<api> {
     uint64_t local_poller_uid = 0;
     /* Allow executions on a stream without a verified TLS peer (Robot). */
     bool exec_insecure = false;
+    /* Absolute path of the cbd configuration file (argv), empty if
+     * unknown. */
+    std::string own_config_file;
   };
 
  private:
@@ -261,6 +336,10 @@ class api : public std::enable_shared_from_this<api> {
     /* The target engine runs next to this cbd: same poller id, or its uid
      * is CENTRAL_POLLER_UID. */
     bool own_poller = false;
+    /* Own poller only: the broker file named like the cbd configuration
+     * file, written to it on APPLIED. Dropped once the deployment is
+     * final. */
+    std::optional<std::string> own_config;
     time_t finished_at = 0;
   };
 
@@ -917,6 +996,33 @@ void api::_post_deployment(const json& body, answer_function&& answer) {
         (_conf.local_poller_uid != 0 &&
          d->poller_id == _conf.local_poller_uid);
     bool ok = true;
+    /* cbd's own configuration: the broker file of the same basename, kept
+     * until the poller answers (contents never logged). */
+    if (d->own_poller && !_conf.own_config_file.empty()) {
+      const std::string own_name =
+          std::filesystem::path(_conf.own_config_file).filename().string();
+      for (const file& fl : files) {
+        if (fl.target != "broker" ||
+            std::filesystem::path(fl.path).filename().string() != own_name)
+          continue;
+        if (d->own_config) {
+          ok = false;
+          d->message = fmt::format(
+              "more than one broker file named '{}' (cbd configuration)",
+              own_name);
+        } else if (sha256_hex(fl.content) != fl.sha256) {
+          ok = false;
+          d->message = fmt::format("file '{}': sha256 does not match", fl.path);
+        } else {
+          d->own_config = fl.content;
+        }
+        if (!ok)
+          break;
+      }
+      if (!ok)
+        d->own_config.reset();
+    }
+    const bool own_config_ok = ok;
     for (uint32_t idx = 0; ok && idx < files.size(); ++idx) {
       const file& fl = files[idx];
       size_t offset = 0;
@@ -946,7 +1052,10 @@ void api::_post_deployment(const json& body, answer_function&& answer) {
       d->status = st_transferring;
     } else {
       d->status = st_rejected;
-      d->message = "poller stream closed or queue full";
+      /* Nothing was pushed when the own configuration is refused. */
+      if (own_config_ok)
+        d->message = "poller stream closed or queue full";
+      d->own_config.reset();
     }
   }
   d->last_progress = time(nullptr);
@@ -1596,12 +1705,32 @@ void api::_on_result(uint64_t poller_id, const RemoteResult& r) {
     d.finished_at = d.last_progress;
     if (status == st_applied && !d.config_version.empty())
       _config_versions[poller_id] = d.config_version;
+    /* Out of the lock: the own configuration (if any) is written on the io
+     * context, then cbd reloads. Any other final status drops it. */
+    std::optional<std::string> own_config;
+    std::swap(own_config, d.own_config);
     if (status == st_applied && d.broker_files && d.own_poller) {
       SPDLOG_LOGGER_INFO(_logger,
                          "remote api: deployment {} changed the configuration "
                          "of this broker, reloading it",
                          d.id);
-      asio::post(*_io_context, []() { ::kill(::getpid(), SIGHUP); });
+      asio::post(*_io_context, [content = std::move(own_config),
+                                file = _conf.own_config_file, id = d.id,
+                                logger = _logger]() {
+        if (content) {
+          std::string err = write_file_atomically(file, *content);
+          if (!err.empty()) {
+            SPDLOG_LOGGER_ERROR(logger,
+                                "remote api: deployment {}: cannot write {} "
+                                "({}), no reload",
+                                id, file, err);
+            return;
+          }
+          SPDLOG_LOGGER_INFO(logger, "remote api: deployment {}: {} written",
+                             id, file);
+        }
+        ::kill(::getpid(), SIGHUP);
+      });
     }
     SPDLOG_LOGGER_INFO(_logger, "remote api: deployment {} on poller {}: {} {}",
                        d.id, poller_id, d.status, d.message);
@@ -1642,6 +1771,7 @@ void api::_on_disconnect(uint64_t poller_id) {
       d.status = st_not_connected;
       d.message = "poller disconnected during the deployment";
       d.finished_at = now;
+      d.own_config.reset();
     }
   }
   /* The config version is kept: the delivered files stay on the poller disk
@@ -1703,6 +1833,7 @@ void api::_housekeep() {
       d.message = fmt::format("no progress from the poller for {}s",
                               deployment_progress_timeout);
       d.finished_at = now;
+      d.own_config.reset();
     }
     if (d.finished_at && now - d.finished_at > deployment_keep_duration)
       _deployments.erase(it++);
@@ -1771,7 +1902,8 @@ void api::_housekeep() {
 /**
  * @brief Start the API if the configuration has a `remote_api` object.
  */
-bool remote_api::load(const std::map<std::string, std::string>& params) {
+bool remote_api::load(const std::map<std::string, std::string>& params,
+                      const std::string& config_file) {
   auto logger = log_v2::instance().get(log_v2::CORE);
   auto it = params.find("remote_api");
   if (it == params.end())
@@ -1841,6 +1973,12 @@ bool remote_api::load(const std::map<std::string, std::string>& params) {
                          "remote api: CENTRAL_POLLER_UID not set, self-reload "
                          "only on deployments to poller id {}",
                          config::applier::state::instance().poller_id());
+    }
+
+    if (!config_file.empty()) {
+      std::error_code ec;
+      auto abs = std::filesystem::absolute(config_file, ec);
+      c.own_config_file = ec ? config_file : abs.string();
     }
 
     unload();

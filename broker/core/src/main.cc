@@ -370,7 +370,7 @@ int main(int argc, char* argv[]) {
       retval = EXIT_SUCCESS;
       if (!check) {
         // Downstream remote API (central cbd only, when configured).
-        remote_api::load(gl_state.params());
+        remote_api::load(gl_state.params(), gl_mainconfigfiles.front());
         while (!gl_term) {
           std::this_thread::sleep_for(std::chrono::seconds(1));
         }

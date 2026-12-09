@@ -38,10 +38,14 @@ class remote_api {
    * @brief Start the API if the configuration params contain `remote_api`.
    *
    * @param params Broker configuration params (unknown keys of centreonBroker).
+   * @param config_file Path of the cbd configuration file (argv): a
+   * deployment to the own poller that carries a broker file of the same
+   * basename replaces it before cbd reloads.
    *
    * @return true if the API is started.
    */
-  static bool load(const std::map<std::string, std::string>& params);
+  static bool load(const std::map<std::string, std::string>& params,
+                   const std::string& config_file = {});
 
   /**
    * @brief Stop the API and fail its pending requests.
