@@ -391,6 +391,31 @@ TEST_F(rrd_retention_manager_test, failed_merge_retried_with_doubled_delay) {
   ASSERT_TRUE(std::filesystem::exists(_rrd(1)));
 }
 
+/* The points of a failed merge go to the buffer file at once: a crash of cbd
+ * before the next merge does not lose them. */
+TEST_F(rrd_retention_manager_test, failed_merge_points_written_to_disk) {
+  std::ofstream(_rrd(1)) << "not an RRD file";
+  auto m = _manager();
+  m->add({1, false}, gauge, {t0, 1}, 0);
+  m->add({1, false}, gauge, {t0 + 60, 2}, 0);
+  _now += 3600s;
+  _run(*m);
+  ASSERT_EQ(_stat(*m, "retention_failing_buffers"), 1u);
+  ASSERT_EQ(m->buffer_points({1, false}), 2u);
+  ASSERT_EQ(m->memory(), 256u);
+  auto header =
+      retention_manager::read_header(_metrics.path() / "1.prot", false);
+  ASSERT_TRUE(header);
+  ASSERT_EQ(header->points, 2u);
+
+  std::filesystem::remove(_rrd(1));
+  _now += retention_manager::retry_delay;
+  _run(*m);
+  ASSERT_EQ(m->buffer_points({1, false}), 0u);
+  ASSERT_FALSE(std::filesystem::exists(_metrics.path() / "1.prot"));
+  ASSERT_EQ(fetch(_rrd(1), t0, t0 + 60, 60)[t0 + 60], 2);
+}
+
 /* stop() writes the buffers; the next manager finds them and merges them. */
 TEST_F(rrd_retention_manager_test, buffers_kept_across_restart) {
   {
