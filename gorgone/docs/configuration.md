@@ -107,6 +107,7 @@ configuration:
 Functions of `gorgone::class::db` used to connect to the database:
 
 - [connection without TLS](database_connection_no_tls.md)
+- [connection with TLS without certificate verification](database_connection_tls_no_verify.md)
 - [connection with TLS and certificate verification](database_connection_tls_verify.md)
 
 ## *gorgonecore*
