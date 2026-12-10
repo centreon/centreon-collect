@@ -4285,6 +4285,27 @@ def ctn_modify_retention_dat_host(poller, host, key, value):
             ff.writelines(lines)
 
 
+def ctn_rename_host_in_retention_dat(poller: int, old_name: str, new_name: str):
+    """
+    Replace the host name old_name by new_name in every block of the
+    retention.dat file of an Engine (hosts, services, comments, downtimes).
+
+    Args:
+        poller (int): ID of the chosen poller.
+        old_name (str): Host name to replace.
+        new_name (str): New host name.
+    """
+    filename = f"{VAR_ROOT}/log/centreon-engine/config{poller}/retention.dat"
+    with open(filename, "r") as ff:
+        lines = ff.readlines()
+
+    lines = [f"host_name={new_name}\n" if line == f"host_name={old_name}\n" else line
+             for line in lines]
+
+    with open(filename, "w") as ff:
+        ff.writelines(lines)
+
+
 def ctn_get_engine_process_stat(port, timeout=10):
     """
     Call the GetGenericStats function by gRPC it works with both engine and broker.
