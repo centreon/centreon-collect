@@ -123,9 +123,10 @@ bool stream::export_now() {
     s.export_failures = _export_failures;
   }
 
-  uint64_t nb_points = 0;
-  otlp::exporter_base::ExportRequest request;
+  /* Until export_async has taken the callback, nothing else clears _inflight:
+   * an exception here would skip every later export. */
   try {
+    uint64_t nb_points = 0;
     s.now = std::time(nullptr);
     s.start_time = _start_time;
     s.identity = _source->identity();
@@ -134,24 +135,25 @@ bool stream::export_now() {
     _registry->observe_peers(_source->peers(), s.now);
     s.pollers =
         _registry->snapshot(s.now, _conf->stale_after, _conf->forget_after);
-    request = metrics_builder::build(s, &nb_points);
+    otlp::exporter_base::ExportRequest request =
+        metrics_builder::build(s, &nb_points);
+
+    SPDLOG_LOGGER_DEBUG(_logger,
+                        "stats_exporter: exporting {} datapoints, {} pollers",
+                        nb_points, s.pollers.pollers.size());
+    _exporter->export_async(
+        std::move(request), nb_points,
+        [me = weak_from_this()](const ::grpc::Status& status,
+                                const otlp::exporter_base::ExportResponse&,
+                                uint64_t) {
+          if (auto self = me.lock())
+            self->_on_exported(status);
+        });
   } catch (...) {
     absl::MutexLock l(_protect);
     _inflight = false;
     throw;
   }
-
-  SPDLOG_LOGGER_DEBUG(_logger,
-                      "stats_exporter: exporting {} datapoints, {} pollers",
-                      nb_points, s.pollers.pollers.size());
-  _exporter->export_async(
-      std::move(request), nb_points,
-      [me = weak_from_this()](const ::grpc::Status& status,
-                              const otlp::exporter_base::ExportResponse&,
-                              uint64_t) {
-        if (auto self = me.lock())
-          self->_on_exported(status);
-      });
   return true;
 }
 

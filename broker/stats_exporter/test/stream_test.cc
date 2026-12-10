@@ -40,10 +40,14 @@ class fake_exporter : public otlp::exporter_base {
   };
   std::vector<call> calls;
   bool auto_complete = true;
+  /* Throw before taking the request, as an allocation failure would. */
+  bool throw_on_export = false;
 
   void export_async(ExportRequest&& request,
                     uint64_t nb_data,
                     export_callback cb) override {
+    if (throw_on_export)
+      throw std::bad_alloc();
     calls.push_back({std::move(request), cb});
     if (auto_complete)
       cb(::grpc::Status::OK, ExportResponse{}, nb_data);
@@ -167,6 +171,20 @@ TEST_F(stats_exporter_stream_test, one_export_in_flight) {
   s->statistics(tree);
   EXPECT_EQ(tree["exports_skipped"], 1);
   EXPECT_EQ(tree["export_failures"], 1);
+}
+
+TEST_F(stats_exporter_stream_test, exporter_exception_allows_next_export) {
+  exporter->throw_on_export = true;
+  EXPECT_THROW(s->export_now(), std::bad_alloc);
+  EXPECT_TRUE(exporter->calls.empty());
+
+  exporter->throw_on_export = false;
+  EXPECT_TRUE(s->export_now()) << "the failed export is not left in flight";
+  EXPECT_EQ(exporter->calls.size(), 1u);
+
+  nlohmann::json tree;
+  s->statistics(tree);
+  EXPECT_EQ(tree["exports_skipped"], 0);
 }
 
 TEST_F(stats_exporter_stream_test, stopped_stream_exports_nothing) {
