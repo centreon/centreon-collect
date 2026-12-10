@@ -25,6 +25,7 @@
 #include <condition_variable>
 #include <csignal>
 #include <mutex>
+#include <string>
 #include "com/centreon/misc/command_line.hh"
 #include "com/centreon/timestamp.hh"
 
@@ -88,10 +89,10 @@ class process {
   timestamp _start_time;
 
   /* Argument vector of the command being run, kept here rather than being a
-   * local of exec() so that a pooled process — which is what commands::raw
-   * hands out — reparses without allocating. It holds the char* array that
-   * posix_spawnp is given, so it must outlive that call; being a member, it
-   * does. Only exec() touches it, under _lock_process. */
+   * local of exec() so that a reused process reparses without allocating. It
+   * holds the char* array that posix_spawnp is given, so it must outlive that
+   * call; being a member, it does. Only exec() touches it, under
+   * _lock_process. */
   misc::command_line _cmdline;
 
   static void _close(int& fd) noexcept;
