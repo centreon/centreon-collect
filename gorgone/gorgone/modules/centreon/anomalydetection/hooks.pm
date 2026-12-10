@@ -1,5 +1,5 @@
 # 
-# Copyright 2019 Centreon (http://www.centreon.com/)
+# Copyright 2026 Centreon (http://www.centreon.com/)
 #
 # Centreon is a full-fledged industry-strength solution that meets
 # the needs in IT infrastructure and application monitoring for
@@ -29,7 +29,8 @@ use gorgone::standard::constants qw(:all);
 use constant NAMESPACE => 'centreon';
 use constant NAME => 'anomalydetection';
 use constant EVENTS => [
-    { event => 'CENTREONADREADY' }
+    { event => 'CENTREONADREADY' },
+    { event => 'LAUNCHSEASONALITY', uri => '/seasonality', method => 'POST' }
 ];
 
 my $config_core;
