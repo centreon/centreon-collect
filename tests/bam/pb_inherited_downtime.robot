@@ -900,6 +900,78 @@ BEBAMDTOVL12
     Ctn Stop Engine
     Ctn Kindly Stop Broker
 
+BEBAMIDTU4
+    [Documentation]    Given BBDO version 3.0.1 is running
+    ...    And the Engine Broker module has the poller_id 1 and the uid 1001
+    ...    And the BAM virtual host of the Engine configuration is named '_Module_BAM_1'
+    ...    And the BAM virtual host has a downtime and the BA service ba_1 a persistent comment
+    ...    And Engine is stopped
+    ...    And the retention file names the BAM virtual host '_Module_BAM_1001'
+    ...    When Engine starts
+    ...    Then the downtime and the comment are restored on '_Module_BAM_1'
+    [Tags]    broker    downtime    engine    bam    retention    MON-218420
+    Ctn Clear Commands Status
+    Ctn Clear Retention
+    Ctn Config Broker    module
+    Ctn Config Broker    central
+    Ctn Config Broker    rrd
+    Ctn Config BBDO3    ${1}
+    Ctn Config Engine    ${1}
+    Ctn Broker Config Add Item    central    uid    ${1001}
+    Ctn Broker Config Add Item    module0    uid    ${1001}
+
+    Ctn Clone Engine Config To Db
+    Ctn Add Bam Config To Engine
+
+    @{svc}    Set Variable    ${{ [("host_16", "service_314")] }}
+    Ctn Create Ba With Services    test    worst    ${svc}
+    Ctn Add Bam Config To Broker    central
+    Connect To Database    pymysql    ${DBNameConf}    ${DBUser}    ${DBPass}    ${DBHost}    ${DBPort}
+    Execute SQL String    UPDATE mod_bam_poller_relations SET poller_id=1001
+    Disconnect From Database
+
+    ${start}    Ctn Get Round Current Date
+    Ctn Start Broker
+    Ctn Start Engine
+    Ctn Wait For Engine To Be Ready    ${start}    1
+
+    # Downtimes of BA services are not saved in the retention file: the
+    # downtime is set on the virtual host itself.
+    Ctn Schedule Host Downtime    ${0}    _Module_BAM_1    3600    admin    downtime kept across restarts
+    ${content}    Create List    HOST DOWNTIME ALERT: _Module_BAM_1;STARTED
+    ${result}    Ctn Find In Log With Timeout    ${engineLog0}    ${start}    ${content}    60
+    Should Be True    ${result}    The downtime on _Module_BAM_1 has not started.
+
+    Ctn Add Svc Comment    _Module_BAM_1    ba_1    1    admin    comment kept across restarts
+    ${content}    Create List    EXTERNAL COMMAND: ADD_SVC_COMMENT;_Module_BAM_1;ba_1;
+    ${result}    Ctn Find In Log With Timeout    ${engineLog0}    ${start}    ${content}    60
+    Should Be True    ${result}    The comment on ba_1 has not been received by Engine.
+
+    Ctn Stop Engine
+    ${result}    Ctn Grep Retention    ${0}    comment_data=comment kept across restarts
+    Should Not Be Empty    ${result}    The comment of ba_1 is not in the retention file.
+    ${result}    Ctn Grep Retention    ${0}    ^comment=downtime kept across restarts$
+    Should Not Be Empty    ${result}    The downtime of _Module_BAM_1 is not in the retention file.
+
+    # The retention file now names the virtual host after the uid, as if the
+    # Engine configuration had used it when the file was saved.
+    Ctn Rename Host In Retention Dat    ${0}    _Module_BAM_1    _Module_BAM_1001
+
+    ${start}    Ctn Get Round Current Date
+    Ctn Start Engine
+    Ctn Wait For Engine To Be Ready    ${start}    1
+    Ctn Stop Engine
+
+    # Restored entries are saved again under the configured host name.
+    ${result}    Ctn Grep Retention    ${0}    ^comment_data=comment kept across restarts$
+    Should Not Be Empty    ${result}    The comment of ba_1 has not been restored from the retention file.
+    ${result}    Ctn Grep Retention    ${0}    ^comment=downtime kept across restarts$
+    Should Not Be Empty    ${result}    The downtime of _Module_BAM_1 has not been restored from the retention file.
+    ${result}    Ctn Grep Retention    ${0}    ^host_name=_Module_BAM_1001$
+    Should Be Empty    ${result}    No entry should be saved under '_Module_BAM_1001'.
+
+    Ctn Kindly Stop Broker
+
 BEBAMDTOVL14
     [Documentation]    Scenario: Broker is killed while a downtime of a service of a BA that inherits downtimes is removed
     ...    Given BBDO version 3.0.1 is running
