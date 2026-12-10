@@ -18,11 +18,10 @@
 
 #include <gtest/gtest.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
 #include <fstream>
 #include "backend_test.hh"
-#include "com/centreon/handle_listener.hh"
-#include "com/centreon/handle_manager.hh"
-#include "com/centreon/io/file_stream.hh"
 #include "com/centreon/logging/engine.hh"
 #include "com/centreon/logging/file.hh"
 #include "com/centreon/logging/temp_logger.hh"
@@ -30,68 +29,17 @@
 using namespace com::centreon;
 using namespace com::centreon::logging;
 
-class listener : public handle_listener {
- public:
-  listener() {}
-  ~listener() throw() {}
-  void error(handle& h) { (void)h; }
-};
-
-static bool null_handle() {
-  try {
-    handle_manager hm;
-    listener l;
-    hm.add(NULL, &l);
-  } catch (std::exception const& e) {
-    (void)e;
-    return (true);
-  }
-  return (false);
-}
-
-static bool null_listener() {
-  try {
-    handle_manager hm;
-    io::file_stream fs;
-    hm.add(&fs, NULL);
-  } catch (std::exception const& e) {
-    (void)e;
-    return (true);
-  }
-  return (false);
-}
-
-static bool basic_add() {
-  try {
-    handle_manager hm;
-
-    io::file_stream fs(stdin);
-    listener l;
-    hm.add(&fs, &l);
-  } catch (std::exception const& e) {
-    (void)e;
-    return (false);
-  }
-  return (true);
-}
-
-static bool double_add() {
-  try {
-    handle_manager hm;
-
-    io::file_stream fs(stdin);
-    listener l;
-    hm.add(&fs, &l);
-    try {
-      hm.add(&fs, &l);
-    } catch (std::exception const& e) {
-      (void)e;
-      return (true);
-    }
-  } catch (std::exception const& e) {
-    (void)e;
-  }
-  return (false);
+/**
+ * @brief Create an empty temporary file.
+ *
+ * @return The path of the file.
+ */
+static std::string make_temp_path() {
+  char tmpl[] = "/tmp/centreon_XXXXXX";
+  int fd = mkstemp(tmpl);
+  if (fd >= 0)
+    close(fd);
+  return tmpl;
 }
 
 static bool is_same(backend const& b1, backend const& b2) {
@@ -165,13 +113,6 @@ static bool check_log_message2(std::string const& path,
   memset(buffer, 0, sizeof(buffer));
   stream.read(buffer, sizeof(buffer));
   return buffer == msg;
-}
-
-TEST(ClibLogging, HandleManagerAdd) {
-  ASSERT_TRUE(null_handle());
-  ASSERT_TRUE(null_listener());
-  ASSERT_TRUE(basic_add());
-  ASSERT_TRUE(double_add());
 }
 
 TEST(ClibLogging, BackendCopy) {
@@ -343,7 +284,7 @@ TEST(ClibLogging, EngineWithThread) {
 TEST(ClibLogging, FileLog) {
   static char msg[] = "Centreon Clib test";
 
-  std::string tmp(com::centreon::io::file_stream::temp_path());
+  std::string tmp(make_temp_path());
   {
     file f(tmp, false, false, none, false);
     f.log(1, 0, msg, sizeof(msg));
@@ -362,7 +303,7 @@ TEST(ClibLogging, FileLog) {
 TEST(ClibLogging, FileLogMultiline) {
   static unsigned int const nb_line(1024);
 
-  std::string tmpfile(com::centreon::io::file_stream::temp_path());
+  std::string tmpfile(make_temp_path());
 
   std::ostringstream tmp;
   std::ostringstream tmpref;

@@ -112,7 +112,7 @@ uint64_t raw::run(std::string const& processed_cmd,
 
   try {
     // Start process.
-    p->exec(processed_cmd.c_str(), env.data(), timeout);
+    p->exec(processed_cmd, env.data(), timeout);
     engine_logger(dbg_commands, basic)
         << "raw::run: start process success: id=" << command_id;
     SPDLOG_LOGGER_TRACE(commands_logger,
@@ -163,7 +163,7 @@ void raw::run(std::string const& processed_cmd,
 
   // Start process.
   try {
-    p.exec(processed_cmd.c_str(), env.data(), timeout);
+    p.exec(processed_cmd, env.data(), timeout);
     engine_logger(dbg_commands, basic)
         << "raw::run: start process success: id=" << command_id;
     SPDLOG_LOGGER_TRACE(commands_logger,
