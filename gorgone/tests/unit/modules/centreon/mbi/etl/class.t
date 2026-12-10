@@ -10,8 +10,9 @@ use lib "$FindBin::Bin/../../../../../../";
 use gorgone::modules::centreon::mbi::etl::class;
 
 package TestLogger;
-sub new { bless {}, shift }
+sub new { bless { errors => [] }, shift }
 sub writeLogDebug {}
+sub writeLogError { push @{$_[0]->{errors}}, $_[1] }
 package main;
 
 sub write_profile_xml {
@@ -220,6 +221,11 @@ sub test_run_refused_when_java_engine_selected {
     );
     is(scalar(@$checked), 0, 'nothing should be checked or scheduled once the run is refused.');
     is($etl->{run}, { status => 0 }, 'the scheduler should be ready for the next request.');
+    is(
+        $etl->{logger}->{errors},
+        [ '[mbi-etl] [SCHEDULER] the Java ETL engine is selected in /etc/centreon-bi/etl-engine.conf (engine=spring): run refused' ],
+        'the refusal should be written to the gorgone log too.'
+    );
 }
 
 sub test_run_refused_when_selection_is_wrong {
@@ -233,6 +239,11 @@ sub test_run_refused_when_selection_is_wrong {
         'a wrong selection file should refuse the run with its reason.'
     );
     is(scalar(@$checked), 0, 'nothing should be checked or scheduled on a wrong selection file.');
+    is(
+        $etl->{logger}->{errors},
+        [ "[mbi-etl] invalid engine 'java' in /etc/centreon-bi/etl-engine.conf: expected perl or spring" ],
+        'the reason should be written to the gorgone log too.'
+    );
 }
 
 sub test_run_goes_on_when_perl_engine_selected {

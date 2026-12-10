@@ -96,11 +96,31 @@ sub test_refusals {
     );
 }
 
+sub test_check_perl_selected {
+    my $engine = 'perl';
+    my $selection = mock 'gorgone::modules::centreon::mbi::libs::EngineSelection' => (
+        override => [ selected_engine => sub { return $engine; } ]
+    );
+
+    ok(
+        lives { gorgone::modules::centreon::mbi::libs::EngineSelection::check_perl_selected(prefix => '[TEST]', refused => 'step') },
+        'nothing should be refused when the Perl ETL is selected.'
+    );
+
+    $engine = 'spring';
+    is(
+        dies { gorgone::modules::centreon::mbi::libs::EngineSelection::check_perl_selected(prefix => '[TEST]', refused => 'step') },
+        "[TEST] the Java ETL engine is selected in /etc/centreon-bi/etl-engine.conf (engine=spring): step refused\n",
+        'the refusal should name the caller, the file to change and what is refused.'
+    );
+}
+
 sub main {
     test_default_path();
     test_perl_by_default();
     test_values();
     test_refusals();
+    test_check_perl_selected();
     done_testing();
 }
 

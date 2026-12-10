@@ -60,4 +60,14 @@ sub selected_engine {
     return $engine;
 }
 
+# Die unless the Perl ETL is selected. prefix names the caller in the message, refused what it
+# refuses (a run, a step).
+sub check_perl_selected {
+    my (%options) = @_;
+
+    my $engine = selected_engine();
+    die "$options{prefix} the Java ETL engine is selected in $FILE (engine=$engine): $options{refused} refused\n"
+        if ($engine ne 'perl');
+}
+
 1;

@@ -657,9 +657,7 @@ sub check_basic_options {
 sub check_engine_selection {
     my ($self, %options) = @_;
 
-    my $engine = gorgone::modules::centreon::mbi::libs::EngineSelection::selected_engine();
-    die "[SCHEDULER] the Java ETL engine is selected in $gorgone::modules::centreon::mbi::libs::EngineSelection::FILE (engine=$engine): run refused\n"
-        if ($engine ne 'perl');
+    gorgone::modules::centreon::mbi::libs::EngineSelection::check_perl_selected(prefix => '[SCHEDULER]', refused => 'run');
 }
 
 sub action_centreonmbietlrun {
@@ -725,6 +723,9 @@ sub action_centreonmbietlrun {
         $self->planning();
         $self->run_etl();
     } catch {
+        # runko only answers the caller: keep the reason in gorgoned.log too.
+        (my $error = $_) =~ s/\s+$//;
+        $self->{logger}->writeLogError('[mbi-etl] ' . $error);
         $self->runko(msg => $_);
         $self->reset();
     };

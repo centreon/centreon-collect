@@ -34,6 +34,7 @@ use gorgone::modules::centreon::mbi::etlworkers::dimensions::main;
 use gorgone::modules::centreon::mbi::etlworkers::event::main;
 use gorgone::modules::centreon::mbi::etlworkers::perfdata::main;
 use gorgone::modules::centreon::mbi::libs::Messages;
+use gorgone::modules::centreon::mbi::libs::EngineSelection;
 use EV;
 
 my %handlers = (TERM => {}, HUP => {});
@@ -124,6 +125,21 @@ sub db_connections {
     }
 }
 
+# The selection file can change during a long run: each step checks it again, so that a run
+# stops at the next step once the Java ETL engine is selected. It also covers steps sent here
+# directly, without the scheduler's check.
+sub check_engine_selection {
+    my ($self, %options) = @_;
+
+    try {
+        gorgone::modules::centreon::mbi::libs::EngineSelection::check_perl_selected(prefix => '[WORKER]', refused => 'step');
+    } catch {
+        (my $error = $_) =~ s/\s+$//;
+        $self->{logger}->writeLogError('[mbi-etlworkers] ' . $error);
+        die $_;
+    };
+}
+
 sub action_centreonmbietlworkersimport {
     my ($self, %options) = @_;
 
@@ -133,6 +149,7 @@ sub action_centreonmbietlworkersimport {
     my $code = GORGONE_ACTION_FINISH_OK;
 
     try {
+        $self->check_engine_selection();
         $self->db_connections(
             dbmon => $options{data}->{content}->{dbmon},
             dbbi => $options{data}->{content}->{dbbi}
@@ -167,6 +184,7 @@ sub action_centreonmbietlworkersdimensions {
     my $code = GORGONE_ACTION_FINISH_OK;
 
     try {
+        $self->check_engine_selection();
         $self->db_connections(
             dbmon => $options{data}->{content}->{dbmon},
             dbbi => $options{data}->{content}->{dbbi}
@@ -203,6 +221,7 @@ sub action_centreonmbietlworkersevent {
     my $code = GORGONE_ACTION_FINISH_OK;
 
     try {
+        $self->check_engine_selection();
         $self->db_connections(
             dbmon => $options{data}->{content}->{dbmon},
             dbbi => $options{data}->{content}->{dbbi}
@@ -250,6 +269,7 @@ sub action_centreonmbietlworkersperfdata {
     my $code = GORGONE_ACTION_FINISH_OK;
 
     try {
+        $self->check_engine_selection();
         $self->db_connections(
             dbmon => $options{data}->{content}->{dbmon},
             dbbi => $options{data}->{content}->{dbbi}
