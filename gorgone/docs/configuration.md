@@ -41,6 +41,7 @@ To use a TLS connection to Centreon databases, the following options can be adde
 | Options                      | Description                                                      |
 | :--------------------------- | :--------------------------------------------------------------- |
 | mysql_ssl                    | Must be set to 1 to enable TLS                                   |
+| mysql_ssl_optional           | Set to 1, with `mysql_ssl=1`, to use TLS only if the server offers it, and a clear connection otherwise. Has no effect without `mysql_ssl=1` |
 | mysql_ssl_ca_file            | Path to the Certificate Authority (CA) file                      |
 | mysql_ssl_ca_path            | Path to a directory of CA certificates                           |
 | mysql_ssl_verify_server_cert | Set to 1 to also check that the server certificate matches the host, requires `mysql_ssl_ca_file` or `mysql_ssl_ca_path` |
@@ -56,17 +57,18 @@ system CA directory in `mysql_ssl_ca_path`:
 | Debian            | `/etc/ssl/certs/ca-certificates.crt` | `/etc/ssl/certs`                                 |
 | AlmaLinux, RHEL   | `/etc/pki/tls/certs/ca-bundle.crt`   | `/etc/pki/ca-trust/extracted/pem/directory-hash` |
 
-Three connection modes are available on all supported operating systems:
+Four connection modes are available on all supported operating systems:
 
 | Mode                     | DSN options                                                        | Behavior |
 | :----------------------- | :----------------------------------------------------------------- | :------- |
-| No TLS                   | none                                                               | Clear connection |
+| No TLS                   | none                                                               | Clear connection, even if the server offers TLS |
+| TLS if available         | `mysql_ssl=1;mysql_ssl_optional=1`                                 | Encrypted connection if the server offers TLS, clear connection otherwise. The server certificate is not verified |
 | TLS without verification | `mysql_ssl=1`                                                      | Encrypted connection, the server certificate is not verified |
 | TLS with verification    | `mysql_ssl=1;mysql_ssl_ca_file=...;mysql_ssl_verify_server_cert=1` | Encrypted connection, the server certificate must be signed by the CA and match the host |
 
-When TLS is enabled, the connection is refused if the database server does not offer TLS, before any credential is
-sent. Do not use `mysql_ssl_optional=1`: it accepts a clear connection when the server, or a man in the middle, does
-not offer TLS.
+With `mysql_ssl=1` and without `mysql_ssl_optional=1`, the connection is refused if the database server does not offer
+TLS, before any credential is sent. With `mysql_ssl_optional=1`, it is made in clear in that case, credentials
+included.
 
 TLS without verification only protects against passive listening: anyone able to intercept the connection can
 present their own certificate. Use it only when the certificate cannot be verified.
