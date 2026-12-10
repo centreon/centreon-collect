@@ -257,10 +257,19 @@ jobs:
           fi
           for image in "$REGISTRY_URL/$IMAGE_NAME" "ghcr.io/centreon/$IMAGE_NAME"; do
             docker buildx imagetools create --tag "$image:$TEST_IMG_VERSION" "${DIGESTS[@]/#/$image@sha256:}"
-            platforms=$(docker buildx imagetools inspect --raw "$image:$TEST_IMG_VERSION" | jq -r '[.manifests[].platform | "\(.os)/\(.architecture)"] | sort | join(",")')
-            echo "$image:$TEST_IMG_VERSION: $platforms"
+            # the registry may not serve a freshly pushed tag right away
+            platforms=""
+            for delay in 2 5 10 20; do
+              if raw=$(docker buildx imagetools inspect --raw "$image:$TEST_IMG_VERSION"); then
+                platforms=$(jq -r '[.manifests[].platform | "\(.os)/\(.architecture)"] | sort | join(",")' <<< "$raw")
+                break
+              fi
+              echo "$image:$TEST_IMG_VERSION not visible yet, retrying in ${delay}s"
+              sleep "$delay"
+            done
+            echo "$image:$TEST_IMG_VERSION: ${platforms:-<not found>}"
             if [[ "$platforms" != "linux/amd64,linux/arm64" ]]; then
-              echo "::error::$image:$TEST_IMG_VERSION has platforms $platforms instead of linux/amd64,linux/arm64"
+              echo "::error::$image:$TEST_IMG_VERSION has platforms ${platforms:-<not found>} instead of linux/amd64,linux/arm64"
               exit 1
             fi
           done
