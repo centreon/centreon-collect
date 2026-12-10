@@ -24,7 +24,11 @@ ${DBPORT}                   3306
 ${DBNAME_REMOTE}            centreon-remote
 ${DBNAME}                   centreon_gorgone_test
 ${DBNAME_STORAGE}           centreon-storage
-${DBUSER}                   centreon
+# database account of the robot tests, to prepare and check the data. It never uses TLS.
+${DBUSER}                   robottest
+# database account of every gorgone started by Setup Gorgone Config (@DBUSER@ of the configuration files).
+# It requires TLS when DB_TLS_MODE is not none, see .github/scripts/gorgone-test-robot.sh.
+${GORGONE_DBUSER}           gorgone
 ${DBPASSWORD}               password
 
 # TLS between gorgone and the database, for every gorgone started by Setup Gorgone Config:
@@ -32,8 +36,6 @@ ${DBPASSWORD}               password
 # Can be set with the environment (see .github/docker/docker-compose.db-tls.yml) or with -v DB_TLS_MODE:...
 ${DB_TLS_MODE}              %{DB_TLS_MODE=none}
 ${DB_TLS_CA_FILE}           %{DB_TLS_CA_FILE=/db-tls/ca.pem}
-# database user of gorgone, ${DBUSER} if empty. A user created with REQUIRE SSL checks that gorgone uses TLS.
-${GORGONE_DBUSER}           %{GORGONE_DBUSER=}
 
 # central gorgone rest api port. there can be remote server in some tests, but the central gorgone rest api is always present.
 ${Capi_port}                8085
@@ -156,7 +158,6 @@ Setup Gorgone Config
         ${dynamic_expr}    Catenate    SEPARATOR=    ${dynamic_expr} -e 's/${old}/${new}/g'
     END
     ${db_tls_options}    Get Database TLS DSN Options
-    ${gorgone_dbuser}    Set Variable If    '${GORGONE_DBUSER}' == ''    ${DBUSER}    ${GORGONE_DBUSER}
     ${CMD}    Catenate
     ...    sed -i -e 's/@KEYTHUMBPRINT@/${key_thumbprint}/g'
     ...     ${dynamic_expr}
@@ -164,7 +165,7 @@ Setup Gorgone Config
     ...    -e 's/@DBNAME_STORAGE@/${DBNAME_STORAGE}/g'
     ...    -e 's/@DBHOST@/${DBHOST}/g'
     ...    -e 's/@DBPASSWORD@/${DBPASSWORD}/g'
-    ...    -e 's/@DBUSER@/${gorgone_dbuser}/g'
+    ...    -e 's/@DBUSER@/${GORGONE_DBUSER}/g'
     ...    -e 's|@DBTLSOPTIONS@|${db_tls_options}|g'
     ...    -e 's/@PULLWSS_PORT@/${Ccom_port}/g'
     ...    -e 's/@POLLERID@/2/g'

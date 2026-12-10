@@ -2,7 +2,8 @@
 #   DB_TLS_MODE=tls-verify GORGONE_IMAGE=... FEATURE=... docker compose \
 #     -f .github/docker/docker-compose.yml -f .github/docker/docker-compose.db-tls.yml up --exit-code-from gorgone
 # DB_TLS_MODE: tls-no-verify or tls-verify (see gorgone/tests/robot/resources/resources.resource).
-# Gorgone connects with the centreon_tls user, which requires TLS; the robot tests themselves still use centreon.
+# gorgone-test-robot.sh then creates the gorgone database account with REQUIRE SSL, so that a gorgone connecting in
+# clear fails; the robot tests themselves use the robottest account, in clear.
 services:
   db-tls-certs:
     # same image as the database server, for openssl
@@ -25,13 +26,11 @@ services:
       MARIADB_EXTRA_FLAGS: "--ssl-ca=/db-tls/ca.pem --ssl-cert=/db-tls/server.pem --ssl-key=/db-tls/server-key.pem"
     volumes:
       - db-tls:/db-tls:ro
-      - ./db-tls/tls-user.sql:/docker-entrypoint-initdb.d/tls-user.sql:ro
 
   gorgone:
     environment:
       DB_TLS_MODE: "${DB_TLS_MODE:-tls-verify}"
       DB_TLS_CA_FILE: /db-tls/ca.pem
-      GORGONE_DBUSER: centreon_tls
     volumes:
       - db-tls:/db-tls:ro
     # the mysql clients of the test script must trust the test CA (Debian and EL configuration directories)

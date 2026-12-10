@@ -20,7 +20,7 @@ Now you can launch it with a mariadb container, this is where you will run all t
 Create the 2 container with a network for easy communication :
 ```
 docker network create robot-gorgone-bookworm
-docker run --env MYSQL_USER=centreon --env MYSQL_PASSWORD=password --env MARIADB_ROOT_PASSWORD=password --detach --network robot-gorgone-bookworm --name mariadb mariadb
+docker run --env MARIADB_ROOT_PASSWORD=password --detach --network robot-gorgone-bookworm --name mariadb mariadb
 # update the path to reflect where your repository are, this should only work on linux.
 docker run --network robot-gorgone-bookworm --name 'gorgone-bookworm' -v $(pwd):/centreon-collect/:rw  -v $(pwd)/../centreon:/centreon/:rw -it  gorgone-bookworm bash
 ```
@@ -34,9 +34,15 @@ cd /
 mysql -h mariadb -u root -ppassword -e "CREATE DATABASE \`centreon\`"
 mysql -h mariadb -u root -ppassword -e "CREATE DATABASE \`centreon-remote\`"
 mysql -h mariadb -u root -ppassword -e "CREATE DATABASE \`centreon-storage\`"
-mysql -h mariadb -u root -ppassword -e "GRANT ALL PRIVILEGES ON centreon.* TO 'centreon'@'%'"
-mysql -h mariadb -u root -ppassword -e "GRANT ALL PRIVILEGES ON \`centreon-remote\`.* TO 'centreon'@'%'"
-mysql -h mariadb -u root -ppassword -e "GRANT ALL PRIVILEGES ON \`centreon-storage\`.* TO 'centreon'@'%'"
+# robottest is the account of the robot tests, gorgone the account of every gorgone started by the tests
+# (add REQUIRE SSL to the gorgone account to test a TLS mode, see "Database TLS")
+mysql -h mariadb -u root -ppassword -e "CREATE USER 'robottest'@'%' IDENTIFIED BY 'password'"
+mysql -h mariadb -u root -ppassword -e "CREATE USER 'gorgone'@'%' IDENTIFIED BY 'password'"
+for db_user in robottest gorgone; do
+  mysql -h mariadb -u root -ppassword -e "GRANT ALL PRIVILEGES ON centreon.* TO '${db_user}'@'%'"
+  mysql -h mariadb -u root -ppassword -e "GRANT ALL PRIVILEGES ON \`centreon-remote\`.* TO '${db_user}'@'%'"
+  mysql -h mariadb -u root -ppassword -e "GRANT ALL PRIVILEGES ON \`centreon-storage\`.* TO '${db_user}'@'%'"
+done
 mysql -h mariadb -u root -ppassword 'centreon' < centreon/centreon/www/install/createTables.sql
 mysql -h mariadb -u root -ppassword 'centreon-remote' < centreon/centreon/www/install/createTables.sql
 mysql -h mariadb -u root -ppassword 'centreon-storage' < centreon/centreon/www/install/createTablesCentstorage.sql
@@ -51,7 +57,7 @@ cd /centreon-collect/
 ### Execute all tests
 Launch robot tests with parameters to connect to the db and use the local gorgone binary : 
 ```
-robot --loglevel TRACE -v 'gorgone_binary:/centreon-collect/gorgone/gorgoned' -v 'DBHOST:mariadb' -v 'DBNAME:centreon' -v 'DBNAME_STORAGE:centreon-storage' -v 'DBUSER:centreon' /centreon-collect/gorgone/tests/robot/tests/
+robot --loglevel TRACE -v 'gorgone_binary:/centreon-collect/gorgone/gorgoned' -v 'DBHOST:mariadb' -v 'DBNAME:centreon' -v 'DBNAME_STORAGE:centreon-storage' -v 'DBUSER:robottest' /centreon-collect/gorgone/tests/robot/tests/
 ```
 
 ### Database TLS
@@ -61,7 +67,8 @@ Every gorgone started by the tests connects to the database in the mode given by
 and for `tls-verify` its certificate must be signed by `DB_TLS_CA_FILE` and valid for `DBHOST`.
 
 `.github/docker/docker-compose.db-tls.yml` sets this up: it creates the certificates, enables TLS on the database
-server, and makes gorgone use a user that requires TLS, so a clear connection fails the tests:
+server, and creates the `gorgone` database account with `REQUIRE SSL`, so a gorgone connecting in clear fails the
+tests. The robot tests themselves use the `robottest` account (`DBUSER`), which never uses TLS:
 ```
 DB_TLS_MODE=tls-verify GORGONE_IMAGE=docker.centreon.com/centreon/gorgone-testing-alma9:develop \
 FEATURE=gorgone/tests/robot/tests/core/push.robot \
