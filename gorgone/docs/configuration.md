@@ -42,9 +42,19 @@ To use a TLS connection to Centreon databases, the following options can be adde
 | :--------------------------- | :--------------------------------------------------------------- |
 | mysql_ssl                    | Must be set to 1 to enable TLS                                   |
 | mysql_ssl_ca_file            | Path to the Certificate Authority (CA) file                      |
-| mysql_ssl_verify_server_cert | Set to 1 to also check that the server certificate matches the host |
+| mysql_ssl_ca_path            | Path to a directory of CA certificates                           |
+| mysql_ssl_verify_server_cert | Set to 1 to also check that the server certificate matches the host, requires `mysql_ssl_ca_file` or `mysql_ssl_ca_path` |
 | mysql_ssl_client_cert        | Path to the client certificate                                   |
 | mysql_ssl_client_key         | Path to the client's private key                                 |
+
+`mysql_ssl_verify_server_cert=1` requires `mysql_ssl_ca_file` or `mysql_ssl_ca_path`: the CA certificates of the
+operating system are not used by default. To use them, give the system CA bundle in `mysql_ssl_ca_file`, or the
+system CA directory in `mysql_ssl_ca_path`:
+
+| Operating system  | `mysql_ssl_ca_file`                  | `mysql_ssl_ca_path`                              |
+| :---------------- | :----------------------------------- | :----------------------------------------------- |
+| Debian            | `/etc/ssl/certs/ca-certificates.crt` | `/etc/ssl/certs`                                 |
+| AlmaLinux, RHEL   | `/etc/pki/tls/certs/ca-bundle.crt`   | `/etc/pki/ca-trust/extracted/pem/directory-hash` |
 
 Three connection modes are available on all supported operating systems:
 
