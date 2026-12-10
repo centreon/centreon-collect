@@ -113,7 +113,7 @@ void command_line::parse(std::string_view cmdline) {
    *
    * Neither this buffer nor the vector's capacity is handed back — assign()
    * keeps the capacity it has. An object parsing again therefore allocates
-   * nothing at all, and process::exec parses one per check. */
+   * nothing at all, and process::exec parses one per execution. */
   _argv.clear();
   _buffer.assign(size + 1, '\0');
 
@@ -122,9 +122,8 @@ void command_line::parse(std::string_view cmdline) {
    * a token can only end on whitespace or at the end of the input, so quotes
    * and escapes may merge several runs into one token but can never split one.
    *
-   * Without this the vector grows from an empty capacity at every call, and
-   * this one is called once per check: measured under heaptrack, an eleven
-   * token check command cost 5 reallocations, against 1 here. */
+   * Without this the vector grows from an empty capacity at every call: an
+   * eleven token check command cost 5 reallocations, against 1 here. */
   size_t tokens = 0;
   for (size_t i = 0; i < size; ++i)
     if (!isspace(static_cast<unsigned char>(cmdline[i])) &&

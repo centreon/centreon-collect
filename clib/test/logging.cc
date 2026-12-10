@@ -19,8 +19,10 @@
 #include <gtest/gtest.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include <fstream>
+#include <stdexcept>
 #include "backend_test.hh"
 #include "com/centreon/logging/engine.hh"
 #include "com/centreon/logging/file.hh"
@@ -37,8 +39,9 @@ using namespace com::centreon::logging;
 static std::string make_temp_path() {
   char tmpl[] = "/tmp/centreon_XXXXXX";
   int fd = mkstemp(tmpl);
-  if (fd >= 0)
-    close(fd);
+  if (fd < 0)
+    throw std::runtime_error(strerror(errno));
+  close(fd);
   return tmpl;
 }
 

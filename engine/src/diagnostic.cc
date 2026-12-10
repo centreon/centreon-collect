@@ -19,16 +19,20 @@
 
 #include "com/centreon/engine/diagnostic.hh"
 #include <sys/stat.h>
+#include <cerrno>
+#include <cstring>
 #include <fstream>
 #include "com/centreon/engine/exceptions/error.hh"
 #include "com/centreon/engine/logging/logger.hh"
 #include "com/centreon/engine/version.hh"
+#include "com/centreon/exceptions/msg_fmt.hh"
 #include "com/centreon/process.hh"
 #include "common/engine_conf/parser.hh"
 #include "common/engine_conf/state_helper.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
+using com::centreon::exceptions::msg_fmt;
 
 /**
  *  Default constructor.
@@ -74,8 +78,8 @@ void diagnostic::generate(std::string const& cfg_file,
   {
     char tmp_dir_ptr[] = "/tmp/brokerXXXXXX";
     if (!mkdtemp(tmp_dir_ptr))
-      throw(engine_error()
-            << "Cannot generate diagnostic temporary directory path.");
+      throw engine_error()
+          << "Cannot generate diagnostic temporary directory path.";
     tmp_dir = tmp_dir_ptr;
   }
 
@@ -168,8 +172,8 @@ void diagnostic::generate(std::string const& cfg_file,
   std::string tmp_cfg_dir(tmp_dir + "/cfg/");
   if (mkdir(tmp_cfg_dir.c_str(), S_IRWXU)) {
     char const* msg(strerror(errno));
-    throw(engine_error() << "Cannot create temporary configuration directory '"
-                         << tmp_cfg_dir << "': " << msg);
+    throw engine_error() << "Cannot create temporary configuration directory '"
+                         << tmp_cfg_dir << "': " << msg;
   }
 
   // Copy base configuration file.
@@ -192,8 +196,8 @@ void diagnostic::generate(std::string const& cfg_file,
   std::string tmp_log_dir(tmp_dir + "/log/");
   if (mkdir(tmp_log_dir.c_str(), S_IRWXU)) {
     char const* msg(strerror(errno));
-    throw(engine_error() << "Cannot create temporary log directory '"
-                         << tmp_log_dir << "': " << msg);
+    throw engine_error() << "Cannot create temporary log directory '"
+                         << tmp_log_dir << "': " << msg;
   }
 
   // Log file.
@@ -294,7 +298,12 @@ void diagnostic::_exec_and_write_to_file(std::string const& cmd,
     p.read(result);
   }
   std::ofstream fs(out_file);
+  if (!fs)
+    throw msg_fmt("Cannot open file '{}': {}", out_file, strerror(errno));
   fs.write(result.data(), result.size());
+  fs.close();
+  if (!fs)
+    throw msg_fmt("Cannot write file '{}'", out_file);
 }
 
 /**
