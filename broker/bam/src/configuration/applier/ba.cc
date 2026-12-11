@@ -83,7 +83,7 @@ void applier::ba::apply(const bam::configuration::state::bas& my_bas,
 
   // Objects to delete are items remaining in the
   // set at the end of the iteration.
-  std::map<uint32_t, applied> to_delete(_applied);
+  absl::node_hash_map<uint32_t, applied> to_delete(_applied);
 
   // Objects to create are items remaining in the
   // set at the end of the iteration.
@@ -123,9 +123,7 @@ void applier::ba::apply(const bam::configuration::state::bas& my_bas,
   // Delete objects.
   auto bbdo = config::applier::state::instance().get_bbdo_version();
   bool bbdo3_enabled = bbdo.major_v >= 3;
-  for (std::map<uint32_t, applied>::iterator it = to_delete.begin(),
-                                             end = to_delete.end();
-       it != end; ++it) {
+  for (auto it = to_delete.begin(), end = to_delete.end(); it != end; ++it) {
     _logger->info("BAM: removing BA {}", it->first);
     std::shared_ptr<io::data> s;
     if (bbdo3_enabled) {
@@ -181,7 +179,7 @@ void applier::ba::apply(const bam::configuration::state::bas& my_bas,
 
   // Modify existing objects.
   for (auto& b : to_modify) {
-    std::map<uint32_t, applied>::iterator pos = _applied.find(b.get_id());
+    auto pos = _applied.find(b.get_id());
     if (pos != _applied.end()) {
       _logger->info("BAM: modifying BA {}", b.get_id());
       pos->second.obj->set_name(b.get_name());
@@ -199,10 +197,8 @@ void applier::ba::apply(const bam::configuration::state::bas& my_bas,
 
   // Set all BA objects as valid. Invalid BAs will be reset as invalid
   // on KPI application.
-  for (std::map<uint32_t, applied>::iterator it = _applied.begin(),
-                                             end = _applied.end();
-       it != end; ++it)
-    it->second.obj->set_valid(true);
+  for (auto& [id, content] : _applied)
+    content.obj->set_valid(true);
 }
 
 /**
@@ -223,10 +219,8 @@ std::shared_ptr<bam::ba> applier::ba::find_ba(uint32_t id) const {
  *  @param[out] visitor  Visitor that will receive status.
  */
 void applier::ba::visit(io::stream* visitor) {
-  for (std::map<uint32_t, applied>::iterator it(_applied.begin()),
-       end(_applied.end());
-       it != end; ++it)
-    it->second.obj->visit(visitor);
+  for (auto& [id, content] : _applied)
+    content.obj->visit(visitor);
 }
 
 /**
@@ -399,11 +393,8 @@ std::shared_ptr<bam::ba> applier::ba::_new_ba(configuration::ba const& cfg,
  *  @param[in] cache  The cache.
  */
 void applier::ba::save_to_cache(persistent_cache& cache) {
-  for (std::map<uint32_t, applied>::const_iterator it = _applied.begin(),
-                                                   end = _applied.end();
-       it != end; ++it) {
-    it->second.obj->save_inherited_downtime(cache);
-  }
+  for (const auto& [id, content] : _applied)
+    content.obj->save_inherited_downtime(cache);
 }
 
 /**
@@ -414,8 +405,7 @@ void applier::ba::save_to_cache(persistent_cache& cache) {
 void applier::ba::apply_inherited_downtime(const pb_inherited_downtime& dwn) {
   auto bbdo = config::applier::state::instance().get_bbdo_version();
   bool bbdo3_enabled = bbdo.major_v >= 3;
-  std::map<uint32_t, applied>::iterator found =
-      _applied.find(dwn.obj().ba_id());
+  auto found = _applied.find(dwn.obj().ba_id());
   if (found != _applied.end()) {
     _logger->debug("BAM: found an inherited downtime for BA {}", found->first);
     found->second.obj->set_inherited_downtime(dwn);
