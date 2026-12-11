@@ -76,7 +76,7 @@ class ba {
   ba(const ba& other);
   ~ba();
   ba& operator=(ba const& other);
-  void apply(configuration::state::bas const& my_bas, service_book& book);
+  void apply(const configuration::state::bas& my_bas, service_book& book);
   std::shared_ptr<bam::ba> find_ba(uint32_t id) const;
   void visit(io::stream* visitor);
   void save_to_cache(persistent_cache& cache);

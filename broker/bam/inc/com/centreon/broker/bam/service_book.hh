@@ -133,6 +133,7 @@ class service_book {
   service_book(const service_book&) = delete;
   service_book& operator=(const service_book&) = delete;
   void listen(uint32_t host_id, uint32_t service_id, service_listener* listnr);
+  bool has_user_downtime(uint32_t host_id, uint32_t service_id) const;
   void unlisten(uint32_t host_id,
                 uint32_t service_id,
                 service_listener* listnr);

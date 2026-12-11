@@ -624,3 +624,82 @@ TEST_F(BamDowntimesReload, ReloadFromIgnoreKpiComputesTheImpactBaAgain) {
   EXPECT_EQ(_applier->find_ba(1)->get_state_hard(), bam::state_warning)
       << "level 70 after the end of the downtime";
 }
+
+/* A BA whose type changes is created again, with the same id, from its last
+ * event in mod_bam: in downtime. Engine already has its inherited downtime, it
+ * must not be asked to set a second one. And the downtime of the event, that
+ * came from the inheritance, must not be taken as set on the BA: the BA leaves
+ * downtime with its KPI. */
+TEST_F(BamDowntimesReload, ReloadOfTheTypeOfABaSetsNoSecondDowntime) {
+  time_t now = time(nullptr);
+  _applier->apply(*make_state(0, false));
+  auto& book = _applier->book_service();
+  book.update(status(svc_host, svc_service, 2, now - 100), _visitor.get());
+  book.update(pb_dt(1, svc_host, svc_service, now - 90), _visitor.get());
+  ASSERT_TRUE(_applier->find_ba(1)->in_downtime()) << "precondition";
+
+  /* The new configuration, with the event the reader finds in mod_bam. */
+  auto s = make_state(2, true);
+  bam::configuration::ba best(1, "ba_1", "_Module_BAM_1",
+                              bam::configuration::ba::state_source_best, 0, 0,
+                              bam::configuration::ba::dt_inherit);
+  best.set_host_id(ba_host);
+  best.set_service_id(ba_service);
+  bam::pb_ba_event opened;
+  opened.mut_obj().set_ba_id(1);
+  opened.mut_obj().set_start_time(now - 90);
+  opened.mut_obj().set_status(com::centreon::broker::State::CRITICAL);
+  opened.mut_obj().set_in_downtime(true);
+  best.set_opened_event(opened);
+  s->get_bas()[1] = best;
+  size_t before_reload = _visitor->queue().size();
+  _applier->reload(*s, *_visitor);
+
+  EXPECT_EQ(_applier->find_ba(1)->get_state_source(),
+            bam::configuration::ba::state_source_best)
+      << "the BA should be created again";
+  EXPECT_TRUE(_applier->find_ba(1)->in_downtime());
+  EXPECT_TRUE(idt_commands(1, before_reload).empty())
+      << "Engine already has the inherited downtime of the BA";
+
+  /* The downtime of the KPI ends. */
+  size_t before_end = _visitor->queue().size();
+  book.update(pb_dt(1, svc_host, svc_service, now - 90, now - 10),
+              _visitor.get());
+  EXPECT_FALSE(_applier->find_ba(1)->in_downtime())
+      << "the BA should leave downtime with its KPI";
+  EXPECT_EQ(idt_commands(1, before_end), std::vector<bool>{false});
+}
+
+/* The same BA created again, while a downtime set by a user on its virtual
+ * service runs: the BA stays in downtime after the end of the downtime of its
+ * KPI. */
+TEST_F(BamDowntimesReload, ReloadOfTheTypeOfABaKeepsItsOwnDowntime) {
+  time_t now = time(nullptr);
+  _applier->apply(*make_state(0, false));
+  auto& book = _applier->book_service();
+  book.update(status(svc_host, svc_service, 2, now - 100), _visitor.get());
+  book.update(pb_dt(1, svc_host, svc_service, now - 90), _visitor.get());
+  book.update(pb_dt(2, ba_host, ba_service, now - 80), _visitor.get());
+  ASSERT_TRUE(_applier->find_ba(1)->in_downtime()) << "precondition";
+
+  auto s = make_state(2, true);
+  bam::configuration::ba best(1, "ba_1", "_Module_BAM_1",
+                              bam::configuration::ba::state_source_best, 0, 0,
+                              bam::configuration::ba::dt_inherit);
+  best.set_host_id(ba_host);
+  best.set_service_id(ba_service);
+  bam::pb_ba_event opened;
+  opened.mut_obj().set_ba_id(1);
+  opened.mut_obj().set_start_time(now - 90);
+  opened.mut_obj().set_status(com::centreon::broker::State::CRITICAL);
+  opened.mut_obj().set_in_downtime(true);
+  best.set_opened_event(opened);
+  s->get_bas()[1] = best;
+  _applier->reload(*s, *_visitor);
+
+  book.update(pb_dt(1, svc_host, svc_service, now - 90, now - 10),
+              _visitor.get());
+  EXPECT_TRUE(_applier->find_ba(1)->in_downtime())
+      << "the downtime set on the BA still runs";
+}

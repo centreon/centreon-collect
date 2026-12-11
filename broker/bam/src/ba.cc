@@ -191,9 +191,6 @@ void ba::set_initial_event(const pb_ba_event& event) {
   if (!_event) {
     _event = std::make_shared<pb_ba_event>(event);
     _in_downtime = data.in_downtime();
-    /* Until the inherited downtime is read from the cache, the downtime of
-     * the last event is taken as set on the BA. */
-    _own_downtime = _in_downtime;
     SPDLOG_LOGGER_TRACE(_logger, "ba initial event downtime: {}", _in_downtime);
     _last_kpi_update = data.start_time();
     _initial_events.push_back(_event);
@@ -489,12 +486,6 @@ void ba::save_inherited_downtime(persistent_cache& cache) const {
  */
 void ba::set_inherited_downtime(const pb_inherited_downtime& dwn) {
   _inherited_downtime.reset(new pb_inherited_downtime(dwn.obj()));
-  /* The downtime of the last event came from the inheritance. A downtime
-   * also set on the BA itself is restored afterwards by
-   * monitoring_stream::_seed_downtimes(), through downtime_update(); the
-   * downtime BAM sets for the inheritance does not call it. */
-  if (_inherited_downtime->obj().in_downtime())
-    _own_downtime = false;
   _update_in_downtime();
 }
 
@@ -507,12 +498,6 @@ void ba::set_inherited_downtime(const inherited_downtime& dwn) {
   _inherited_downtime.reset(new pb_inherited_downtime);
   _inherited_downtime->mut_obj().set_ba_id(dwn.ba_id);
   _inherited_downtime->mut_obj().set_in_downtime(dwn.in_downtime);
-  /* The downtime of the last event came from the inheritance. A downtime
-   * also set on the BA itself is restored afterwards by
-   * monitoring_stream::_seed_downtimes(), through downtime_update(); the
-   * downtime BAM sets for the inheritance does not call it. */
-  if (_inherited_downtime->obj().in_downtime())
-    _own_downtime = false;
   _update_in_downtime();
 }
 

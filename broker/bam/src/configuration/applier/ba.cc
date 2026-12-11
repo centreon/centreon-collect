@@ -120,11 +120,30 @@ void applier::ba::apply(const bam::configuration::state::bas& my_bas,
   // OBJECT CREATION/DELETION
   //
 
+  /* A BA whose type changes is removed then created again with the same id:
+   * its virtual host and service stay the same, Engine and the database keep
+   * them. Publishing them would disable then enable the service in the
+   * database, and reset its state there (a downtime depth of 0 while Engine
+   * has the inherited downtime of the BA). */
+  absl::flat_hash_set<uint32_t> kept_virtual_services;
+  for (auto& [id, content] : to_delete) {
+    auto found = to_create.find(id);
+    if (found != to_create.end() &&
+        found->second.get_host_id() == content.cfg.get_host_id() &&
+        found->second.get_service_id() == content.cfg.get_service_id())
+      kept_virtual_services.insert(id);
+  }
+
   // Delete objects.
   auto bbdo = config::applier::state::instance().get_bbdo_version();
   bool bbdo3_enabled = bbdo.major_v >= 3;
   for (auto it = to_delete.begin(), end = to_delete.end(); it != end; ++it) {
     _logger->info("BAM: removing BA {}", it->first);
+    book.unlisten(it->second.cfg.get_host_id(), it->second.cfg.get_service_id(),
+                  static_cast<bam::ba*>(it->second.obj.get()));
+    _applied.erase(it->first);
+    if (kept_virtual_services.contains(it->first))
+      continue;
     std::shared_ptr<io::data> s;
     if (bbdo3_enabled) {
       auto bs = _ba_pb_service(
@@ -140,9 +159,6 @@ void applier::ba::apply(const bam::configuration::state::bas& my_bas,
       bs->enabled = false;
       s = bs;
     }
-    book.unlisten(it->second.cfg.get_host_id(), it->second.cfg.get_service_id(),
-                  static_cast<bam::ba*>(it->second.obj.get()));
-    _applied.erase(it->first);
     multiplexing::publisher().write(s);
   }
   to_delete.clear();
@@ -157,6 +173,8 @@ void applier::ba::apply(const bam::configuration::state::bas& my_bas,
     applied& content(_applied[it->first]);
     content.cfg = it->second;
     content.obj = new_ba;
+    if (kept_virtual_services.contains(it->first))
+      continue;
     if (bbdo3_enabled) {
       std::shared_ptr<neb::pb_host> h(_ba_pb_host(it->second.get_host_id()));
       multiplexing::publisher().write(h);
@@ -423,6 +441,13 @@ std::shared_ptr<bam::ba> applier::ba::_new_ba(configuration::ba const& cfg,
   if (cfg.get_opened_event().obj().ba_id())
     obj->set_initial_event(cfg.get_opened_event());
   book.listen(cfg.get_host_id(), cfg.get_service_id(), obj.get());
+  /* The downtime of the last event in mod_bam may be an inherited one: the
+   * downtime set on the BA comes from the downtimes set by a user on its
+   * virtual service. At the opening of the stream, they are not known yet:
+   * _seed_downtimes() gives them afterwards. */
+  obj->downtime_update(
+      book.has_user_downtime(cfg.get_host_id(), cfg.get_service_id()), 0,
+      nullptr);
   return obj;
 }
 
