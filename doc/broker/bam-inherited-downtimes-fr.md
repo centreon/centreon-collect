@@ -376,24 +376,60 @@ Chaque downtime garde son instance. Le redémarrage d'un poller ne touche que le
 
 À son arrêt, BAM écrit son cache (`~monitoring_stream()` → `_write_cache()`) : états des services, downtimes hérités des BA, **état des instances qui ne sont pas en marche** (`InstanceState` dans `ServicesBookState`, `bbdo/bam_state.proto`) et, pour chacune, **ses downtimes à confirmer** (`PendingDowntime`). Les downtimes en cours ne sont pas dans le cache : au démarrage, ils sont relus dans la table `downtimes` de la base storage, que `unified_sql` tient à jour en continu.
 
+### Ouverture du flux BAM
+
+Le flux `monitoring_stream` est ouvert par le thread de son failover :
+- au démarrage de `cbd` ;
+- après une erreur : une exception dans `write()` ou `update()` fait détruire le flux par le failover, ce qui écrit le cache si le flux l'a lu, puis le rouvrir ;
+- quand le rechargement de `cbd` recrée l'endpoint BAM, parce que sa propre configuration a changé.
+
+Dans tous ces cas, la séquence est la même. Le constructeur ne fait que préparer les requêtes ; la configuration est appliquée par le premier `update()`, que le failover demande juste après `open()`, avant d'écrire le moindre événement dans le flux :
+
 ```mermaid
 sequenceDiagram
-  participant DB as base storage
-  participant C as cache BAM
+  participant F as failover BAM
   participant MS as monitoring_stream
+  participant AP as applier BAM
+  participant C as cache BAM
+  participant DB as base storage
   participant SB as service_book
-  Note over MS: démarrage de cbd (constructeur)
-  MS->>MS: update() : configuration lue en base, KPI et BA créés
+  participant P as publisher
+  F->>MS: open() → constructeur : _prepare() seulement
+  F->>F: _update = true
+  F->>MS: update() (premier : _load())
+  MS->>P: lecture de la configuration : dimensions (BA, BV, KPI, timeperiods)
+  MS->>AP: apply(configuration lue en base)
+  Note over AP: BA, expressions booléennes et KPI créés,<br/>ni statut ni événement de BA, aucune commande
   MS->>C: _read_cache()
   C-->>SB: états des services, instances arrêtées ou en démarrage,<br/>leurs downtimes à confirmer
-  C-->>MS: downtimes hérités des BA
-  MS->>DB: SELECT ... FROM downtimes WHERE started=1 AND cancelled=0<br/>AND actual_end_time IS NULL AND deletion_time IS NULL
-  DB-->>MS: downtimes en cours
-  MS->>SB: update(pb_downtime) sans visitor, aucun événement écrit
+  C-->>AP: downtimes hérités des BA
+  MS->>DB: _seed_downtimes() : SELECT ... FROM downtimes WHERE started=1<br/>AND cancelled=0 AND actual_end_time IS NULL AND deletion_time IS NULL
+  DB-->>SB: downtimes en cours, update(pb_downtime) sans visiteur
   Note over SB: ré-annonce ultérieure par Engine = downtime connu, ignorée
+  MS->>MS: _cache_loaded = true
+  MS->>P: _rebuild() : BA à reconstruire (must_be_rebuild)
+  MS->>P: initialize() : statut et événement de chaque BA
 ```
 
-- **Arrêt propre de `cbd`** : la table est à jour ; le KPI ou le BA est déjà en downtime d'après son dernier événement.
+- **Aucun BA n'est publié avant la lecture du cache** : les dimensions sont publiées à la lecture de la configuration, et l'`apply()` publie directement les hôtes et services virtuels des BA créés, mais les statuts et événements des BA sont publiés une fois, avec leur état restauré (downtimes hérités, états des services). Avant, le constructeur appelait `update()` et le failover le rappelait aussitôt : la configuration BAM était lue deux fois à chaque ouverture, et les BA publiés une première fois sans le cache.
+- **Aucune commande de downtime hérité à l'ouverture** : les downtimes hérités du cache sont ceux qu'`Engine` a déjà. Si l'instance centrale était arrêtée ou en démarrage, les commandes sont suspendues et le rapprochement se fait au `loaded` (§ 11).
+- **Le downtime propre d'un BA vient de `service_book`, pas de son dernier événement** : celui-ci dit seulement si le BA était en downtime, sans dire si le downtime était hérité. `applier::ba::_new_ba()` donne au BA les downtimes posés par un utilisateur sur son service virtuel (`service_book::has_user_downtime()`) ; à l'ouverture, la liste est encore vide, et ce sont `_seed_downtimes()` et, pour les downtimes à confirmer d'une instance arrêtée, le cache (`apply_services_state()`) qui les donnent ensuite.
+- **Le cache n'est lu qu'ici** : il est écrit à la destruction du flux, un rechargement lirait donc un cache périmé.
+- **Un flux qui n'a pas lu le cache ne l'écrit pas** : si le premier `update()` échoue (configuration circulaire, erreur SQL) ou si `cbd` s'arrête pendant l'ouverture, le flux est détruit sans avoir lu le cache ; il le remplacerait par un cache vide, et les downtimes hérités, les instances arrêtées et les downtimes à confirmer seraient perdus à chaque tentative.
+
+### Ouverture et rechargement
+
+| | Ouverture du flux | Rechargement de `cbd` (§ 10) |
+|---|---|---|
+| Déclencheur | le failover, après `open()` | SIGHUP → `endpoint::apply()` → `failover::update()` |
+| Configuration BAM | lue en base | relue en base |
+| BA et KPI | tous créés | gardés avec leur état ; KPI modifiés recréés ; BA dont le type change recréé |
+| Cache BAM, `_seed_downtimes()` | lus | non |
+| Visiteur passé à `applier::state::apply()` | nul | `event_cache_visitor` |
+| Commandes de downtime hérité | aucune | les différences avec l'avant-rechargement |
+| Statuts et événements des BA | `initialize()` publie tout | les BA changés publient leur nouvel état, puis `initialize()` republie les statuts |
+
+- **Arrêt propre de `cbd`** : la table est à jour ; le KPI est déjà en downtime d'après son dernier événement, le BA reçoit son downtime propre de la table par `_seed_downtimes()`.
 - **`cbd` tué (`kill -9`)** : le cache n'est pas écrit, les instances repartent « en marche ». La table reste juste : un downtime supprimé pendant l'arrêt de `cbd` n'y est plus en cours, il ne laisse pas d'identifiant fantôme.
 - **Retard de la base** : des événements encore en file arrivent ensuite, dans l'ordre, et la rattrapent.
 - **`cbd` redémarré entre `running=true` et `loaded=true`** : il retrouve l'instance « en démarrage » dans son cache, avec les downtimes qu'elle n'a pas encore ré-annoncés.
@@ -507,7 +543,7 @@ sequenceDiagram
 
 Sans ces downtimes dans le cache, la liste serait vide au `loaded` : le KPI, en downtime d'après son dernier événement, y resterait jusqu'au prochain downtime de son service, et le BA garderait son downtime hérité.
 
-## 10. `Broker` se recharge (D5, D8)
+## 10. `Broker` se recharge (D5, D8, D9)
 
 Un rechargement de `cbd` (SIGHUP, et à chaque redémarrage d'`Engine` depuis l'interface Centreon) garde les flux BAM et relit la configuration BAM en base :
 
@@ -517,21 +553,56 @@ sequenceDiagram
   participant F as failover BAM
   participant MS as monitoring_stream
   participant AP as applier BAM
-  participant RS as reporting_stream
+  participant BA as BA
+  participant P as publisher
   EP->>EP: configuration de l'endpoint inchangée : endpoint gardé
-  EP->>F: update()
-  F->>MS: update() (dans le thread du failover)
-  MS->>AP: apply(configuration lue en base)
-  AP->>AP: KPI et BA inchangés gardés avec leur état
-  AP->>AP: KPI modifiés recréés, liste des downtimes gardée dans service_book
-  AP->>AP: purge des services sans écouteur
-  MS->>RS: dimensions (BA, BV, KPI, timeperiods)
+  EP->>F: update() : _update = true (thread du rechargement)
+  F->>F: _update.exchange(false)
+  F->>MS: update() (thread du failover, sous _stream_m)
+  MS->>AP: reload(configuration lue en base, event_cache_visitor)
+  AP->>AP: 1. relevé : BA qui ont un downtime hérité (par id)
+  AP->>AP: 2. BA, expressions booléennes et KPI appliqués, sans visiteur
+  Note over AP: KPI et BA inchangés gardés avec leur état,<br/>KPI modifiés recréés, downtimes gardés dans service_book,<br/>purge des services sans écouteur
+  AP->>BA: 3a. compute_after_reload() pour chaque BA, sans visiteur
+  Note over BA: downtime hérité recalculé, parents prévenus
+  AP->>BA: 3b. publish_after_reload() pour chaque BA
+  BA->>MS: commande de downtime hérité, statut, événement :<br/>seulement ce qui diffère du relevé
+  MS->>P: commit de l'event_cache_visitor
+  MS->>P: _rebuild() : BA à reconstruire, initialize() : statuts
 ```
 
 - **D8** : la factory BAM ajoutait aux endpoints un paramètre `timestamp` qui changeait à chaque lecture : les flux BAM étaient détruits et recréés à chaque rechargement, avec tout leur état. Ce paramètre est supprimé.
 - **D5** : `configuration::kpi::operator==` et `configuration::ba::operator==` ne comparent que la configuration ; l'état relu en base n'initialise qu'un KPI créé. `kpi_service::set_initial_event()` ne fait plus rien pour un KPI qui a déjà un événement.
 - La liste des downtimes est dans `service_book`, par service : elle survit à la recréation d'un KPI (vrai changement de configuration). Les entrées sans écouteur ne sont effacées qu'à la fin de `applier::state::apply()`.
-- Le cache n'est lu qu'au démarrage, jamais au rechargement : il ne remplace pas l'état vivant par celui du dernier arrêt.
+- Le cache n'est lu qu'à l'ouverture du flux, jamais au rechargement : il ne remplace pas l'état vivant par celui du dernier arrêt.
+
+### Les trois temps du rechargement (D9, MON-219701)
+
+Un BA modifié est gardé avec son état : sa nouvelle configuration (nom, seuils, politique de downtime) est donnée à l'objet gardé. Pendant le rechargement, les KPI sont rattachés un par un, et chaque rattachement propage l'état aux BA parents sans visiteur (`applier::kpi::_resolve_kpi()`) : les BA passent par des états intermédiaires qui ne doivent être ni publiés ni envoyés à `Engine`. D'où trois temps, dans `applier::state::reload()` :
+
+1. **Relevé** (`applier::ba::bas_with_inherited_downtime()`), avant toute suppression : les BA qui ont un downtime hérité, c'est-à-dire ceux sur lesquels `Engine` en a un. Il est indexé par id, car un BA dont le type change est supprimé puis recréé avec le même id : `Engine` a toujours son downtime, il ne faut pas lui en demander un second.
+2. **Application** des BA, des expressions booléennes et des KPI, comme avant, sans visiteur. Quand la politique de downtime d'un BA change, `ba::set_downtime_behaviour()` réapplique tous ses impacts (`ba::_recompute()`, chaque type ne fournissant que ses valeurs de départ par `_reset_computed_values()`) : avec `dt_ignore_kpi`, les valeurs calculées dépendent de la politique, et `ba_impact` les calcule par différences, qu'un impact retiré avec une autre politique que celle de son application aurait faussées.
+3. **Publication** (`applier::ba::finish_reload()`), en deux passes sur tous les BA :
+   - `ba::compute_after_reload()`, sans visiteur : downtime hérité recalculé (ou retiré si le BA n'hérite plus), puis parents prévenus, ce qui suit les chaînes de BA par récursion. Les KPI ne préviennent que les parents de leur BA : sans cette passe, un BA qui se met à hériter, ou qui a perdu son dernier KPI, attendrait le prochain changement d'un KPI ;
+   - `ba::publish_after_reload()`, une fois tous les BA calculés : la commande vers `Engine` si la présence du downtime hérité diffère du relevé (sauf commandes suspendues : le rapprochement au `loaded` s'en charge), le statut et un nouvel événement si l'état ou le downtime du BA n'est plus celui de son événement en cours. Ce nouvel événement commence au rechargement ; daté de la dernière modification d'un KPI, il aurait le `start_time` de l'événement en cours et le remplacerait dans le reporting (comme D7).
+
+Un BA créé par le rechargement (nouveau, ou dont le type change) prend son downtime propre dans les downtimes posés par un utilisateur sur son service virtuel, que `service_book` a gardés (`service_book::has_user_downtime()`, sans les downtimes posés par BAM), comme à l'ouverture, et pas dans son dernier événement dans `mod_bam`, qui ne dit pas si le downtime était hérité. Sinon, un BA en downtime hérité dont le type change resterait en downtime à la fin de celui de son KPI, même après un redémarrage de `cbd`. Son hôte et son service virtuels ne sont pas republiés non plus : `Engine` et la base les ont déjà, et leur publication désactivait puis réactivait le service en base avec une profondeur de downtime nulle, le BA paraissant hors downtime jusqu'au statut suivant d'`Engine`.
+
+Seul l'état final est publié, une fois par BA, et l'ordre des BA n'importe pas. Un BA créé pendant que les commandes sont suspendues l'est aussi : `service_book` retient la suspension et l'applique dans `listen()`.
+
+Exemple, le scénario e2e « deux BA chaînés » : BA2 est en downtime hérité et il est le KPI de BA1 ; l'utilisateur fait hériter BA1, puis exporte la configuration.
+
+| Temps | BA1 | `Engine` |
+|---|---|---|
+| relevé | pas de downtime hérité | pas de downtime sur `ba_1` |
+| application | politique `dt_inherit`, le rattachement de KPI le met en downtime hérité, sans commande | inchangé |
+| publication | downtime hérité ≠ relevé : commande ; nouvel événement en downtime, daté du rechargement | `SCHEDULE_SVC_DOWNTIME` sur `ba_1` |
+
+Avant, un BA gardait la politique de sa création jusqu'au redémarrage de `cbd`, un changement de seuils n'atteignait les parents qu'au prochain changement d'un KPI, et un downtime hérité posé ou retiré par le rechargement n'était jamais envoyé à `Engine`.
+
+### Rechargements rapprochés
+
+Le failover note la demande dans un `std::atomic_bool`, qu'il remet à zéro **avant** d'appeler `update()`. Une demande arrivée pendant un `update()` (deux exports de configuration rapprochés) est traitée au tour suivant, et plusieurs demandes arrivées pendant le même `update()` n'en donnent qu'un, qui lit la configuration la plus récente. Avant, c'était un `volatile bool` remis à zéro après l'appel : la demande arrivée pendant l'`update()` était perdue, et BAM gardait l'avant-dernière configuration jusqu'au rechargement suivant.
 
 ### Déploiement de configuration : `Engine` redémarre puis `Broker` se recharge
 
@@ -638,6 +709,9 @@ Les événements BBDO 2 (`neb::downtime`, `neb::instance`, `neb::instance_config
 - **Événements de KPI** : la collision `(start_time)` de D7 existe aussi pour les événements de KPI (un début de downtime et un changement d'état dans la même seconde). Hors périmètre.
 - **`cbd` tué (`kill -9`) pendant l'arrêt d'`Engine`** : le cache n'est pas écrit, les downtimes à confirmer sont perdus. Un downtime fini pendant l'arrêt laisse le KPI en downtime jusqu'au prochain downtime de son service.
 - **Anciens pollers** : une instance qui n'enverrait jamais `loaded=true` reste « en démarrage » ; seule la marge de 10 min débloque ses downtimes.
+- **Événement ouvert au rechargement** : il est daté du rechargement. Un KPI qui change dans la même seconde, ou dont l'événement, antérieur au rechargement, est traité après lui, ouvre un événement de même `start_time`, qui remplace le précédent dans le reporting (famille D7).
+- **BA qui cesse d'hériter pendant un redémarrage de `cbd` seul** : le premier `update()` ne recalcule pas les downtimes hérités, le BA garde celui du cache jusqu'au prochain rechargement de `cbd` ou redémarrage d'`Engine` (rapprochement, § 11).
+- **BA supprimé en downtime hérité** : aucun `DEL_SVC_DOWNTIME_FULL` n'est envoyé ; `Engine` garde le downtime jusqu'à la disparition du service `ba_N`.
 
 ## 15. Tests
 
@@ -656,7 +730,7 @@ Les événements BBDO 2 (`neb::downtime`, `neb::instance`, `neb::instance_config
 | Rechargement d'`Engine` | `BEBAMDTOVL11` | | `EngineReloadChangesNothing` |
 | Crash d'`Engine` | `BEBAMDTOVL12` | | `EngineCrashUnannouncedDowntimeEnds` |
 | `cbd` tué, downtime supprimé pendant l'arrêt | `BEBAMDTOVL14` | | |
-| `cbd` redémarré pendant l'arrêt d'`Engine` | `BEBAMDTOVL16` | | `BrokerRestartKeepsDowntimesWaitingForEngine`, `BrokerRestartDowntimeAnnouncedAgainIsKept` |
+| `cbd` redémarré pendant l'arrêt d'`Engine` | `BEBAMDTOVL16` | | `BrokerRestartKeepsDowntimesWaitingForEngine`, `BrokerRestartDowntimeAnnouncedAgainIsKept`, `BrokerRestartKeepsTheOwnDowntimeOfTheBa` |
 | Plusieurs pollers | | | `OtherInstanceRestartIgnored` |
 | `Engine` qui ne revient pas, poller disparu | | | `PendingDowntimeEndsAtItsEndWithoutRestart`, `RunningDowntimeEndsAfterTheMargin` |
 | Downtime flexible | | | `PendingFlexibleDowntimeEndsAfterItsDuration`, `UnannouncedFlexibleDowntimeEndsAfterItsDuration` |
@@ -664,6 +738,7 @@ Les événements BBDO 2 (`neb::downtime`, `neb::instance`, `neb::instance_config
 | Rapprochement du downtime hérité | | | `InheritedDowntimeAnnouncedAgainIsKept`, `InheritedDowntimeNotAnnouncedIsSetAgain` |
 | Pas de commande pendant la fenêtre | | | `NoInheritedCommandDuringTheWindow` |
 | Rechargement de `Broker` garde les flux BAM | `BAM_RELOAD_ON_CBD_RELOAD` | | |
+| La configuration d'un BA change au rechargement de `Broker` (D9) | `BEBAMIDTCHAIN1`, `BEBAMIDTCHAIN2`, `BEBAMIDTTYPE1` | | `BamDowntimesReload.ReloadStartsInheritingDowntimes`, `ReloadInheritsARunningDowntime`, `ReloadStopsInheritingDowntimes`, `ReloadOfLevelsUpdatesTheParentBa`, `ReloadParentInheritsTheDowntimeOfItsChildBa`, `ReloadRemovesTheInheritedDowntimeOfTheParentBa`, `ReloadFromIgnoreKpiComputesTheWorstBaAgain`, `ReloadToIgnoreKpiComputesTheImpactBaAgain`, `ReloadFromIgnoreKpiComputesTheImpactBaAgain`, `ReloadOfTheTypeOfABaSetsNoSecondDowntime`, `ReloadOfTheTypeOfABaKeepsItsOwnDowntime`, `ReloadWhileEngineIsStoppedSendsNoCommand` |
 | Conversion BBDO 2 | | | `bbdo2_to_bbdo3_test.cc` |
 
-Les tests Robot sont dans `tests/bam/pb_inherited_downtime.robot`, `tests/bam/inherited_downtime.robot` et `tests/bam/bam_pb.robot` ; les tests unitaires dans `broker/bam/test/ba/downtimes.cc` et `downtimes_instances.cc`.
+Les tests Robot sont dans `tests/bam/pb_inherited_downtime.robot` (`Broker` tourne, `Engine` s'arrête ou redémarre), `tests/bam/pb_inherited_downtime_broker.robot` (`Broker` redémarre, est tué ou se recharge), `tests/bam/inherited_downtime.robot` et `tests/bam/bam_pb.robot` ; les tests unitaires dans `broker/bam/test/ba/downtimes.cc` et `downtimes_instances.cc`.
