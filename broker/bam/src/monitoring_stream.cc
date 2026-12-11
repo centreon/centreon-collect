@@ -400,12 +400,16 @@ void monitoring_stream::_load(const configuration::state& s) {
 }
 
 /**
- *  @brief Reload of Broker: apply the configuration again.
+ *  @brief Reload of Broker: apply the configuration and publish the events
+ *  and commands of the BAs it changed.
  *
  *  @param s  The BAM configuration.
  */
 void monitoring_stream::_reload(const configuration::state& s) {
-  _applier.apply(s);
+  event_cache_visitor ev_cache;
+  _applier.reload(s, ev_cache);
+  multiplexing::publisher pblshr;
+  ev_cache.commit_to(pblshr);
 }
 
 /**
