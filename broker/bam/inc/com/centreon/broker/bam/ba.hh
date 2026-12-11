@@ -60,6 +60,10 @@ class ba : public computable, public service_listener {
   bool _update_in_downtime();
   void _commit_initial_events(io::stream* visitor);
 
+  /* Resets the computed values as for a BA without KPI. Called only by
+   * _recompute(). */
+  virtual void _reset_computed_values() = 0;
+
  protected:
   int32_t _acknowledgement_count{0};
 
@@ -74,7 +78,6 @@ class ba : public computable, public service_listener {
  protected:
   std::shared_ptr<pb_ba_event> _event;
   std::string _name;
-  constexpr static int _recompute_limit = 100;
 
   /* _level_critical and _level_warning are given by the configuration.
    * levels are used in:
@@ -97,9 +100,9 @@ class ba : public computable, public service_listener {
   bool _valid{true};
   configuration::ba::downtime_behaviour _dt_behaviour{
       configuration::ba::dt_ignore};
-  int _recompute_count{0};
 
   static double _normalize(double d);
+  void _recompute();
   virtual void _apply_impact(kpi* kpi_ptr, impact_info& impact) = 0;
   virtual void _unapply_impact(kpi* kpi_ptr, impact_info& impact) = 0;
   virtual bool _apply_changes(kpi* child,

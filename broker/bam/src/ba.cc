@@ -228,12 +228,32 @@ void ba::set_valid(bool valid) {
 }
 
 /**
- * @brief Set the inherit kpi downtime flag.
+ *  @brief Set the downtime behaviour of the BA. When it changes on a running
+ *  BA (reload of Broker), all the impacts are applied again. With
+ *  dt_ignore_kpi, the values computed from an impact depend on the behaviour.
+ *  And ba_impact computes them by differences: an impact applied with one
+ *  behaviour then unapplied with another would leave them wrong.
  *
  *  @param[in] value  The value to set.
  */
 void ba::set_downtime_behaviour(configuration::ba::downtime_behaviour value) {
+  if (value == _dt_behaviour)
+    return;
   _dt_behaviour = value;
+  _recompute();
+}
+
+/**
+ *  @brief Compute again the values of the BA from all its impacts.
+ *
+ *  Called when the downtime behaviour changes, and regularly by ba_impact,
+ *  to keep the values it computes by differences from drifting.
+ */
+void ba::_recompute() {
+  _acknowledgement_count = 0;
+  _reset_computed_values();
+  for (auto& [kpi_ptr, impact] : _impacts)
+    _apply_impact(kpi_ptr, impact);
 }
 
 /**

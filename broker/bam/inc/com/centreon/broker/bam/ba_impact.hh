@@ -37,8 +37,13 @@ class kpi;
 class ba_impact : public ba {
   double _downtime_hard = 0.0;
   double _downtime_soft = 0.0;
+  /* The levels are computed by differences, which accumulate rounding
+   * errors: they are computed again from all the impacts every
+   * _recompute_limit unapplied impacts. */
+  static constexpr int _recompute_limit = 100;
+  int _recompute_count = 0;
 
-  void _recompute();
+  void _reset_computed_values() override;
 
  protected:
   void _apply_impact(kpi* kpi_ptr, impact_info& impact) override;
