@@ -512,6 +512,41 @@ TEST_F(BamDowntimeInstances, BrokerRestartDowntimeAnnouncedAgainIsKept) {
       << "downtime 2, not announced again, still holds the KPI in downtime";
 }
 
+/* Broker restarts while Engine is stopped, with a downtime set by a user on
+ * the BA itself: the new BA takes its own downtime from service_book, empty
+ * when it is created, and the storage database holds this downtime as ended.
+ * Only the cache restores it, and Engine announces it again. */
+TEST_F(BamDowntimeInstances, BrokerRestartKeepsTheOwnDowntimeOfTheBa) {
+  _book->update(dt(3, ba_host, ba_service, _now - 500, _now + 3000, _now - 500),
+                _visitor.get());
+  ASSERT_TRUE(_ba->in_downtime());
+  _book->update(instance(false, _now - 2000), _visitor.get());
+  _book->update(dt(3, ba_host, ba_service, _now - 500, _now + 3000, _now - 500,
+                   _now - 300),
+                _visitor.get());
+  ASSERT_TRUE(_ba->in_downtime()) << "the downtime waits for Engine";
+
+  ServicesBookState saved = _book->services_state();
+  _book->unlisten(svc_host, svc_service, _kpi.get());
+  _book->unlisten(ba_host, ba_service, _ba.get());
+  _book = std::make_unique<bam::service_book>(_logger);
+  _book->listen(ba_host, ba_service, _ba.get());
+  _book->listen(svc_host, svc_service, _kpi.get());
+  /* As applier::ba::_new_ba() with an empty service_book. */
+  _ba->downtime_update(false, 0, nullptr);
+  ASSERT_FALSE(_ba->in_downtime());
+
+  _book->apply_services_state(saved);
+  EXPECT_TRUE(_ba->in_downtime())
+      << "the own downtime of the BA restored from the cache is lost";
+
+  _book->update(instance(true, _now), _visitor.get());
+  _book->update(dt(3, ba_host, ba_service, _now - 500, _now + 3000, _now - 500),
+                _visitor.get());
+  _book->update(loaded(), _visitor.get());
+  EXPECT_TRUE(_ba->in_downtime()) << "downtime 3 was announced again";
+}
+
 /* The downtimes with a scheduled end are indexed by it: an end sent by
  * Engine removes the downtime from the index, and expire_downtimes() only
  * ends the downtimes whose end is passed. */
