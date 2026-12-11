@@ -350,7 +350,36 @@ Here is the list of the currently implemented tests:
       * Then both downtimes are still present with no duplicates
       * When the downtime is removed from the service
       * Then the inherited downtime is deleted
-46. **BEBAMIDTU1**: 
+46. **BEBAMIDTCHAIN1**: Scenario: two existing BAs start inheriting downtimes after Broker reloads, and a downtime on the service is inherited by both BAs
+      * Given BBDO version 3.0.1 is running
+      * And two BAs 'ba-up' and 'ba-down' ignoring downtimes, with no KPI
+      * When service_314 becomes the KPI of 'ba-down', and 'ba-down' the KPI of 'ba-up'
+      * And both BAs are set to inherit the downtimes of their KPIs
+      * And Broker is reloaded several times, as an export of the configuration does
+      * And service_314 becomes critical
+      * Then both BAs become critical
+      * When a downtime is set on service_314
+      * Then service_314 is in downtime in the resources table
+      * And both BAs inherit a downtime
+47. **BEBAMIDTCHAIN2**: Scenario: a BA that starts inheriting downtimes after Broker reloads gets the downtime its KPI already has
+      * Given BBDO version 3.0.1 is running
+      * And service_314 is the KPI of 'ba-down', that inherits the downtimes of its KPIs
+      * And 'ba-down' is the KPI of 'ba-up', that ignores downtimes
+      * And service_314 is critical and in downtime, 'ba-down' has inherited this downtime
+      * When 'ba-up' is set to inherit the downtimes of its KPIs
+      * And Broker is reloaded, as an export of the configuration does
+      * Then 'ba-up' inherits the downtime of 'ba-down' without waiting for a change of its KPIs
+      * And 'ba-down' still has one downtime only
+48. **BEBAMIDTTYPE1**: Scenario: a BA in inherited downtime whose type changes at a reload of Broker leaves downtime with its KPI
+      * Given BBDO version 3.0.1 is running
+      * And service_314 is the KPI of 'ba-down', of type worst, that inherits the downtimes of its KPIs
+      * And service_314 is critical and in downtime, 'ba-down' has inherited this downtime
+      * When the type of 'ba-down' becomes best
+      * And Broker is reloaded, as an export of the configuration does
+      * Then 'ba-down' still has one downtime only
+      * When the downtime of service_314 is removed
+      * Then 'ba-down' is no longer in downtime
+49. **BEBAMIDTU1**: 
       * Given BBDO version 3.0.1 is running
       * And a BA of type 'worst' with one service is configured
       * And The BA is in critical state due to its service
@@ -358,7 +387,7 @@ Here is the list of the currently implemented tests:
       * Then an inherited downtime is set to the BA
       * When the downtime is removed from the service
       * Then the inherited downtime is deleted from the BA
-47. **BEBAMIDTU2**: 
+50. **BEBAMIDTU2**: 
       * Given BBDO version 3.0.1 is in use
       * And a 'worst' type BA with one service is configured
       * And The BA is in critical state due to its service
@@ -369,7 +398,7 @@ Here is the list of the currently implemented tests:
       * Then both downtimes are still present with no duplicates
       * When the downtime is removed from the service
       * Then the inherited downtime is deleted
-48. **BEBAMIDTU3**: 
+51. **BEBAMIDTU3**: 
       * Given BBDO version 3.0.1 is running
       * And the central Broker and the Engine Broker module have the poller_id 1 and the uid 1001
       * And the BAM virtual host of the Engine configuration is named '_Module_BAM_1'
@@ -378,9 +407,9 @@ Here is the list of the currently implemented tests:
       * Then BAM sends the inherited downtime to '_Module_BAM_1001' and Engine sets it on the BA
       * When the downtime is removed from the service
       * Then BAM deletes the inherited downtime on '_Module_BAM_1001' and Engine removes it from the BA
-49. **BEBAMIGNDT1**: A BA of type 'worst' with two services is configured. The downtime policy on this ba is "Ignore the indicator in the calculation". The BA is in critical state, because of the second critical service. Then we apply two downtimes on this last one. The BA state is ok because of the policy on indicators. A first downtime is cancelled, the BA is still OK, but when the second downtime is cancelled, the BA should be CRITICAL.
-50. **BEBAMIGNDT2**: A BA of type 'worst' with two services is configured. The downtime policy on this ba is "Ignore the indicator in the calculation". The BA is in critical state, because of the second critical service. Then we apply two downtimes on this last one. The BA state is ok because of the policy on indicators. The first downtime reaches its end, the BA is still OK, but when the second downtime reaches its end, the BA should be CRITICAL.
-51. **BEBAMIGNDTU1**: 
+52. **BEBAMIGNDT1**: A BA of type 'worst' with two services is configured. The downtime policy on this ba is "Ignore the indicator in the calculation". The BA is in critical state, because of the second critical service. Then we apply two downtimes on this last one. The BA state is ok because of the policy on indicators. A first downtime is cancelled, the BA is still OK, but when the second downtime is cancelled, the BA should be CRITICAL.
+53. **BEBAMIGNDT2**: A BA of type 'worst' with two services is configured. The downtime policy on this ba is "Ignore the indicator in the calculation". The BA is in critical state, because of the second critical service. Then we apply two downtimes on this last one. The BA state is ok because of the policy on indicators. The first downtime reaches its end, the BA is still OK, but when the second downtime reaches its end, the BA should be CRITICAL.
+54. **BEBAMIGNDTU1**: 
       * Given BBDO version 3.0.1 is running
       * And a BA of type 'worst' with two services is configured
       * And the downtime policy on this BA is "Ignore the indicator in the calculation"
@@ -392,7 +421,7 @@ Here is the list of the currently implemented tests:
       * Then the BA is still OK
       * When the second downtime is deleted
       * Then the BA is critical
-52. **BEBAMIGNDTU2**: 
+55. **BEBAMIGNDTU2**: 
       * Given BBDO version 3.0.1 is configured
       * And a BA of type "worst" with two services is set up
       * And the downtime policy on this BA is "Ignore the indicator in the calculation"
@@ -403,15 +432,15 @@ Here is the list of the currently implemented tests:
       * Then the BA state should still be OK
       * When the second downtime reaches its end
       * Then the BA should be in a critical state
-53. **BEPB_BA_DURATION_EVENT**: use of pb_ba_duration_event message.
-54. **BEPB_DIMENSION_BA_BV_RELATION_EVENT**: bbdo_version 3 use pb_dimension_ba_bv_relation_event message.
-55. **BEPB_DIMENSION_BA_EVENT**: bbdo_version 3 use pb_dimension_ba_event message.
-56. **BEPB_DIMENSION_BA_TIMEPERIOD_RELATION**: use of pb_dimension_ba_timeperiod_relation message.
-57. **BEPB_DIMENSION_BV_EVENT**: bbdo_version 3 use pb_dimension_bv_event message.
-58. **BEPB_DIMENSION_KPI_EVENT**: bbdo_version 3 use pb_dimension_kpi_event message.
-59. **BEPB_DIMENSION_TIMEPERIOD**: use of pb_dimension_timeperiod message.
-60. **BEPB_DIMENSION_TRUNCATE_TABLE**: use of pb_dimension_timeperiod message.
-61. **BEPB_KPI_STATUS**: bbdo_version 3 use kpi_status message.
+56. **BEPB_BA_DURATION_EVENT**: use of pb_ba_duration_event message.
+57. **BEPB_DIMENSION_BA_BV_RELATION_EVENT**: bbdo_version 3 use pb_dimension_ba_bv_relation_event message.
+58. **BEPB_DIMENSION_BA_EVENT**: bbdo_version 3 use pb_dimension_ba_event message.
+59. **BEPB_DIMENSION_BA_TIMEPERIOD_RELATION**: use of pb_dimension_ba_timeperiod_relation message.
+60. **BEPB_DIMENSION_BV_EVENT**: bbdo_version 3 use pb_dimension_bv_event message.
+61. **BEPB_DIMENSION_KPI_EVENT**: bbdo_version 3 use pb_dimension_kpi_event message.
+62. **BEPB_DIMENSION_TIMEPERIOD**: use of pb_dimension_timeperiod message.
+63. **BEPB_DIMENSION_TRUNCATE_TABLE**: use of pb_dimension_timeperiod message.
+64. **BEPB_KPI_STATUS**: bbdo_version 3 use kpi_status message.
 
 ### Broker
 1. **BBDO_300_3100**: 
@@ -1871,4 +1900,4 @@ Here is the list of the currently implemented tests:
 11. **BWVC6**: Broker is tuned with strange keys APP_SECRET and salt that are not base64 encoded.
 
 
-741 tests currently implemented.
+744 tests currently implemented.

@@ -7,6 +7,21 @@ Resource            import.resource
 
 
 *** Keywords ***
+Ctn BAM Downtimes Setup
+    [Documentation]    Test setup of the BAM downtime tests: stop the processes, end the downtimes left
+    ...    in the database by a previous test and reset the downtime depths of the hosts, the
+    ...    services and the resources.
+    Ctn Stop Processes
+    Connect To Database    pymysql    ${DBName}    ${DBUser}    ${DBPass}    ${DBHost}    ${DBPort}
+    ${date}    Get Current Date    result_format=epoch
+    Log To Console    Cleaning downtimes at date=${date}
+    Execute SQL String
+    ...    UPDATE downtimes SET deletion_time=${date}, actual_end_time=${date} WHERE deletion_time IS NULL
+    Execute SQL String    UPDATE services SET scheduled_downtime_depth=0
+    Execute SQL String    UPDATE hosts SET scheduled_downtime_depth=0
+    Execute SQL String    UPDATE resources SET in_downtime=0
+    Disconnect From Database
+
 Ctn Overlapping Downtimes Setup
     [Documentation]    Configure Engine and Broker with a 'worst' BA named 'test' (ba_1) on the given
     ...    services, all critical, start them and wait for the BA to be critical.
