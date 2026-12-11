@@ -19,6 +19,7 @@
 #ifndef CCB_BAM_CONFIGURATION_APPLIER_BA_HH
 #define CCB_BAM_CONFIGURATION_APPLIER_BA_HH
 
+#include <absl/container/flat_hash_set.h>
 #include <absl/container/node_hash_map.h>
 
 #include "com/centreon/broker/bam/ba.hh"
@@ -80,6 +81,10 @@ class ba {
   void visit(io::stream* visitor);
   void save_to_cache(persistent_cache& cache);
   void apply_inherited_downtime(const pb_inherited_downtime& dwn);
+  absl::flat_hash_set<uint32_t> bas_with_inherited_downtime() const;
+  void finish_reload(
+      const absl::flat_hash_set<uint32_t>& engine_inherited_downtimes,
+      io::stream& visitor);
 };
 }  // namespace bam::configuration::applier
 
