@@ -277,15 +277,18 @@ class BamDowntimesReload : public ::testing::Test {
     config::applier::deinit();
   }
 
-  /* A worst BA inheriting the downtimes of one service KPI. `kpi_status`,
-   * and `kpi_downtimed` stand for the current state the reader finds in the
-   * database. */
-  std::unique_ptr<bam::configuration::state> make_state(short kpi_status,
-                                                        bool kpi_downtimed) {
+  /* A worst BA with one service KPI, inheriting its downtimes unless told
+   * otherwise. `kpi_status`, and `kpi_downtimed` stand for the current state
+   * the reader finds in the database. */
+  std::unique_ptr<bam::configuration::state> make_state(
+      short kpi_status,
+      bool kpi_downtimed,
+      bam::configuration::ba::downtime_behaviour dt_behaviour =
+          bam::configuration::ba::dt_inherit) {
     auto s = std::make_unique<bam::configuration::state>(_logger);
     bam::configuration::ba ba_cfg(1, "ba_1", "_Module_BAM_1",
                                   bam::configuration::ba::state_source_worst, 0,
-                                  0, bam::configuration::ba::dt_inherit);
+                                  0, dt_behaviour);
     ba_cfg.set_host_id(ba_host);
     ba_cfg.set_service_id(ba_service);
     s->get_bas().insert({1, ba_cfg});
@@ -293,6 +296,24 @@ class BamDowntimesReload : public ::testing::Test {
                                     kpi_status, kpi_downtimed, false, false,
                                     false, 50, 100, 0, "service 1");
     s->get_kpis().insert({1, kpi_cfg});
+    return s;
+  }
+
+  /* An 'impact' BA with one service KPI removing 30 points when critical:
+   * OK at 100, WARNING at 70, CRITICAL at 40 (levels 80 and 60). */
+  std::unique_ptr<bam::configuration::state> make_impact(
+      bam::configuration::ba::downtime_behaviour dt_behaviour) {
+    auto s = std::make_unique<bam::configuration::state>(_logger);
+    bam::configuration::ba ba_cfg(1, "ba_1", "_Module_BAM_1",
+                                  bam::configuration::ba::state_source_impact,
+                                  80, 60, dt_behaviour);
+    ba_cfg.set_host_id(ba_host);
+    ba_cfg.set_service_id(ba_service);
+    s->get_bas().insert({1, ba_cfg});
+    s->get_kpis().insert(
+        {1, bam::configuration::kpi(1, 1, svc_host, svc_service, 1, 0, 0, 0, 0,
+                                    false, false, false, false, 0, 30, 0,
+                                    "service 1")});
     return s;
   }
 };
@@ -321,4 +342,63 @@ TEST_F(BamDowntimesReload, ReloadKeepsKpiDowntimes) {
                  !events[i].in_downtime)
         << "the reload recreated the KPI and lost its long downtime";
   EXPECT_TRUE(_applier->find_ba(1)->in_downtime());
+}
+
+/* A reload changes the downtime behaviour of a kept 'worst' BA: its KPI,
+ * critical and in downtime, was ignored; it is no longer. */
+TEST_F(BamDowntimesReload, ReloadFromIgnoreKpiComputesTheWorstBaAgain) {
+  time_t now = time(nullptr);
+  _applier->apply(*make_state(0, false, bam::configuration::ba::dt_ignore_kpi));
+  auto& book = _applier->book_service();
+  book.update(status(svc_host, svc_service, 2, now - 100), _visitor.get());
+  book.update(pb_dt(1, svc_host, svc_service, now - 90), _visitor.get());
+  ASSERT_EQ(_applier->find_ba(1)->get_state_hard(), bam::state_ok)
+      << "precondition";
+
+  _applier->apply(*make_state(2, true));
+  EXPECT_EQ(_applier->find_ba(1)->get_state_hard(), bam::state_critical);
+}
+
+/* An 'impact' BA computes its level by differences. Its KPI, critical and in
+ * downtime, was applied while the BA ignored the KPIs in downtime: the
+ * reload must apply it again with the new behaviour, or the end of the
+ * downtime would remove its points twice (level 40, CRITICAL). */
+TEST_F(BamDowntimesReload, ReloadToIgnoreKpiComputesTheImpactBaAgain) {
+  time_t now = time(nullptr);
+  _applier->apply(*make_impact(bam::configuration::ba::dt_ignore));
+  auto& book = _applier->book_service();
+  book.update(status(svc_host, svc_service, 2, now - 100), _visitor.get());
+  book.update(pb_dt(1, svc_host, svc_service, now - 90), _visitor.get());
+  ASSERT_EQ(_applier->find_ba(1)->get_state_hard(), bam::state_warning)
+      << "precondition: level 70";
+
+  _applier->apply(*make_impact(bam::configuration::ba::dt_ignore_kpi));
+  EXPECT_EQ(_applier->find_ba(1)->get_state_hard(), bam::state_ok)
+      << "the KPI in downtime is now ignored: level 100";
+
+  book.update(pb_dt(1, svc_host, svc_service, now - 90, now - 10),
+              _visitor.get());
+  EXPECT_EQ(_applier->find_ba(1)->get_state_hard(), bam::state_warning)
+      << "the end of the downtime removes the 30 points once: level 70";
+}
+
+/* The other way: the KPI in downtime, ignored, is applied again when the BA
+ * stops ignoring the KPIs in downtime. */
+TEST_F(BamDowntimesReload, ReloadFromIgnoreKpiComputesTheImpactBaAgain) {
+  time_t now = time(nullptr);
+  _applier->apply(*make_impact(bam::configuration::ba::dt_ignore_kpi));
+  auto& book = _applier->book_service();
+  book.update(status(svc_host, svc_service, 2, now - 100), _visitor.get());
+  book.update(pb_dt(1, svc_host, svc_service, now - 90), _visitor.get());
+  ASSERT_EQ(_applier->find_ba(1)->get_state_hard(), bam::state_ok)
+      << "precondition: level 100";
+
+  _applier->apply(*make_impact(bam::configuration::ba::dt_ignore));
+  EXPECT_EQ(_applier->find_ba(1)->get_state_hard(), bam::state_warning)
+      << "the KPI in downtime is no longer ignored: level 70";
+
+  book.update(pb_dt(1, svc_host, svc_service, now - 90, now - 10),
+              _visitor.get());
+  EXPECT_EQ(_applier->find_ba(1)->get_state_hard(), bam::state_warning)
+      << "level 70 after the end of the downtime";
 }

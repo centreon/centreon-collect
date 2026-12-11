@@ -186,6 +186,7 @@ void applier::ba::apply(const bam::configuration::state::bas& my_bas,
       assert(pos->second.obj->get_state_source() == b.get_state_source());
       pos->second.obj->set_level_warning(b.get_warning_level());
       pos->second.obj->set_level_critical(b.get_critical_level());
+      pos->second.obj->set_downtime_behaviour(b.get_downtime_behaviour());
       pos->second.cfg = b;
     } else
       _logger->error(
