@@ -19,6 +19,8 @@
 #ifndef CCB_BAM_CONFIGURATION_APPLIER_BA_HH
 #define CCB_BAM_CONFIGURATION_APPLIER_BA_HH
 
+#include <absl/container/node_hash_map.h>
+
 #include "com/centreon/broker/bam/ba.hh"
 #include "com/centreon/broker/bam/configuration/ba.hh"
 #include "com/centreon/broker/bam/configuration/state.hh"
@@ -47,7 +49,7 @@ class ba {
     configuration::ba cfg;
     std::shared_ptr<bam::ba> obj;
   };
-  std::map<uint32_t, applied> _applied;
+  absl::node_hash_map<uint32_t, applied> _applied;
 
   std::shared_ptr<neb::host> _ba_host(uint32_t host_id);
   std::shared_ptr<neb::pb_host> _ba_pb_host(uint32_t host_id);
