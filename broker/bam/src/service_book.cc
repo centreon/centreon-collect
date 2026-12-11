@@ -50,6 +50,21 @@ void service_book::listen(uint32_t host_id,
 }
 
 /**
+ *  @brief Whether a downtime set by a user runs on a service. The downtimes
+ *  BAM sets on the BA virtual services (inherited downtimes) are not counted.
+ *
+ *  @param[in] host_id     Host ID.
+ *  @param[in] service_id  Service ID.
+ *
+ *  @return True if such a downtime runs.
+ */
+bool service_book::has_user_downtime(uint32_t host_id,
+                                     uint32_t service_id) const {
+  auto found = _book.find(std::make_pair(host_id, service_id));
+  return found != _book.end() && !found->second.downtimes.empty();
+}
+
+/**
  *  Remove a listener.
  *
  *  @param[in] host_id     Host ID.
@@ -650,6 +665,7 @@ void service_book::apply_services_state(const ServicesBookState& state) {
       auto svc = _book.find(std::make_pair(dt.host_id(), dt.service_id()));
       if (svc == _book.end())
         continue;
+      bool was_in_downtime = !svc->second.downtimes.empty();
       /* The cache wins over a downtime already known. */
       _erase_downtime(svc->first, svc->second, dt.id());
       _add_downtime(
@@ -659,6 +675,11 @@ void service_book::apply_services_state(const ServicesBookState& state) {
       _logger->debug(
           "BAM: downtime {} on service ({}, {}) restored, waiting for Engine",
           dt.id(), dt.host_id(), dt.service_id());
+      /* A KPI is already in downtime from its last event, but a BA takes its
+       * own downtime from service_book only. */
+      if (!was_in_downtime)
+        for (auto l : svc->second.listeners)
+          l->downtime_update(true, 0, nullptr);
     }
     if (inst.instance_id() == config::applier::state::instance().poller_id())
       _suspend_inherited_downtime_commands(true);
