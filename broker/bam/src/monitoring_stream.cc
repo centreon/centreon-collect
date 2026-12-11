@@ -80,22 +80,21 @@ monitoring_stream::monitoring_stream(
   // Prepare queries.
   _prepare();
 
-  // Let's update BAs then we will be able to load the cache with inherited
-  // downtimes. The cache is read here only: it is written when the stream is
-  // destroyed, so a reload would read a stale one (MON-212913).
-  update();
-  _read_cache();
-  _seed_downtimes();
+  /* The configuration is applied by the first update(), that the failover
+   * asks for once it opened the stream, before any event is written. */
 }
 
 /**
  *  Destructor.
  */
 monitoring_stream::~monitoring_stream() {
-  // save cache
   SPDLOG_LOGGER_TRACE(_logger, "BAM: monitoring_stream destructor");
+  /* The cache is read by the first update(): a stream destroyed before it
+   * succeeded (configuration error, stop during the opening) knows nothing of
+   * it, and would replace it by an empty one. */
   try {
-    _write_cache();
+    if (_cache_loaded)
+      _write_cache();
   } catch (std::exception const& e) {
     _logger->error("BAM: can't save cache: '{}'", e.what());
   }
@@ -343,7 +342,10 @@ struct kpi_binder {
 };
 
 /**
- *  Rebuild index and metrics cache.
+ *  @brief Read the BAM configuration in the database and apply it. The first
+ *  call, at the opening of the stream, loads the BAs and the cache; the
+ *  following ones are reloads of Broker (section 9 and 10 of
+ *  doc/broker/bam-inherited-downtimes-en.md).
  */
 void monitoring_stream::update() {
   SPDLOG_LOGGER_TRACE(_logger, "BAM: monitoring_stream update");
@@ -351,7 +353,10 @@ void monitoring_stream::update() {
     configuration::state s{_logger};
     configuration::reader_v2 r(_mysql, _storage_db_cfg);
     r.read(s);
-    _applier.apply(s);
+    if (_cache_loaded)
+      _reload(s);
+    else
+      _load(s);
     _ba_mapping = s.get_ba_svc_mapping();
     _rebuild();
     initialize();
@@ -380,6 +385,34 @@ void monitoring_stream::update() {
 }
 
 /**
+ *  @brief Opening of the stream: apply the configuration without publishing
+ *  anything, BAM does not know yet what Engine has, then read the cache once
+ *  the BAs exist. The cache is read here only: it is written when the stream
+ *  is destroyed, so a reload would read a stale one (MON-212913).
+ *
+ *  @param s  The BAM configuration.
+ */
+void monitoring_stream::_load(const configuration::state& s) {
+  _applier.apply(s);
+  _read_cache();
+  _seed_downtimes();
+  _cache_loaded = true;
+}
+
+/**
+ *  @brief Reload of Broker: apply the configuration and publish the events
+ *  and commands of the BAs it changed.
+ *
+ *  @param s  The BAM configuration.
+ */
+void monitoring_stream::_reload(const configuration::state& s) {
+  event_cache_visitor ev_cache;
+  _applier.reload(s, ev_cache);
+  multiplexing::publisher pblshr;
+  ev_cache.commit_to(pblshr);
+}
+
+/**
  *  Write an event.
  *
  *  @param[in] data Event pointer.
@@ -388,6 +421,8 @@ void monitoring_stream::update() {
  */
 int monitoring_stream::write(const std::shared_ptr<io::data>& data) {
   SPDLOG_LOGGER_TRACE(_logger, "BAM: monitoring_stream write {}", *data);
+  /* The failover calls update() right after opening the stream. */
+  assert(_cache_loaded);
   // Take this event into account.
   ++_pending_events;
   _expire_downtimes();

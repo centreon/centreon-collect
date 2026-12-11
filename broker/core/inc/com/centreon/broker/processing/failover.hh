@@ -98,7 +98,10 @@ class failover : public endpoint {
   time_t _next_timeout;
   volatile time_t _retry_interval = 15;
   std::shared_ptr<multiplexing::muxer> _muxer;
-  volatile bool _update;
+  /* Asks for a call to _stream->update(): set on a reload of cbd and when a
+   * stream is opened. The failover thread resets it just before the call, so
+   * that a request made during update() gives one more call. */
+  std::atomic_bool _update;
 
   // Status.
   std::string _status;

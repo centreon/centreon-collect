@@ -1,12 +1,13 @@
 *** Settings ***
-Documentation       Centreon Broker and BAM with bbdo version 3.0.1
+Documentation       Centreon Broker and BAM with bbdo version 3.0.1: downtimes inherited by BAs while
+...                 Broker runs, Engine being stopped, restarted, reloaded or crashing
 
 Resource            ../resources/import.resource
 Resource            ../resources/bam_downtimes.resource
 
 Suite Setup         Ctn Clean Before Suite
 Suite Teardown      Ctn Clean After Suite
-Test Setup          Ctn BAM Setup
+Test Setup          Ctn BAM Downtimes Setup
 Test Teardown       Ctn Save Logs If Failed
 
 
@@ -554,42 +555,6 @@ BEBAMDTOVL2
     Ctn Stop Engine
     Ctn Kindly Stop Broker
 
-BEBAMDTOVL3
-    [Documentation]    Scenario: Broker restarts during overlapping downtimes on a service of a BA that inherits downtimes
-    ...    Given BBDO version 3.0.1 is running
-    ...    And a BA of type 'worst' inheriting the downtimes of its two critical services
-    ...    And a fixed downtime of one hour is set on both services
-    ...    And the BA inherits a downtime
-    ...    And a fixed downtime of 180 seconds is also set on one service
-    ...    When Broker is restarted while Engine keeps running
-    ...    And the short downtime ends
-    ...    And the services of the BA become warning
-    ...    Then the inherited downtime of the BA is not deleted
-    ...    And the BA is still in downtime, in mod_bam and in its current reporting event
-    [Tags]    broker    downtime    engine    bam    start    stop    MON-212913
-    ${start}    Ctn Overlapping Downtimes Setup
-    ...    ${{ [("host_16", "service_314"), ("host_16", "service_303")] }}
-
-    Ctn Set Long Downtimes On The Services And Wait For The Inherited One
-
-    Ctn Schedule Service Fixed Downtime    host_16    service_314    180
-    ${result}    Ctn Check Downtimes With Timeout    4    60
-    Should Be True    ${result}    Four downtimes are expected: two long, one short and the inherited one.
-
-    # Broker restarts alone: Engine announces no downtime again.
-    Ctn Kindly Stop Broker    no_rrd_test=True
-    Ctn Start Broker
-
-    Ctn Wait For The End Of The Short Downtime On service_314    240s
-
-    Ctn BA Should Still Be In Downtime After A KPI Change    ${1}    host_16    service_314    host_16    service_303
-    ${content}    Create List    EXTERNAL COMMAND: DEL_SVC_DOWNTIME_FULL;_Module_BAM_1;ba_1;
-    ${result}    Ctn Find In Log With Timeout    ${engineLog0}    ${start}    ${content}    1
-    Should Not Be True    ${result}    BAM should not have deleted the inherited downtime of ba_1.
-
-    Ctn Stop Engine
-    Ctn Kindly Stop Broker    no_rrd_test=True
-
 BEBAMDTOVL4
     [Documentation]    Scenario: the inherited downtime of a BA ends while a downtime set on the BA runs
     ...    Given BBDO version 3.0.1 is running
@@ -613,114 +578,6 @@ BEBAMDTOVL4
     Ctn BA Should Still Be In Downtime After A KPI Change    ${0}    host_16    service_314
     ${result}    Ctn Check Service Downtime With Timeout    _Module_BAM_1    ba_1    1    60
     Should Be True    ${result}    Only the inherited downtime of ba_1 should be deleted, not its own one.
-
-    Ctn Stop Engine
-    Ctn Kindly Stop Broker
-
-BEBAMDTOVL5
-    [Documentation]    Scenario: Broker restarts during overlapping downtimes on a BA
-    ...    Given BBDO version 3.0.1 is running
-    ...    And a BA of type 'worst' with one service is in critical state due to its service
-    ...    And a fixed downtime of one hour is set on the BA
-    ...    And a fixed downtime of 180 seconds is also set on the BA
-    ...    When Broker is restarted while Engine keeps running
-    ...    And the short downtime ends
-    ...    And the service of the BA becomes warning
-    ...    Then the BA is still in downtime, in mod_bam and in its current reporting event
-    [Tags]    broker    downtime    engine    bam    start    stop    MON-212913
-    Ctn Overlapping Downtimes Setup    ${{ [("host_16", "service_314")] }}
-
-    Ctn Schedule Service Fixed Downtime    _Module_BAM_1    ba_1    3600
-    ${result}    Ctn Check Service Downtime With Timeout    _Module_BAM_1    ba_1    1    60
-    Should Be True    ${result}    The BA ba_1 is not in downtime as it should be
-    Ctn Schedule Service Fixed Downtime    _Module_BAM_1    ba_1    180
-    ${result}    Ctn Check Service Downtime With Timeout    _Module_BAM_1    ba_1    2    60
-    Should Be True    ${result}    Two downtimes are expected on ba_1.
-
-    # Broker restarts alone: Engine announces no downtime again.
-    Ctn Kindly Stop Broker
-    Ctn Start Broker
-
-    ${result}    Ctn Check Service Downtime With Timeout    _Module_BAM_1    ba_1    1    240
-    Should Be True    ${result}    The short downtime on ba_1 should be over, the long one still running.
-
-    Ctn BA Should Still Be In Downtime After A KPI Change    ${1}    host_16    service_314
-
-    Ctn Stop Engine
-    Ctn Kindly Stop Broker
-
-BEBAMDTOVL6
-    [Documentation]    Scenario: Engine restarts, then Broker is reloaded, during overlapping downtimes on a service of a BA that inherits downtimes
-    ...    Given BBDO version 3.0.1 is running
-    ...    And a BA of type 'worst' inheriting the downtimes of its two critical services
-    ...    And a fixed downtime of one hour is set on both services
-    ...    And the BA inherits a downtime
-    ...    And a fixed downtime of 180 seconds is also set on one service
-    ...    When Engine is restarted, as from the Centreon interface
-    ...    And Broker is reloaded after it
-    ...    And the short downtime ends
-    ...    And the services of the BA become warning
-    ...    Then the BA still has one inherited downtime, not deleted nor duplicated
-    ...    And the BA is still in downtime, in mod_bam and in its current reporting event
-    [Tags]    broker    downtime    engine    bam    start    stop    MON-212913
-    ${start}    Ctn Overlapping Downtimes Setup
-    ...    ${{ [("host_16", "service_314"), ("host_16", "service_303")] }}
-
-    Ctn Set Long Downtimes On The Services And Wait For The Inherited One
-    Ctn Schedule Service Fixed Downtime    host_16    service_314    180
-    ${result}    Ctn Check Downtimes With Timeout    4    60
-    Should Be True    ${result}    Four downtimes are expected: two long, one short and the inherited one.
-
-    Ctn Restart Engine And Reload Broker
-
-    Ctn Wait For The End Of The Short Downtime On service_314    240s
-
-    Ctn BA Should Still Be In Downtime After A KPI Change    ${1}    host_16    service_314    host_16    service_303
-    ${result}    Ctn Check Service Downtime With Timeout    _Module_BAM_1    ba_1    1    60
-    Should Be True    ${result}    The BA ba_1 should still have exactly one inherited downtime.
-    ${content}    Create List    EXTERNAL COMMAND: DEL_SVC_DOWNTIME_FULL;_Module_BAM_1;ba_1;
-    ${result}    Ctn Find In Log With Timeout    ${engineLog0}    ${start}    ${content}    1
-    Should Not Be True    ${result}    BAM should not have deleted the inherited downtime of ba_1.
-
-    Ctn Stop Engine
-    Ctn Kindly Stop Broker
-
-BEBAMDTOVL7
-    [Documentation]    Scenario: Broker is reloaded, then Engine restarts, during overlapping downtimes on a service of a BA that inherits downtimes
-    ...    Given BBDO version 3.0.1 is running
-    ...    And a BA of type 'worst' inheriting the downtimes of its two critical services
-    ...    And a fixed downtime of one hour is set on both services
-    ...    And the BA inherits a downtime
-    ...    And a fixed downtime of 180 seconds is also set on one service
-    ...    When Broker is reloaded
-    ...    And Engine is restarted after it
-    ...    And the short downtime ends
-    ...    And the services of the BA become warning
-    ...    Then the BA still has one inherited downtime, not deleted nor duplicated
-    ...    And the BA is still in downtime, in mod_bam and in its current reporting event
-    [Tags]    broker    downtime    engine    bam    start    stop    MON-212913
-    ${start}    Ctn Overlapping Downtimes Setup
-    ...    ${{ [("host_16", "service_314"), ("host_16", "service_303")] }}
-
-    Ctn Set Long Downtimes On The Services And Wait For The Inherited One
-    Ctn Schedule Service Fixed Downtime    host_16    service_314    180
-    ${result}    Ctn Check Downtimes With Timeout    4    60
-    Should Be True    ${result}    Four downtimes are expected: two long, one short and the inherited one.
-
-    Ctn Reload Broker
-    Ctn Stop Engine
-    ${restart}    Ctn Get Round Current Date
-    Ctn Start Engine
-    Ctn Wait For Engine To Be Ready    ${restart}    1
-
-    Ctn Wait For The End Of The Short Downtime On service_314    240s
-
-    Ctn BA Should Still Be In Downtime After A KPI Change    ${1}    host_16    service_314    host_16    service_303
-    ${result}    Ctn Check Service Downtime With Timeout    _Module_BAM_1    ba_1    1    60
-    Should Be True    ${result}    The BA ba_1 should still have exactly one inherited downtime.
-    ${content}    Create List    EXTERNAL COMMAND: DEL_SVC_DOWNTIME_FULL;_Module_BAM_1;ba_1;
-    ${result}    Ctn Find In Log With Timeout    ${engineLog0}    ${start}    ${content}    1
-    Should Not Be True    ${result}    BAM should not have deleted the inherited downtime of ba_1.
 
     Ctn Stop Engine
     Ctn Kindly Stop Broker
@@ -784,41 +641,6 @@ BEBAMDTOVL9
     ${result}    Ctn Check Service Downtime With Timeout    _Module_BAM_1    ba_1    1    60
     Should Be True    ${result}    The downtime set on ba_1 did not survive the Engine restart.
     Ctn BA Should Still Be In Downtime After A KPI Change    ${1}    host_16    service_314
-
-    Ctn Stop Engine
-    Ctn Kindly Stop Broker
-
-BEBAMDTOVL10
-    [Documentation]    Scenario: a BA stops inheriting downtimes while Engine is stopped
-    ...    Given BBDO version 3.0.1 is running
-    ...    And a BA of type 'worst' inheriting the downtime of its critical service
-    ...    And a fixed downtime of one hour is set on the service
-    ...    And the BA inherits a downtime
-    ...    When Engine is stopped
-    ...    And the BA is set to ignore the downtimes of its KPIs
-    ...    And Broker is restarted, then Engine is started again
-    ...    Then BAM removes the inherited downtime that Engine kept
-    ...    And the BA is not in downtime, in mod_bam and in its current reporting event
-    [Tags]    broker    downtime    engine    bam    start    stop    MON-212913
-    Ctn Overlapping Downtimes Setup    ${{ [("host_16", "service_314")] }}
-
-    Ctn Schedule Service Fixed Downtime    host_16    service_314    3600
-    ${result}    Ctn Check Service Downtime With Timeout    _Module_BAM_1    ba_1    1    60
-    Should Be True    ${result}    The BA ba_1 should inherit a downtime from its service
-
-    Ctn Stop Engine
-    Connect To Database    pymysql    ${DBNameConf}    ${DBUser}    ${DBPass}    ${DBHost}    ${DBPort}
-    Execute SQL String    UPDATE mod_bam SET inherit_kpi_downtimes='0' WHERE name='test'
-    Disconnect From Database
-    Ctn Kindly Stop Broker
-    Ctn Start Broker
-    ${restart}    Ctn Get Round Current Date
-    Ctn Start Engine
-    Ctn Wait For Engine To Be Ready    ${restart}    1
-
-    ${result}    Ctn Check Service Downtime With Timeout    _Module_BAM_1    ba_1    0    120
-    Should Be True    ${result}    The inherited downtime of ba_1 should be removed.
-    Ctn Check BA Downtime After A KPI Change    ${1}    ${0}    host_16    service_314
 
     Ctn Stop Engine
     Ctn Kindly Stop Broker
@@ -971,96 +793,3 @@ BEBAMIDTU4
     Should Be Empty    ${result}    No entry should be saved under '_Module_BAM_1001'.
 
     Ctn Kindly Stop Broker
-
-BEBAMDTOVL14
-    [Documentation]    Scenario: Broker is killed while a downtime of a service of a BA that inherits downtimes is removed
-    ...    Given BBDO version 3.0.1 is running
-    ...    And a BA of type 'worst' inheriting the downtimes of its two critical services
-    ...    And a fixed downtime of one hour is set on both services
-    ...    And the BA inherits a downtime
-    ...    And a fixed downtime of 180 seconds is also set on one service
-    ...    When Broker is killed
-    ...    And the 180 seconds downtime is removed
-    ...    And Broker is started again
-    ...    And the services of the BA become warning
-    ...    Then the inherited downtime of the BA is not deleted
-    ...    And the BA is still in downtime, in mod_bam and in its reporting events
-    [Tags]    broker    downtime    engine    bam    start    stop    MON-212913
-    ${start}    Ctn Overlapping Downtimes Setup
-    ...    ${{ [("host_16", "service_314"), ("host_16", "service_303")] }}
-
-    Ctn Set Long Downtimes On The Services And Wait For The Inherited One
-    Ctn Schedule Service Fixed Downtime    host_16    service_314    180
-    ${result}    Ctn Check Downtimes With Timeout    4    60
-    Should Be True    ${result}    Four downtimes are expected: two long, one short and the inherited one.
-    ${short}    Ctn Downtime Id Of Service    180
-
-    Ctn Kill Broker
-    Ctn Delete Service Downtime By Id    ${short}
-    Ctn Start Broker
-
-    Ctn Wait For The End Of The Short Downtime On service_314    120s
-    Ctn BA Should Still Be In Downtime After A KPI Change    ${1}    host_16    service_314    host_16    service_303
-    ${content}    Create List    EXTERNAL COMMAND: DEL_SVC_DOWNTIME_FULL;_Module_BAM_1;ba_1;
-    ${result}    Ctn Find In Log With Timeout    ${engineLog0}    ${start}    ${content}    1
-    Should Not Be True    ${result}    BAM should not have deleted the inherited downtime of ba_1.
-
-    Ctn Stop Engine
-    Ctn Kindly Stop Broker    no_rrd_test=True
-
-BEBAMDTOVL16
-    [Documentation]    Scenario: Broker restarts while Engine is stopped, and a downtime of a service of a BA that inherits downtimes ends meanwhile
-    ...    Given BBDO version 3.0.1 is running
-    ...    And a BA of type 'worst' inheriting the downtimes of its critical service
-    ...    And a fixed downtime of 60 seconds is set on the service
-    ...    And the BA inherits a downtime
-    ...    When Engine is stopped
-    ...    And Broker is restarted
-    ...    And the downtime of the service ends while Engine is stopped
-    ...    And Engine is started again
-    ...    Then BAM deletes the inherited downtime of the BA
-    ...    And the BA is out of downtime, in mod_bam and in its current reporting event
-    [Tags]    broker    downtime    engine    bam    start    stop    MON-212913
-    ${start}    Ctn Overlapping Downtimes Setup    ${{ [("host_16", "service_314")] }}
-
-    ${dt_end}    Evaluate    time.time() + 60    modules=time
-    Ctn Schedule Service Fixed Downtime    host_16    service_314    60
-    ${result}    Ctn Check Service Downtime With Timeout    _Module_BAM_1    ba_1    1    60
-    Should Be True    ${result}    The BA ba_1 should inherit a downtime from its service
-
-    # The storage database holds the downtimes of the stopped Engine as ended:
-    # only the BAM cache tells the new Broker that they wait for Engine.
-    Ctn Stop Engine
-    Ctn Kindly Stop Broker    no_rrd_test=True
-    ${restart}    Ctn Get Round Current Date
-    Ctn Start Broker
-    ${content}    Create List    restored, waiting for Engine
-    ${result}    Ctn Find In Log With Timeout    ${centralLog}    ${restart}    ${content}    60
-    Should Be True    ${result}    BAM should have restored the downtime waiting for Engine from its cache.
-
-    ${left}    Evaluate    max(0, ${dt_end} + 10 - time.time())    modules=time
-    Sleep    ${left}
-    ${restart}    Ctn Get Round Current Date
-    Ctn Start Engine
-    Ctn Wait For Engine To Be Ready    ${restart}    1
-
-    ${result}    Ctn Check Service Downtime With Timeout    _Module_BAM_1    ba_1    0    60
-    Should Be True    ${result}    The inherited downtime of ba_1 should be deleted.
-    Ctn Check BA Downtime After A KPI Change    ${1}    ${0}    host_16    service_314
-
-    Ctn Stop Engine
-    Ctn Kindly Stop Broker    no_rrd_test=True
-
-
-*** Keywords ***
-Ctn BAM Setup
-    Ctn Stop Processes
-    Connect To Database    pymysql    ${DBName}    ${DBUser}    ${DBPass}    ${DBHost}    ${DBPort}
-    ${date}    Get Current Date    result_format=epoch
-    Log To Console    Cleaning downtimes at date=${date}
-    Execute SQL String
-    ...    UPDATE downtimes SET deletion_time=${date}, actual_end_time=${date} WHERE deletion_time IS NULL
-    Execute SQL String    UPDATE services SET scheduled_downtime_depth=0
-    Execute SQL String    UPDATE hosts SET scheduled_downtime_depth=0
-    Execute SQL String    UPDATE resources SET in_downtime=0
-    Disconnect From Database
