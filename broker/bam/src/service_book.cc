@@ -47,6 +47,8 @@ void service_book::listen(uint32_t host_id,
     it->second.state.service_id = service_id;
   }
   it->second.listeners.push_back(listnr);
+  if (_inherited_commands_suspended)
+    listnr->suspend_inherited_downtime_commands(true);
 }
 
 /**
@@ -406,6 +408,7 @@ void service_book::update(const std::shared_ptr<neb::pb_instance>& t,
  * @brief Suspend or resume the inherited downtime commands of all the BAs.
  */
 void service_book::_suspend_inherited_downtime_commands(bool suspended) {
+  _inherited_commands_suspended = suspended;
   for (auto& [key, ssl] : _book)
     for (auto l : ssl.listeners)
       l->suspend_inherited_downtime_commands(suspended);
