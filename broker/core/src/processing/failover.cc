@@ -237,6 +237,8 @@ void failover::_run() {
         set_last_connection_success(timestamp::now());
       }
       _update_status("");
+      /* A new stream gets its first update() before any event: some streams
+       * (BAM) only load their configuration there. */
       _update = true;
 
       // Buffering.
