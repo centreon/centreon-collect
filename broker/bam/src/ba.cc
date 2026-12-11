@@ -257,6 +257,92 @@ void ba::_recompute() {
 }
 
 /**
+ *  @brief Whether the BA is in inherited downtime: all its impacting KPIs are
+ *  in downtime and it inherits their downtimes.
+ */
+bool ba::has_inherited_downtime() const {
+  return _inherited_downtime && _inherited_downtime->obj().in_downtime();
+}
+
+/**
+ *  @brief First step after a reload of Broker, once the KPIs are applied:
+ *  compute again the inherited downtime of the BA, without any event nor
+ *  command, and tell its parents. The KPIs only tell the parents of their BA,
+ *  so a BA that starts or stops inheriting, or that lost its last KPI, would
+ *  otherwise wait for the next change of a KPI. The events and commands are
+ *  published afterwards by publish_after_reload(), once all the BAs are
+ *  computed.
+ */
+void ba::compute_after_reload() {
+  if (_dt_behaviour == configuration::ba::dt_inherit)
+    _compute_inherited_downtime(nullptr);
+  else if (_inherited_downtime)
+    _remove_inherited_downtime(nullptr);
+  notify_parents_of_change(nullptr);
+}
+
+/**
+ *  @brief Last step after a reload of Broker: publish what changed for the BA
+ *  during the reload, now that all the BAs are computed.
+ *  - the inherited downtime, if it is not the one Engine has;
+ *  - the BA status and event, if its state or its downtime is not the one of
+ *    its current event. The new event starts at the reload, not at the start
+ *    of the current one, that it would replace in the reporting.
+ *
+ *  @param engine_has_inherited_downtime  Whether Engine has an inherited
+ *                                        downtime on the BA before the reload.
+ *  @param now                            Date of the reload.
+ *  @param visitor                        Visitor that will receive events and
+ *                                        commands.
+ */
+void ba::publish_after_reload(bool engine_has_inherited_downtime,
+                              timestamp now,
+                              io::stream& visitor) {
+  bool inherited = has_inherited_downtime();
+  if (inherited != engine_has_inherited_downtime &&
+      !_inherited_commands_suspended) {
+    SPDLOG_LOGGER_DEBUG(_logger,
+                        "BAM: BA {} '{}': inherited downtime {} after reload",
+                        _id, _name, inherited ? "set" : "removed");
+    _send_inherited_downtime(inherited, &visitor);
+  }
+
+  if (!_event || _event_outdated()) {
+    SPDLOG_LOGGER_DEBUG(_logger,
+                        "BAM: BA {} '{}': state or downtime changed by reload",
+                        _id, _name);
+    _last_kpi_update = std::max(_last_kpi_update, now);
+    visit(&visitor);
+  }
+}
+
+/**
+ *  @brief Whether the state or the downtime of the BA is no longer the one of
+ *  its current event, which must exist.
+ */
+bool ba::_event_outdated() const {
+  return _in_downtime != _event->obj().in_downtime() ||
+         com::centreon::broker::State(get_state_hard()) !=
+             _event->obj().status();
+}
+
+/**
+ *  @brief Ask Engine to set (in_downtime) or remove the inherited downtime of
+ *  the BA. The caller checks whether the commands are suspended.
+ *
+ *  @param in_downtime  True to set the downtime, false to remove it.
+ *  @param visitor      Visitor that will receive the command, may be null.
+ */
+void ba::_send_inherited_downtime(bool in_downtime, io::stream* visitor) const {
+  if (!visitor)
+    return;
+  auto dwn = std::make_shared<pb_inherited_downtime>();
+  dwn->mut_obj().set_ba_id(_id);
+  dwn->mut_obj().set_in_downtime(in_downtime);
+  visitor->write(dwn);
+}
+
+/**
  *  Visit BA.
  *
  *  @param[out] visitor  Visitor that will receive BA status and events.
@@ -277,9 +363,7 @@ void ba::visit(io::stream* visitor) {
       _open_new_event(visitor, hard_state);
     }
     // If state changed, close event and open a new one.
-    else if (_in_downtime != _event->obj().in_downtime() ||
-             com::centreon::broker::State(hard_state) !=
-                 _event->obj().status()) {
+    else if (_event_outdated()) {
       SPDLOG_LOGGER_TRACE(
           _logger,
           "BAM: ba current event needs update? downtime?: {}, state?: {} ; "
@@ -360,23 +444,15 @@ void ba::reconcile_inherited_downtime(size_t engine_bam_downtimes,
     _inherited_downtime.reset();
     _update_in_downtime();
   }
-  bool wanted = _inherited_downtime && _inherited_downtime->obj().in_downtime();
+  bool wanted = has_inherited_downtime();
   SPDLOG_LOGGER_DEBUG(_logger,
                       "BAM: BA {} reconciles its inherited downtime: wanted "
                       "{}, announced by Engine {} time(s)",
                       _id, wanted, engine_bam_downtimes);
-  if (!visitor)
-    return;
-  auto command = [this, visitor](bool in_downtime) {
-    auto dwn = std::make_shared<pb_inherited_downtime>();
-    dwn->mut_obj().set_ba_id(_id);
-    dwn->mut_obj().set_in_downtime(in_downtime);
-    visitor->write(dwn);
-  };
   if (engine_bam_downtimes > 0 && (!wanted || engine_bam_downtimes > 1))
-    command(false);
+    _send_inherited_downtime(false, visitor);
   if (wanted && engine_bam_downtimes != 1)
-    command(true);
+    _send_inherited_downtime(true, visitor);
 }
 
 /**
@@ -386,9 +462,7 @@ void ba::reconcile_inherited_downtime(size_t engine_bam_downtimes,
  *  @return True if the state changed.
  */
 bool ba::_update_in_downtime() {
-  bool in_downtime =
-      _own_downtime ||
-      (_inherited_downtime && _inherited_downtime->obj().in_downtime());
+  bool in_downtime = _own_downtime || has_inherited_downtime();
   if (in_downtime == _in_downtime)
     return false;
   SPDLOG_LOGGER_TRACE(_logger, "ba {}: in downtime from {} to {}", _id,
@@ -523,25 +597,32 @@ void ba::_compute_inherited_downtime(io::stream* visitor) {
                         "ba: inherited downtime computation downtime true");
     _update_in_downtime();
 
-    if (visitor && !_inherited_commands_suspended)
-      visitor->write(
-          std::make_shared<pb_inherited_downtime>(_inherited_downtime->obj()));
+    if (!_inherited_commands_suspended)
+      _send_inherited_downtime(true, visitor);
   }
   // Case 2: state ok or not every kpi in downtime, actual downtime.
   //         Remove the downtime.
   else if ((s_ok || !every_kpi_in_downtime) && _inherited_downtime) {
-    _inherited_downtime->mut_obj().set_in_downtime(false);
     SPDLOG_LOGGER_TRACE(_logger,
                         "ba: inherited downtime computation downtime false");
-
-    if (visitor && !_inherited_commands_suspended)
-      visitor->write(std::move(_inherited_downtime));
-    _inherited_downtime.reset();
-    _update_in_downtime();
+    _remove_inherited_downtime(visitor);
   } else
     SPDLOG_LOGGER_TRACE(
         _logger, "ba: inherited downtime computation downtime not changed ({})",
         _in_downtime);
+}
+
+/**
+ *  @brief Remove the inherited downtime of the BA, which must exist, and ask
+ *  Engine to remove it unless the commands are suspended.
+ *
+ *  @param visitor  Visitor that will receive the command.
+ */
+void ba::_remove_inherited_downtime(io::stream* visitor) {
+  if (!_inherited_commands_suspended)
+    _send_inherited_downtime(false, visitor);
+  _inherited_downtime.reset();
+  _update_in_downtime();
 }
 
 std::shared_ptr<io::data> ba::_generate_virtual_service_status() const {

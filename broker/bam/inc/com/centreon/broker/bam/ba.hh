@@ -58,6 +58,9 @@ class ba : public computable, public service_listener {
                        com::centreon::broker::bam::state service_hard_state);
   void _compute_inherited_downtime(io::stream* visitor);
   bool _update_in_downtime();
+  void _remove_inherited_downtime(io::stream* visitor);
+  void _send_inherited_downtime(bool in_downtime, io::stream* visitor) const;
+  bool _event_outdated() const;
   void _commit_initial_events(io::stream* visitor);
 
   /* Resets the computed values as for a BA without KPI. Called only by
@@ -144,6 +147,11 @@ class ba : public computable, public service_listener {
   void set_name(std::string const& name);
   void set_valid(bool valid);
   void set_downtime_behaviour(configuration::ba::downtime_behaviour value);
+  bool has_inherited_downtime() const;
+  void compute_after_reload();
+  void publish_after_reload(bool engine_has_inherited_downtime,
+                            timestamp now,
+                            io::stream& visitor);
   void set_state_source(configuration::ba::state_source source);
   void visit(io::stream* visitor);
   void downtime_update(bool in_downtime,

@@ -338,6 +338,44 @@ void applier::ba::_internal_copy(applier::ba const& other) {
 }
 
 /**
+ *  @brief The BAs with an inherited downtime, that is, the BAs on which
+ *  Engine was asked to set one. Taken at the start of a reload, before any BA
+ *  is removed: a BA whose type changes is created again with the same id.
+ *
+ *  @return The ids of these BAs.
+ */
+absl::flat_hash_set<uint32_t> applier::ba::bas_with_inherited_downtime() const {
+  absl::flat_hash_set<uint32_t> retval;
+  for (const auto& [id, content] : _applied)
+    if (content.obj->has_inherited_downtime())
+      retval.insert(id);
+  return retval;
+}
+
+/**
+ *  @brief End of a reload of Broker, once the KPIs are applied (see section 10
+ *  of doc/broker/bam-inherited-downtimes-en.md):
+ *  - all the BAs are computed again, silently;
+ *  - each BA publishes what differs from before the reload, once.
+ *
+ *  @param engine_inherited_downtimes  The BAs with an inherited downtime
+ *                                     before the reload
+ *                                     (bas_with_inherited_downtime()).
+ *  @param visitor                     Visitor that will receive events and
+ *                                     commands.
+ */
+void applier::ba::finish_reload(
+    const absl::flat_hash_set<uint32_t>& engine_inherited_downtimes,
+    io::stream& visitor) {
+  for (auto& [id, content] : _applied)
+    content.obj->compute_after_reload();
+  timestamp now = timestamp::now();
+  for (auto& [id, content] : _applied)
+    content.obj->publish_after_reload(engine_inherited_downtimes.contains(id),
+                                      now, visitor);
+}
+
+/**
  *  Create new BA object.
  *
  *  @param[in] cfg BA configuration.
