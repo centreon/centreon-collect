@@ -58,15 +58,16 @@ class ba {
                                             uint32_t host_id,
                                             uint32_t service_id,
                                             bool in_downtime = false);
-  std::shared_ptr<neb::pb_service> _ba_pb_service(uint32_t ba_id,
-                                                  uint32_t host_id,
-                                                  const std::string& ba_name,
-                                                  const std::string& host_name,
-                                                  uint32_t service_id,
-                                                  uint32_t icon_id = 0,
-                                                  const std::string& icon_image = "",
-                                                  const std::string& icon_image_alt = "",
-                                                  bool in_downtime = false);
+  std::shared_ptr<neb::pb_service> _ba_pb_service(
+      uint32_t ba_id,
+      uint32_t host_id,
+      const std::string& ba_name,
+      const std::string& host_name,
+      uint32_t service_id,
+      uint32_t icon_id = 0,
+      const std::string& icon_image = "",
+      const std::string& icon_image_alt = "",
+      bool in_downtime = false);
   void _internal_copy(ba const& other);
   std::shared_ptr<bam::ba> _new_ba(configuration::ba const& cfg,
                                    service_book& book);
