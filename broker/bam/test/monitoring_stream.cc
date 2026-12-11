@@ -19,11 +19,13 @@
 #include "com/centreon/broker/bam/monitoring_stream.hh"
 
 #include <gtest/gtest.h>
+#include <fstream>
 
 #include "bbdo/bam/ba_status.hh"
 #include "com/centreon/broker/config/applier/init.hh"
 #include "com/centreon/broker/multiplexing/engine.hh"
 #include "com/centreon/broker/neb/acknowledgement.hh"
+#include "com/centreon/broker/persistent_cache.hh"
 #include "common/log_v2/log_v2.hh"
 
 using log_v2 = com::centreon::common::log_v2::log_v2;
@@ -51,6 +53,8 @@ TEST_F(BamMonitoringStream, WriteKpi) {
 
   ASSERT_NO_THROW(ms.reset(new monitoring_stream(
       "", cfg, storage, cache, log_v2::instance().get(log_v2::BAM))));
+  /* As the failover does once it opened the stream. */
+  ASSERT_NO_THROW(ms->update());
 
   std::shared_ptr<pb_kpi_status> st{std::make_shared<pb_kpi_status>()};
   st->mut_obj().set_kpi_id(1);
@@ -69,6 +73,8 @@ TEST_F(BamMonitoringStream, WriteBA) {
 
   ASSERT_NO_THROW(ms.reset(new monitoring_stream(
       "", cfg, storage, cache, log_v2::instance().get(log_v2::BAM))));
+  /* As the failover does once it opened the stream. */
+  ASSERT_NO_THROW(ms->update());
 
   std::shared_ptr<ba_status> st{std::make_shared<ba_status>(ba_status())};
 
@@ -86,6 +92,8 @@ TEST_F(BamMonitoringStream, WorkWithNoPendigMysqlRequest) {
 
   ASSERT_NO_THROW(ms.reset(new monitoring_stream(
       "", cfg, storage, cache, log_v2::instance().get(log_v2::BAM))));
+  /* As the failover does once it opened the stream. */
+  ASSERT_NO_THROW(ms->update());
 
   std::shared_ptr<ba_status> st{std::make_shared<ba_status>(ba_status())};
 
@@ -108,6 +116,8 @@ TEST_F(BamMonitoringStream, WorkWithPendigMysqlRequest) {
 
   ASSERT_NO_THROW(ms.reset(new monitoring_stream(
       "", cfg, storage, cache, log_v2::instance().get(log_v2::BAM))));
+  /* As the failover does once it opened the stream. */
+  ASSERT_NO_THROW(ms->update());
 
   std::shared_ptr<ba_status> st{std::make_shared<ba_status>(ba_status())};
 
@@ -125,4 +135,35 @@ TEST_F(BamMonitoringStream, WorkWithPendigMysqlRequest) {
     ASSERT_EQ(ms->write(std::static_pointer_cast<io::data>(dt)), 0);
   }
   ASSERT_EQ(ms->write(std::static_pointer_cast<io::data>(dt)), 50);
+}
+
+/* A stream destroyed before its first update() succeeded (configuration
+ * error, stop of cbd during the opening) has not read the cache: it must not
+ * replace it by its empty state. */
+TEST_F(BamMonitoringStream, NoFirstUpdateKeepsTheCache) {
+  database_config cfg("MySQL", "127.0.0.1", "", 3306, db_user, db_password,
+                      "centreon");
+  database_config storage("MySQL", "127.0.0.1", "", 3306, db_user, db_password,
+                          "centreon_storage");
+  const std::string cache_file("/tmp/bam_monitoring_stream_test_cache");
+  const std::string content("the cache of the previous stream");
+  {
+    std::ofstream ofs(cache_file, std::ios::binary | std::ios::trunc);
+    ofs << content;
+  }
+  auto cache = std::make_shared<persistent_cache>(
+      cache_file, log_v2::instance().get(log_v2::BAM));
+  std::unique_ptr<monitoring_stream> ms;
+  ASSERT_NO_THROW(ms.reset(new monitoring_stream(
+      "", cfg, storage, cache, log_v2::instance().get(log_v2::BAM))));
+  /* No update(): the stream is destroyed right after its opening. */
+  ms.reset();
+  cache.reset();
+
+  std::ifstream ifs(cache_file, std::ios::binary);
+  std::string after((std::istreambuf_iterator<char>(ifs)),
+                    std::istreambuf_iterator<char>());
+  EXPECT_EQ(after, content) << "the cache was written by a stream that did "
+                               "not read it";
+  ::remove(cache_file.c_str());
 }
