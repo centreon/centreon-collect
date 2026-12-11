@@ -64,6 +64,16 @@ class agent_impl_base : public std::enable_shared_from_this<agent_impl_base> {
       ABSL_GUARDED_BY(*_instances_m);
   static absl::btree_set<std::shared_ptr<agent_impl_base>>*
       _no_configured_instance ABSL_GUARDED_BY(*_instances_m);
+  // event handler state forced by an external command, empty until the first
+  // ENABLE_EVENT_HANDLERS / DISABLE_EVENT_HANDLERS
+  static std::optional<bool> _event_handler_enabled
+      ABSL_GUARDED_BY(*_instances_m);
+  using host_serv_event_enabled = absl::flat_hash_map<
+      std::pair<uint64_t /*host_id*/, uint64_t /*serv_id == 0 for host*/>,
+      bool>;
+  static host_serv_event_enabled _serv_event_enabled
+      ABSL_GUARDED_BY(*_instances_m);
+
   static absl::Mutex* _instances_m;
 
  protected:
@@ -72,6 +82,42 @@ class agent_impl_base : public std::enable_shared_from_this<agent_impl_base> {
   void _on_done();
 
   virtual void _force_check(uint64_t host_id, uint64_t serv_id) = 0;
+
+  /**
+   * @brief send an EnableEventHandler message to the agent of this connection
+   *
+   * @param host_id host of the object, 0 with service_id 0 for the global switch
+   * @param service_id service of the object, 0 for a host
+   * @param enable true to enable event handlers, false to disable them
+   */
+  virtual void _enable_event_handler(uint64_t host_id,
+                                     uint64_t service_id,
+                                     bool enable) = 0;
+
+  /**
+   * @brief get the event handler state set by the last
+   * ENABLE_EVENT_HANDLERS / DISABLE_EVENT_HANDLERS external command
+   * Must not be called with _instances_m held
+   *
+   * @return std::optional<bool> empty if no such command was received since
+   * engine start, so the enable_event_handlers of the configuration applies
+   */
+  static std::optional<bool> _is_event_handler_enabled()
+      ABSL_LOCKS_EXCLUDED(*_instances_m) {
+    absl::MutexLock l(*_instances_m);
+    return _event_handler_enabled;
+  }
+
+  static std::optional<bool> _is_event_handler_enabled(uint64_t host_id,
+                                                       uint64_t service_id)
+      ABSL_LOCKS_EXCLUDED(*_instances_m) {
+    absl::MutexLock l(*_instances_m);
+    auto forced = _serv_event_enabled.find({host_id, service_id});
+    if (forced == _serv_event_enabled.end()) {
+      return {};
+    }
+    return forced->second;
+  }
 
   template <typename applier>
   static void _apply_to_all(applier&& apply);
@@ -84,6 +130,17 @@ class agent_impl_base : public std::enable_shared_from_this<agent_impl_base> {
   virtual void shutdown() = 0;
 
   static void force_check(uint64_t host_id, uint64_t serv_id);
+
+  static size_t enable_event_handler(uint64_t host_id,
+                                     uint64_t service_id,
+                                     bool enable)
+      ABSL_LOCKS_EXCLUDED(*_instances_m);
+
+  static void reset_event_handler() ABSL_LOCKS_EXCLUDED(*_instances_m) {
+    absl::MutexLock l(*_instances_m);
+    _event_handler_enabled.reset();
+    _serv_event_enabled.clear();
+  }
 
   static void all_agent_calc_and_send_config_if_needed(
       const agent_config::pointer& new_conf);
@@ -168,6 +225,10 @@ class agent_impl : public bireactor_class, public agent_impl_base {
 
   void _force_check(uint64_t host_id, uint64_t serv_id) override;
 
+  void _enable_event_handler(uint64_t host_id,
+                             uint64_t service_id,
+                             bool enable) override;
+
  public:
   agent_impl(const std::shared_ptr<boost::asio::io_context>& io_context,
              const std::string_view class_name,
@@ -224,6 +285,32 @@ class agent_impl : public bireactor_class, public agent_impl_base {
 
   static void shutdown_all();
 };
+
+namespace detail {
+/**
+ * @brief add a service to the configuration sent to an agent
+ * With encrypt_credentials and a credentials key, the command line and the
+ * event handler command lines are sent encrypt::-prefixed
+ * @return false if the command line is empty
+ */
+bool add_command_to_agent_conf(const std::string& cmd_name,
+                               const std::string& cmd_line,
+                               const std::string& service,
+                               uint64_t host_id,
+                               uint64_t service_id,
+                               uint32_t check_interval,
+                               uint32_t retry_interval,
+                               uint32_t max_attempts,
+                               const std::string& check_period_name,
+                               const std::string& timezone,
+                               const std::string& global_event_handler,
+                               const std::string& event_handler,
+                               bool event_handler_enable,
+                               com::centreon::agent::AgentConfiguration* cnf,
+                               const std::shared_ptr<spdlog::logger>& logger,
+                               const std::string& peer,
+                               bool encrypt_credentials);
+}  // namespace detail
 
 }  // namespace com::centreon::engine::modules::opentelemetry::centreon_agent
 

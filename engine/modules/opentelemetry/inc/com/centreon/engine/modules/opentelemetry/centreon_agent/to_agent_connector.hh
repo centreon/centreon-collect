@@ -50,6 +50,10 @@ class to_agent_connector
 
   agent_stat::pointer _stats;
 
+ protected:
+  // delay before a reconnection after a failure
+  std::chrono::milliseconds _reconnect_delay = std::chrono::seconds(10);
+
  public:
   to_agent_connector(const grpc_config::pointer& agent_endpoint_conf,
                      const std::shared_ptr<boost::asio::io_context>& io_context,

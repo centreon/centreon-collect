@@ -640,3 +640,22 @@ TEST_F(process_test, encryption) {
   EXPECT_EQ(std::string_view(cmd.get_c_args()[2]), "99 9 9");
   EXPECT_EQ(cmd.get_c_args()[3], nullptr);
 }
+
+TEST_F(process_test, dump_shows_plain_args) {
+  process_args cmd("/usr/bin/echo a b");
+  EXPECT_EQ(fmt::format("{}", cmd), R"(["/usr/bin/echo", "a", "b", ])");
+}
+
+// arguments may hold credentials: once encrypted, dump shows the executable
+// only, even while the arguments are decrypted for start_process
+TEST_F(process_test, dump_masks_encrypted_args) {
+  crypto::aes256 crypt("SGVsbG8gd29ybGQsIGRvZywgY2F0LCBwdXBwaWVzLgo=",
+                       "U2FsdA==");
+  process_args cmd("/usr/bin/echo secret1 secret2");
+  cmd.encrypt_args(crypt);
+  cmd.clear_unencrypted_args();
+  EXPECT_EQ(fmt::format("{}", cmd), R"(["/usr/bin/echo", ***, ***, ])");
+
+  cmd.decrypt_args(crypt);
+  EXPECT_EQ(fmt::format("{}", cmd), R"(["/usr/bin/echo", ***, ***, ])");
+}
