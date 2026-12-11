@@ -190,7 +190,7 @@ void failover::_run() {
 
   auto on_exception_handler = [&]() {
     if (_stream) {
-      int32_t ack_events;
+      int32_t ack_events = 0;
       try {
         ack_events = _stream->stop();
       } catch (const std::exception& e) {
@@ -310,10 +310,9 @@ void failover::_run() {
         assert(!log_v2::instance().not_threadsafe_configuration());
 
         // Check for update.
-        if (_update) {
+        if (_update.exchange(false)) {
           std::lock_guard<std::timed_mutex> stream_lock(_stream_m);
           _stream->update();
-          _update = false;
         }
 
         // Filling stats
@@ -478,7 +477,7 @@ void failover::_run() {
       std::lock_guard<std::timed_mutex> stream_lock(_stream_m);
       if (_stream) {
         // If ack_events is not zero, then we will store data twice
-        int32_t ack_events;
+        int32_t ack_events = 0;
         try {
           ack_events = _stream->stop();
         } catch (const std::exception& e) {
@@ -505,7 +504,7 @@ void failover::_run() {
   {
     std::lock_guard<std::timed_mutex> stream_lock(_stream_m);
     if (_stream) {
-      int32_t ack_events;
+      int32_t ack_events = 0;
       try {
         ack_events = _stream->stop();
       } catch (const std::exception& e) {
