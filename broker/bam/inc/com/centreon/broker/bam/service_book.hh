@@ -109,6 +109,10 @@ class service_book {
                              uint64_t /* downtime id */>>
       _by_end;
   absl::flat_hash_map<uint64_t, instance_info> _instances;
+  /* The inherited downtime commands are suspended (central Engine stopped or
+   * announcing its downtimes again): also given to the listeners added
+   * meanwhile, a BA created by a reload for example. */
+  bool _inherited_commands_suspended = false;
 
   instance_state _instance_state(uint64_t instance_id) const;
   void _suspend_inherited_downtime_commands(bool suspended);

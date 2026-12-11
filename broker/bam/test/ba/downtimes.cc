@@ -703,3 +703,43 @@ TEST_F(BamDowntimesReload, ReloadOfTheTypeOfABaKeepsItsOwnDowntime) {
   EXPECT_TRUE(_applier->find_ba(1)->in_downtime())
       << "the downtime set on the BA still runs";
 }
+
+/* The central Engine is stopped: the inherited downtime commands are
+ * suspended until it announces its downtimes again. A BA created by a reload
+ * meanwhile is suspended too. */
+TEST_F(BamDowntimesReload, ReloadWhileEngineIsStoppedSendsNoCommand) {
+  time_t now = time(nullptr);
+  _applier->apply(*make_state(0, false));
+  auto& book = _applier->book_service();
+  book.update(status(svc_host, svc_service, 2, now - 100), _visitor.get());
+  book.update(pb_dt(1, svc_host, svc_service, now - 90), _visitor.get());
+  ASSERT_TRUE(_applier->find_ba(1)->in_downtime()) << "precondition";
+
+  auto stopped = std::make_shared<neb::pb_instance>();
+  stopped->mut_obj().set_instance_id(
+      config::applier::state::instance().poller_id());
+  stopped->mut_obj().set_running(false);
+  book.update(stopped, _visitor.get());
+
+  /* Reload: a new BA 2, inheriting the downtimes of another service. */
+  auto s = make_state(2, true);
+  bam::configuration::ba other(2, "ba_2", "_Module_BAM_1",
+                               bam::configuration::ba::state_source_worst, 0, 0,
+                               bam::configuration::ba::dt_inherit);
+  other.set_host_id(ba_host);
+  other.set_service_id(ba_service + 1);
+  s->get_bas().insert({2, other});
+  s->get_kpis().insert(
+      {2, bam::configuration::kpi(2, 1, svc_host, svc_service + 1, 2, 0, 0, 0,
+                                  0, false, false, false, false, 50, 100, 0,
+                                  "service 2")});
+  size_t before_reload = _visitor->queue().size();
+  _applier->reload(*s, *_visitor);
+  /* Its service becomes critical and enters downtime. */
+  book.update(status(svc_host, svc_service + 1, 2, now - 5), _visitor.get());
+  book.update(pb_dt(3, svc_host, svc_service + 1, now - 4), _visitor.get());
+
+  EXPECT_TRUE(_applier->find_ba(2)->in_downtime());
+  EXPECT_TRUE(idt_commands(2, before_reload).empty())
+      << "no command while the central Engine is stopped";
+}
