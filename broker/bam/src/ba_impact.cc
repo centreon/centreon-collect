@@ -231,22 +231,15 @@ std::string ba_impact::get_perfdata() const {
 }
 
 /**
- *  @brief Recompute all impacts.
- *
- *  This method was created to prevent the real values to derive to
- *  much from their true value due to the caching system.
+ *  @brief Put the levels and the downtime impacts back to the ones of a BA
+ *  without impact, before ba::_recompute() applies them all again.
  */
-void ba_impact::_recompute() {
-  _acknowledgement_count = 0.0;
+void ba_impact::_reset_computed_values() {
+  _recompute_count = 0;
   _downtime_hard = 0.0;
   _downtime_soft = 0.0;
   _level_hard = 100.0;
   _level_soft = 100.0;
-  for (std::unordered_map<kpi*, impact_info>::iterator it = _impacts.begin(),
-                                                       end = _impacts.end();
-       it != end; ++it)
-    _apply_impact(it->first, it->second);
-  _recompute_count = 0;
 }
 
 std::shared_ptr<pb_ba_status> ba_impact::_generate_ba_status(

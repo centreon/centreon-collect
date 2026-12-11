@@ -95,6 +95,14 @@ state ba_worst::get_state_soft() const {
 }
 
 /**
+ *  @brief Put the computed states back to the ones of a BA without impact,
+ *  before ba::_recompute() applies them all again.
+ */
+void ba_worst::_reset_computed_values() {
+  _computed_soft_state = _computed_hard_state = state_ok;
+}
+
+/**
  *  Apply some impact.
  *
  *  @param[in] impact Impact information.
