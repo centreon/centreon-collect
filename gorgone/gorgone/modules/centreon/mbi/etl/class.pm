@@ -31,6 +31,7 @@ use gorgone::class::http::http;
 use XML::LibXML::Simple;
 use JSON::XS;
 use gorgone::modules::centreon::mbi::libs::Messages;
+use gorgone::modules::centreon::mbi::libs::EngineSelection;
 use gorgone::modules::centreon::mbi::etl::import::main;
 use gorgone::modules::centreon::mbi::etl::event::main;
 use gorgone::modules::centreon::mbi::etl::perfdata::main;
@@ -653,6 +654,12 @@ sub check_basic_options {
     }
 }
 
+sub check_engine_selection {
+    my ($self, %options) = @_;
+
+    gorgone::modules::centreon::mbi::libs::EngineSelection::check_perl_selected(prefix => '[SCHEDULER]', refused => 'run');
+}
+
 sub action_centreonmbietlrun {
     my ($self, %options) = @_;
 
@@ -665,6 +672,9 @@ sub action_centreonmbietlrun {
         $self->{run}->{token} = $options{token};
         $self->{run}->{messages} = gorgone::modules::centreon::mbi::libs::Messages->new();
 
+        # When the Java ETL engine is selected, it replaces this ETL: never run both on the same
+        # reporting database, whoever sends the request.
+        $self->check_engine_selection();
         $self->check_basic_options(%{$options{data}->{content}});
 
         $self->{run}->{schedule} = {
@@ -713,6 +723,9 @@ sub action_centreonmbietlrun {
         $self->planning();
         $self->run_etl();
     } catch {
+        # runko only answers the caller: keep the reason in gorgoned.log too.
+        (my $error = $_) =~ s/\s+$//;
+        $self->{logger}->writeLogError('[mbi-etl] ' . $error);
         $self->runko(msg => $_);
         $self->reset();
     };
