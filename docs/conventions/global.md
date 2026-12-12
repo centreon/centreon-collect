@@ -52,6 +52,7 @@ Types imposed by a third-party API (gRPC reactors, protobuf messages) keep the A
 ## Errors and logging
 
 - Throw `com::centreon::exceptions::msg_fmt` (`clib/inc/com/centreon/exceptions/msg_fmt.hh`) with a message that names the object concerned (service, command, peer, file). Catch `const std::exception&`.
+- `throw` is an expression, not a function: write `throw msg_fmt(...)`, never `throw(msg_fmt(...))`.
 - An exception never escapes an asynchronous handler or a thread: it becomes a result, a status or a log line.
 - Log with spdlog through the logger the component provides (`SPDLOG_LOGGER_<LEVEL>(logger, ...)`), with `fmt` placeholders. Messages emitted per check, per event or per message are DEBUG or TRACE. Every message names its subject so that support can grep it.
 - Never log a secret: passwords, tokens, keys, decrypted command lines.
