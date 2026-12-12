@@ -33,7 +33,9 @@
 #include "com/centreon/engine/downtimes/downtime_manager.hh"
 #include "com/centreon/engine/globals.hh"
 #include "com/centreon/engine/logging/logger.hh"
-#include "com/centreon/engine/macros.hh"
+#include "com/centreon/engine/host.hh"
+#include "com/centreon/engine/statusdata.hh"
+#include "engine/macros/macro_context.hh"
 #include "com/centreon/engine/statusdata.hh"
 
 using namespace com::centreon;

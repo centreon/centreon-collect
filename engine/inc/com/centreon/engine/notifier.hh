@@ -27,11 +27,11 @@
 #include "com/centreon/engine/dependency.hh"
 #include "common.hh"
 
-class nagios_macros;
 namespace com::centreon::engine {
 // Forward declarations
 class escalation;
 class contact;
+class macro_context;
 class timeperiod;
 class notification;
 
@@ -199,8 +199,7 @@ class notifier : public checkable {
 
   void set_current_notification_id(uint64_t id) noexcept;
   uint64_t get_current_notification_id() const noexcept;
-  virtual void grab_macros_r(nagios_macros* mac) = 0;
-  virtual int notify_contact(nagios_macros* mac,
+  virtual int notify_contact(macro_context& mac,
                              contact* cntct,
                              reason_type type,
                              std::string const& not_author,
@@ -279,6 +278,11 @@ class notifier : public checkable {
   contactgroup_map& get_contactgroups() noexcept;
   const contactgroup_map& get_contactgroups() const noexcept;
   void resolve(uint32_t& w, uint32_t& e);
+  /* Incremented each time the contacts of the notifiers may change: when a
+   * notifier is wired, leaves host::hosts or service::services, is destroyed,
+   * or when the members of a contactgroup change. contact keeps raw pointers
+   * on the notifiers and reads them only while this version is unchanged. */
+  static uint64_t contacts_version;
   std::array<int, MAX_STATE_HISTORY_ENTRIES> const& get_state_history() const;
   std::array<int, MAX_STATE_HISTORY_ENTRIES>& get_state_history();
   std::array<std::unique_ptr<notification>, 6> const&
@@ -361,8 +365,5 @@ class notifier : public checkable {
 };
 
 }  // namespace com::centreon::engine
-
-bool is_contact_for_notifier(com::centreon::engine::notifier* notif,
-                             com::centreon::engine::contact* cntct);
 
 #endif  // !CCE_NOTIFIER_HH

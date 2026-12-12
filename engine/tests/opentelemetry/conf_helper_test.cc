@@ -17,6 +17,7 @@
  */
 #include <gtest/gtest.h>
 
+#include "com/centreon/engine/contact.hh"
 #include "com/centreon/engine/host.hh"
 #include "com/centreon/engine/service.hh"
 
@@ -25,7 +26,7 @@
 #include "com/centreon/engine/configuration/applier/host.hh"
 #include "com/centreon/engine/configuration/applier/service.hh"
 #include "com/centreon/engine/configuration/whitelist.hh"
-#include "com/centreon/engine/macros.hh"
+#include "engine/macros/process.hh"
 
 #include "com/centreon/engine/modules/opentelemetry/conf_helper.hh"
 
@@ -170,8 +171,6 @@ class conf_helper_test : public TestEngine {
   }
 
   void TearDown() override {
-    global_host_event_handler_ptr = nullptr;
-    global_service_event_handler_ptr = nullptr;
     deinit_config_state();
   }
 
@@ -188,13 +187,10 @@ class conf_helper_test : public TestEngine {
 
   /**
    * @brief set the event handler command pointers as the appliers do when
-   * they resolve the configuration
+   * they resolve the configuration (the global event handlers are looked up
+   * when they are used)
    */
   static void resolve_event_handlers() {
-    global_host_event_handler_ptr =
-        find_event_handler_command(pb_config.global_host_event_handler());
-    global_service_event_handler_ptr =
-        find_event_handler_command(pb_config.global_service_event_handler());
     for (auto& [_, hst] : host::hosts) {
       hst->set_event_handler_ptr(
           find_event_handler_command(hst->event_handler()));
@@ -892,8 +888,8 @@ TEST_F(conf_helper_test, whitelist_cache_contains_event_handlers) {
 
 /**
  * @brief the state macros kept for the agent stay kept only while the event
- * handlers of an agent are built: once done, Engine expands them again in its
- * own commands
+ * handlers of an agent are built (each object gets its own macros context):
+ * once done, Engine expands them again in its own commands
  */
 TEST_F(conf_helper_test, state_macros_kept_for_agent_only) {
   pb_config.set_enable_event_handlers(true);
@@ -915,14 +911,9 @@ TEST_F(conf_helper_test, state_macros_kept_for_agent_only) {
   get_otel_commands("test_host", true, std::move(recorder), cache,
                     spdlog::default_logger());
 
-  nagios_macros* mac = get_global_macros();
-  EXPECT_TRUE(mac->kept_macros.empty());
-
   svc->set_current_state(service::state_critical);
-  grab_host_macros_r(mac, hst.get());
-  grab_service_macros_r(mac, svc.get());
-  std::string expanded;
-  process_macros_r(mac, "$SERVICESTATE$", expanded, 0);
-  clear_volatile_macros_r(mac);
-  EXPECT_EQ(expanded, "CRITICAL");
+  macro_context mac;
+  mac.set_host(hst.get());
+  mac.set_service(svc.get());
+  EXPECT_EQ(macros::process_macros(mac, "$SERVICESTATE$", 0), "CRITICAL");
 }
