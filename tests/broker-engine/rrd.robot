@@ -1,12 +1,12 @@
 *** Settings ***
-Documentation       Centreon Broker RRD metric deletion
+Documentation     Centreon Broker RRD metric deletion
 
-Resource            ../resources/import.resource
+Resource          ../resources/import.resource
 
-Suite Setup         Ctn Clean Before Suite
-Suite Teardown      Ctn Clean After Suite
-Test Setup          Ctn Stop Processes
-Test Teardown       Ctn Stop Engine Broker And Save Logs
+Suite Setup       Ctn Clean Before Suite
+Suite Teardown    Ctn Clean After Suite
+Test Setup        Ctn Stop Processes
+Test Teardown     Ctn Stop Engine Broker And Save Logs
 
 
 *** Test Cases ***
@@ -301,15 +301,15 @@ BRRDRM1
     # We get 3 indexes to rebuild
     FOR    ${idx}    IN RANGE    60
         ${index}    Ctn Get Indexes To Rebuild    3
-	IF    len(${index}) == 3
+        IF    len(${index}) == 3
             BREAK
-	ELSE
-	    # If not available, we force checks to have them.
+        ELSE
+            # If not available, we force checks to have them.
             Ctn Schedule Forced Service Check    host_1    service_1
             Ctn Schedule Forced Service Check    host_1    service_2
             Ctn Schedule Forced Service Check    host_1    service_3
         END
-	Sleep    1s
+        Sleep    1s
     END
     Ctn Rebuild Rrd Graphs    51001    ${index}    1
     Log To Console    Indexes to rebuild: ${index}
@@ -371,15 +371,15 @@ BRRDRMU1
     # We get 3 indexes to rebuild
     FOR    ${idx}    IN RANGE    60
         ${index}    Ctn Get Indexes To Rebuild    3
-	IF    len(${index}) == 3
+        IF    len(${index}) == 3
             BREAK
-	ELSE
-	    # If not available, we force checks to have them.
+        ELSE
+            # If not available, we force checks to have them.
             Ctn Schedule Forced Service Check    host_1    service_1
             Ctn Schedule Forced Service Check    host_1    service_2
             Ctn Schedule Forced Service Check    host_1    service_3
         END
-	Sleep    1s
+        Sleep    1s
     END
     Ctn Rebuild Rrd Graphs    51001    ${index}    1
     Log To Console    Indexes to rebuild: ${index}
@@ -499,10 +499,10 @@ BRRDSTATUS
     ${result}    Ctn Find In Log With Timeout    ${rrdLog}    ${start}    ${content}    60
     Should Be True    ${result}    host_1:service_1 is not UNKNOWN as expected
 
-    ${content}    Create List    RRD: ignored update non-float value '' in file '${VarRoot}/lib/centreon/status/82884.rrd'
+    ${content}    Create List
+    ...    RRD: failed to update value in file '${VarRoot}/lib/centreon/status/${index}.rrd'
     ${result}    Ctn Find In Log With Timeout    ${rrdLog}    ${start}    ${content}    1
-    Should Be Equal    ${result}    ${False}    We shouldn't have any error about empty value in RRD
-
+    Should Be Equal    ${result}    ${False}    The UNKNOWN status should be written without error in RRD
 
 BRRDSTATUSRETENTION
     [Documentation]    We are working with BBDO3. This test checks status are not sent twice after Engine reload.
@@ -523,7 +523,10 @@ BRRDSTATUSRETENTION
     Ctn Start Engine
     Ctn Wait For Engine To Be Ready    ${start}    ${1}
 
-    Ctn Schedule Forced Service Check    host_1    service_1    ${VarRoot}/lib/centreon-engine/config0/rw/centengine.cmd
+    Ctn Schedule Forced Service Check
+    ...    host_1
+    ...    service_1
+    ...    ${VarRoot}/lib/centreon-engine/config0/rw/centengine.cmd
     Log To Console    Engine works during 20s
     Sleep    20s
 
@@ -537,7 +540,7 @@ BRRDSTATUSRETENTION
 
     Log To Console    Find in logs if there is an error in rrd.
     ${index}    Ctn Get Service Index    1    1
-    ${content}    Create List    RRD: ignored update error in file '${VarRoot}/lib/centreon/status/${index}.rrd': ${VarRoot}/lib/centreon/status/${index}.rrd: illegal attempt to update using time
+    ${content}    Create List    RRD: ignored update error in file '${VarRoot}/lib/centreon/status/${index}.rrd'
     ${result}    Ctn Find In Log With Timeout    ${rrdLog}    ${start}    ${content}    1
     Should Be Equal
     ...    ${result}    ${False}

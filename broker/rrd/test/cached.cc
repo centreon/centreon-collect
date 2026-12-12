@@ -26,20 +26,59 @@ using namespace com::centreon::exceptions;
 using namespace com::centreon::broker;
 
 /**
- * Reads from socket until data contains token, then drops data up to the end
- * of token. The client sends its commands in separate writes that a single
- * read may receive together.
+ * Reads one line from socket, the commands of the client being sent in
+ * separate writes that a single read may receive together: what follows the
+ * line stays in data.
  */
 template <typename Socket>
-static void read_until_token(Socket& socket,
-                             std::string& data,
-                             const std::string& token) {
-  while (data.find(token) == std::string::npos) {
+static std::string read_line(Socket& socket, std::string& data) {
+  while (data.find('\n') == std::string::npos) {
     char buf[128];
     size_t n = socket.read_some(asio::buffer(buf, sizeof(buf)));
     data.append(buf, n);
   }
-  data.erase(0, data.find(token) + token.size());
+  size_t eol = data.find('\n');
+  std::string line = data.substr(0, eol);
+  data.erase(0, eol + 1);
+  return line;
+}
+
+/**
+ * Fake rrdcached: answers three UPDATE with a refusal, a success and another
+ * error, and gives back the commands received.
+ */
+template <typename Socket>
+static std::vector<std::string> answer_updates(Socket& socket) {
+  static constexpr std::string_view answers[]{
+      "-1 illegal attempt to update using time 100 when last update time is "
+      "200.000000 (minimum one second step)\n",
+      "0 errors, enqueued 1 value(s).\n",
+      "-1 No such file: /tmp/rrd_cached_test.rrd\n"};
+  std::vector<std::string> received;
+  std::string data;
+  for (std::string_view answer : answers) {
+    received.push_back(read_line(socket, data));
+    asio::write(socket, asio::buffer(answer.data(), answer.size()));
+  }
+  return received;
+}
+
+/**
+ * Sends the three UPDATE that answer_updates() expects and checks how each
+ * answer is read.
+ */
+template <typename Cached>
+static void check_updates(Cached& cached) {
+  rrd::update_result r = cached.update(100, "1");
+  EXPECT_FALSE(r.written);
+  EXPECT_TRUE(r.refused);
+  EXPECT_EQ(r.last_update, 200);
+  r = cached.update(300, "2");
+  EXPECT_TRUE(r.written);
+  EXPECT_FALSE(r.refused);
+  r = cached.update(400, "3");
+  EXPECT_FALSE(r.written);
+  EXPECT_FALSE(r.refused);
 }
 
 TEST(RRDCached, LibExisting) {
@@ -58,123 +97,67 @@ TEST(RRDCached, LibNew) {
   rrd::cached<asio::ip::tcp::socket> cached{"/tmp", 42};
 
   std::remove("/tmp/test_rrd");
-  cached.open("/tmp/test_rrd", 3600, time(nullptr), 1, 60);
+  cached.open("/tmp/test_rrd", 3600, time(nullptr), 1);
   cached.remove("/tmp/test_rrd");
 }
 
-TEST(RRDCached, BatchLocal) {
-  std::atomic_bool init_done{false};
-  std::atomic_bool batch_done{false};
-  testing::internal::CaptureStdout();
-  ::unlink("/tmp/foobar");  // Remove previous binding.
-  rrd::cached<asio::local::stream_protocol::socket> cached{"tmp", 42};
+/* Each UPDATE waits for the answer of rrdcached: a refusal gives the last
+ * update of the file, another error is neither written nor refused. */
+TEST(RRDCached, UpdateLocal) {
+  const std::string path{"/tmp/rrd_cached_test.sock"};
+  ::unlink(path.c_str());
+  rrd::cached<asio::local::stream_protocol::socket> cached{"/tmp", 42};
+  ASSERT_THROW(cached.update(100, "1"), msg_fmt);
 
-  ASSERT_THROW(cached.begin(), msg_fmt);
-
+  asio::io_context io;
+  asio::local::stream_protocol::acceptor acceptor(
+      io, asio::local::stream_protocol::endpoint(path));
+  std::vector<std::string> received;
   std::thread t{[&] {
-    asio::io_context io;
-    asio::local::stream_protocol::endpoint ep("/tmp/foobar");
-    asio::local::stream_protocol::acceptor acceptor(io, ep);
     asio::local::stream_protocol::socket socket(io);
-    init_done = true;
     acceptor.accept(socket);
-    std::cout << "connected" << std::endl;
-    std::string data;
-
-    read_until_token(socket, data, "BATCH\n");
-    batch_done = true;
-    read_until_token(socket, data, ".\n");
-    socket.write_some(asio::buffer("dassda\n", 7));
-
-    read_until_token(socket, data, "BATCH\n");
-    read_until_token(socket, data, ".\n");
-    socket.write_some(asio::buffer("2\nTOTO\nTUTU\n", 12));
+    received = answer_updates(socket);
   }};
 
-  while (!init_done)
-    ;
-
-  ASSERT_THROW(cached.connect_local("/tmp/toto"), msg_fmt);
-  ASSERT_NO_THROW(cached.connect_local("/tmp/foobar"));
-  cached.begin();
-  std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  ASSERT_THROW(cached.commit(), msg_fmt);
-  std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  cached.begin();
-  std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  cached.update(time(NULL), "4.23231");
-  cached.update(time(NULL), "4.32");
-  cached.update(time(NULL), "dfsasd");
-  cached.update(time(NULL), "4.23231");
-  cached.commit();
-
+  ASSERT_THROW(cached.connect_local("/tmp/rrd_cached_test_no_socket"),
+               msg_fmt);
+  ASSERT_NO_THROW(cached.connect_local(path));
+  std::ofstream("/tmp/rrd_cached_test.rrd").close();
+  cached.open("/tmp/rrd_cached_test.rrd");
+  check_updates(cached);
   t.join();
-  ASSERT_TRUE(batch_done);
-  auto arr = absl::StrSplit(testing::internal::GetCapturedStdout(), "\n");
-  bool connection_found = false;
-  for (auto& s : arr)
-    if (s == "connected") {
-      connection_found = true;
-      break;
-    }
-  ASSERT_TRUE(connection_found);
+  ::unlink(path.c_str());
+  std::remove("/tmp/rrd_cached_test.rrd");
+
+  ASSERT_EQ(received.size(), 3u);
+  ASSERT_EQ(received[0], "UPDATE /tmp/rrd_cached_test.rrd 100:1");
+  ASSERT_EQ(received[2], "UPDATE /tmp/rrd_cached_test.rrd 400:3");
 }
 
-TEST(RRDCached, BatchRemote) {
-  std::atomic_bool init_done{false};
-  std::atomic_bool batch_done{false};
-  testing::internal::CaptureStdout();
-  ::unlink("/tmp/foobar");  // Remove previous binding.
-  rrd::cached<asio::ip::tcp::socket> cached{"tmp", 42};
+/* Same answers through a TCP connection. */
+TEST(RRDCached, UpdateRemote) {
+  rrd::cached<asio::ip::tcp::socket> cached{"/tmp", 42};
+  ASSERT_THROW(cached.update(100, "1"), msg_fmt);
 
-  ASSERT_THROW(cached.begin(), msg_fmt);
-
+  asio::io_context io;
+  asio::ip::tcp::acceptor acceptor(
+      io, asio::ip::tcp::endpoint(asio::ip::address_v4::loopback(), 0));
+  uint16_t port = acceptor.local_endpoint().port();
+  std::vector<std::string> received;
   std::thread t{[&] {
-    asio::io_context io;
-    asio::ip::tcp::acceptor acceptor(
-        io, asio::ip::tcp::endpoint(asio::ip::tcp::v4(), 4242));
     asio::ip::tcp::socket socket(io);
-    init_done = true;
     acceptor.accept(socket);
-    std::cout << "connected" << std::endl;
-    std::string data;
-
-    read_until_token(socket, data, "BATCH\n");
-    batch_done = true;
-    read_until_token(socket, data, ".\n");
-    socket.write_some(asio::buffer("dassda\n", 7));
-
-    read_until_token(socket, data, "BATCH\n");
-    read_until_token(socket, data, ".\n");
-    socket.write_some(asio::buffer("2\nTOTO\nTUTU\n", 12));
+    received = answer_updates(socket);
   }};
 
-  while (!init_done)
-    ;
-
-  ASSERT_THROW(cached.connect_remote("badurl.centreon.org", 4242), msg_fmt);
-  ASSERT_THROW(cached.connect_remote("localhost", 2), msg_fmt);
-  ASSERT_NO_THROW(cached.connect_remote("localhost", 4242));
-  cached.begin();
-  std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  ASSERT_THROW(cached.commit(), msg_fmt);
-  std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  cached.begin();
-  std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  cached.update(time(NULL), "4.23231");
-  cached.update(time(NULL), "4.32");
-  cached.update(time(NULL), "dfsasd");
-  cached.update(time(NULL), "4.23231");
-  cached.commit();
-
+  ASSERT_THROW(cached.connect_remote("127.0.0.1", 2), msg_fmt);
+  ASSERT_NO_THROW(cached.connect_remote("127.0.0.1", port));
+  std::ofstream("/tmp/rrd_cached_test.rrd").close();
+  cached.open("/tmp/rrd_cached_test.rrd");
+  check_updates(cached);
   t.join();
-  ASSERT_TRUE(batch_done);
-  auto arr = absl::StrSplit(testing::internal::GetCapturedStdout(), "\n");
-  bool connection_found = false;
-  for (auto& s : arr)
-    if (s == "connected") {
-      connection_found = true;
-      break;
-    }
-  ASSERT_TRUE(connection_found);
+  std::remove("/tmp/rrd_cached_test.rrd");
+
+  ASSERT_EQ(received.size(), 3u);
+  ASSERT_EQ(received[1], "UPDATE /tmp/rrd_cached_test.rrd 300:2");
 }

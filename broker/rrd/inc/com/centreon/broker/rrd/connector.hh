@@ -1,5 +1,5 @@
 /**
- * Copyright 2011-2013, 2020-2021 Centreon
+ * Copyright 2011-2013, 2020-2021, 2026 Centreon
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,6 +20,7 @@
 #define CCB_RRD_CONNECTOR_HH
 
 #include "com/centreon/broker/io/endpoint.hh"
+#include "com/centreon/broker/rrd/retention_manager.hh"
 
 namespace com::centreon::broker {
 
@@ -31,16 +32,16 @@ namespace rrd {
  *  Generate an RRD stream that will write files.
  */
 class connector : public io::endpoint {
-  std::string _real_path_of(std::string const& path);
+  std::string _real_path_of(const std::string& path);
 
   uint32_t _cache_size;
   std::string _cached_local;
   uint16_t _cached_port;
-  bool _ignore_update_errors;
   std::string _metrics_path;
   std::string _status_path;
   bool _write_metrics;
   bool _write_status;
+  retention_config _retention;
 
  public:
   connector();
@@ -49,13 +50,13 @@ class connector : public io::endpoint {
   connector& operator=(connector const& right) = delete;
   std::shared_ptr<io::stream> open() override;
   void set_cache_size(uint32_t cache_size);
-  void set_cached_local(std::string const& local_socket);
+  void set_cached_local(const std::string& local_socket);
   void set_cached_net(uint16_t port) noexcept;
-  void set_ignore_update_errors(bool ignore) noexcept;
-  void set_metrics_path(std::string const& metrics_path);
-  void set_status_path(std::string const& status_path);
+  void set_metrics_path(const std::string& metrics_path);
+  void set_status_path(const std::string& status_path);
   void set_write_metrics(bool write_metrics) noexcept;
   void set_write_status(bool write_status) noexcept;
+  void set_retention(const retention_config& retention);
 };
 }  // namespace rrd
 

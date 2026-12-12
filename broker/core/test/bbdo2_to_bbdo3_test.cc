@@ -27,7 +27,9 @@
 #include "bbdo/bam/dimension_truncate_table_signal.hh"
 #include "bbdo/bam/inherited_downtime.hh"
 #include "bbdo/storage/index_mapping.hh"
+#include "bbdo/storage/metric.hh"
 #include "bbdo/storage/metric_mapping.hh"
+#include "bbdo/storage/status.hh"
 #include "com/centreon/broker/bam/internal.hh"
 #include "com/centreon/broker/neb/custom_variable.hh"
 #include "com/centreon/broker/neb/downtime.hh"
@@ -763,4 +765,48 @@ TEST(bbdo2_to_bbdo3, instance_configuration) {
   EXPECT_EQ(pb_bbdo3.source_id, bbdo2->source_id);
   EXPECT_TRUE(pb_bbdo3.obj().loaded());
   EXPECT_EQ(pb_bbdo3.obj().poller_id(), 3u);
+}
+
+TEST(bbdo2_to_bbdo3, metric) {
+  auto bbdo2 = std::make_shared<storage::metric>(12, 34, "load", 1'700'000'060,
+                                                 300, false, 56, 86400, 1.5, 1);
+  bbdo2->destination_id = rand();
+  bbdo2->source_id = rand();
+
+  std::shared_ptr<io::data> bbdo3 = bbdo2_to_bbdo3(bbdo2);
+
+  ASSERT_NE(bbdo3, nullptr);
+  using pb_metric =
+      io::protobuf<Metric, make_type(io::storage, storage::de_pb_metric)>;
+  ASSERT_EQ(bbdo3->type(), pb_metric::static_type());
+  const auto& pb_bbdo3 = *static_cast<pb_metric*>(bbdo3.get());
+  const auto& pb = pb_bbdo3.obj();
+  EXPECT_EQ(pb_bbdo3.destination_id, bbdo2->destination_id);
+  EXPECT_EQ(pb_bbdo3.source_id, bbdo2->source_id);
+  BOOST_PP_SEQ_FOR_EACH(
+      comp_pb, ,
+      (host_id)(service_id)(name)(interval)(metric_id)(rrd_len)(value)(value_type));
+  EXPECT_EQ(pb.time(), 1'700'000'060u);
+}
+
+TEST(bbdo2_to_bbdo3, status) {
+  auto bbdo2 = std::make_shared<storage::status>(1'700'000'060, 78, 300, false,
+                                                 86400, 2);
+  bbdo2->destination_id = rand();
+  bbdo2->source_id = rand();
+
+  std::shared_ptr<io::data> bbdo3 = bbdo2_to_bbdo3(bbdo2);
+
+  ASSERT_NE(bbdo3, nullptr);
+  using pb_status =
+      io::protobuf<Status, make_type(io::storage, storage::de_pb_status)>;
+  ASSERT_EQ(bbdo3->type(), pb_status::static_type());
+  const auto& pb_bbdo3 = *static_cast<pb_status*>(bbdo3.get());
+  const auto& pb = pb_bbdo3.obj();
+  EXPECT_EQ(pb_bbdo3.destination_id, bbdo2->destination_id);
+  EXPECT_EQ(pb_bbdo3.source_id, bbdo2->source_id);
+  BOOST_PP_SEQ_FOR_EACH(comp_pb, , (index_id)(interval));
+  EXPECT_EQ(pb.state(), 2u);
+  EXPECT_EQ(pb.time(), 1'700'000'060u);
+  EXPECT_EQ(pb.rrd_len(), 86400u);
 }

@@ -1,5 +1,5 @@
 /**
- * Copyright 2011-2014 Centreon
+ * Copyright 2011-2014, 2026 Centreon
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,7 +22,7 @@
 #include "bbdo/storage/remove_graph.hh"
 #include "bbdo/storage/status.hh"
 #include "com/centreon/broker/rrd/internal.hh"
-#include "com/centreon/broker/rrd/output.hh"
+#include "com/centreon/broker/rrd/stream.hh"
 #include "common/log_v2/log_v2.hh"
 
 using namespace com::centreon::broker;
@@ -48,7 +48,6 @@ connector::connector()
     : io::endpoint(false, _rrd_stream_filter, _rrd_forbidden_filter),
       _cache_size(16),
       _cached_port(0),
-      _ignore_update_errors(true),
       _write_metrics(true),
       _write_status(true) {}
 
@@ -58,19 +57,21 @@ connector::connector()
  *  @return Stream object.
  */
 std::shared_ptr<io::stream> connector::open() {
+  retention_config retention{_retention};
+  retention.metrics_dir = _metrics_path;
+  retention.status_dir = _status_path;
   std::shared_ptr<io::stream> retval;
   if (!_cached_local.empty())
-    retval.reset(new output<cached<asio::local::stream_protocol::socket>>(
-        _metrics_path, _status_path, _cache_size, _ignore_update_errors,
-        _cached_local, _write_metrics, _write_status));
+    retval.reset(new stream<cached<asio::local::stream_protocol::socket>>(
+        _metrics_path, _status_path, _cache_size, _cached_local, retention,
+        _write_metrics, _write_status));
   else if (_cached_port)
-    retval.reset(new output<cached<asio::ip::tcp::socket>>(
-        _metrics_path, _status_path, _cache_size, _ignore_update_errors,
-        _cached_port, _write_metrics, _write_status));
+    retval.reset(new stream<cached<asio::ip::tcp::socket>>(
+        _metrics_path, _status_path, _cache_size, _cached_port, retention,
+        _write_metrics, _write_status));
   else
-    retval.reset(new output<lib>(_metrics_path, _status_path, _cache_size,
-                                 _ignore_update_errors, _write_metrics,
-                                 _write_status));
+    retval.reset(new stream<lib>(_metrics_path, _status_path, _cache_size,
+                                 retention, _write_metrics, _write_status));
   return retval;
 }
 
@@ -99,16 +100,6 @@ void connector::set_cached_local(std::string const& local_socket) {
  */
 void connector::set_cached_net(uint16_t port) noexcept {
   _cached_port = port;
-}
-
-/**
- *  Set if update errors must be checked or not (2.4.0-compatible
- *  behavior).
- *
- *  @param[in] ignore Set to true to ignore update errors.
- */
-void connector::set_ignore_update_errors(bool ignore) noexcept {
-  _ignore_update_errors = ignore;
 }
 
 /**
@@ -145,6 +136,16 @@ void connector::set_write_metrics(bool write_metrics) noexcept {
  */
 void connector::set_write_status(bool write_status) noexcept {
   _write_status = write_status;
+}
+
+/**
+ *  Set the thresholds of the retention of the points older than their RRD
+ *  file. Its directories are those of the RRD files.
+ *
+ *  @param[in] retention The thresholds.
+ */
+void connector::set_retention(const retention_config& retention) {
+  _retention = retention;
 }
 
 /**************************************
