@@ -69,8 +69,8 @@ bool ba::operator==(const ba& right) const {
          _state_source == right._state_source &&
          std::abs(_warning_level - right._warning_level) < eps &&
          std::abs(_critical_level - right._critical_level) < eps &&
-         _event == right._event && _dt_behaviour == right._dt_behaviour &&
-         _icon_id == right._icon_id && _icon_image == right._icon_image &&
+         _dt_behaviour == right._dt_behaviour && _icon_id == right._icon_id &&
+         _icon_image == right._icon_image &&
          _icon_image_alt == right._icon_image_alt;
 }
 

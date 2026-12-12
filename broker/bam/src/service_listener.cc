@@ -90,21 +90,36 @@ void service_listener::service_update(
     io::stream* visitor [[maybe_unused]]) {}
 
 /**
- *  Notify of a downtime.
+ *  Notify that the service entered or left downtime. service_book keeps the
+ *  downtimes of each service and calls this on transitions only.
  *
- *  @param[in]  dt       Downtime.
- *  @param[out] visitor  Visitor.
+ *  @param[in]  in_downtime  Whether the service is now in downtime.
+ *  @param[in]  at           Date of the transition, 0 when unknown.
+ *  @param[out] visitor      Visitor.
  */
-void service_listener::service_update(const std::shared_ptr<neb::downtime>& dt
-                                      [[maybe_unused]],
-                                      io::stream* visitor [[maybe_unused]]) {}
+void service_listener::downtime_update(bool in_downtime [[maybe_unused]],
+                                       time_t at [[maybe_unused]],
+                                       io::stream* visitor [[maybe_unused]]) {}
 
 /**
- *  Notify of a downtime (protobuf).
+ *  While the central Engine is stopped or announces its downtimes again, no
+ *  inherited downtime is set or removed: the reconciliation does it at its
+ *  end.
  *
- *  @param[in]  dt       Downtime.
- *  @param[out] visitor  Visitor.
+ *  @param[in] suspended  Whether the commands are suspended.
  */
-void service_listener::service_update(
-    const std::shared_ptr<neb::pb_downtime>& dt [[maybe_unused]],
-    io::stream* visitor [[maybe_unused]]) {}
+void service_listener::suspend_inherited_downtime_commands(bool suspended
+                                                           [[maybe_unused]]) {}
+
+/**
+ *  End of the re-announcement of the central Engine: compare the inherited
+ *  downtime wanted with the BAM downtimes Engine announced again on the
+ *  service.
+ *
+ *  @param[in]  engine_bam_downtimes  BAM downtimes Engine announced again.
+ *  @param[out] visitor               Visitor.
+ */
+void service_listener::reconcile_inherited_downtime(size_t engine_bam_downtimes
+                                                    [[maybe_unused]],
+                                                    io::stream* visitor
+                                                    [[maybe_unused]]) {}

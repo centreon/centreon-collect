@@ -43,6 +43,8 @@ class ba_best : public ba {
 
   void _commit_initial_events(io::stream* visitor);
 
+  void _reset_computed_values() override;
+
  protected:
   void _apply_impact(kpi* kpi_ptr, impact_info& impact) override;
   void _unapply_impact(kpi* kpi_ptr, impact_info& impact) override;

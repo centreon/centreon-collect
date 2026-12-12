@@ -86,20 +86,49 @@ applier::state::state(const std::shared_ptr<spdlog::logger>& logger)
       _bool_exp_applier(_logger) {}
 
 /**
- *  Apply configuration.
+ *  @brief Apply the configuration at the start of the stream. Nothing is
+ *  published: the cache is not read yet (monitoring_stream::update()).
  *
  *  @param[in] my_state  Configuration state.
  */
-void applier::state::apply(bam::configuration::state const& my_state) {
+void applier::state::apply(const bam::configuration::state& my_state) {
+  _apply(my_state);
+}
+
+/**
+ *  @brief Apply the configuration on a reload of Broker, in three steps
+ *  (section 10 of doc/broker/bam-inherited-downtimes-en.md): snapshot of the
+ *  BAs on which Engine has an inherited downtime, application without any
+ *  event nor command, then publication of what changed for each BA.
+ *
+ *  @param[in]  my_state  Configuration state.
+ *  @param[out] visitor   Visitor that will receive the events and commands.
+ */
+void applier::state::reload(const bam::configuration::state& my_state,
+                            io::stream& visitor) {
+  /* Before any BA is removed: a BA whose type changes is created again. */
+  absl::flat_hash_set<uint32_t> engine_inherited_downtimes =
+      _ba_applier.bas_with_inherited_downtime();
+  _apply(my_state);
+  _ba_applier.finish_reload(engine_inherited_downtimes, visitor);
+}
+
+/**
+ *  @brief Apply the BAs, boolean expressions and KPIs, without any event nor
+ *  command.
+ *
+ *  @param[in] my_state  Configuration state.
+ */
+void applier::state::_apply(const bam::configuration::state& my_state) {
   // Search for circular path in object graph.
   _circular_check(my_state);
 
-  // Really apply objects.
   _ba_applier.apply(my_state.get_bas(), _book_service);
   _bool_exp_applier.apply(my_state.get_bool_exps(),
                           my_state.get_hst_svc_mapping(), _book_service);
   _kpi_applier.apply(my_state.get_kpis(), my_state.get_hst_svc_mapping(),
                      _ba_applier, _bool_exp_applier, _book_service);
+  _book_service.purge();
 }
 
 /**

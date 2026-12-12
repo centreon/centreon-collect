@@ -160,6 +160,8 @@ if(WITH_TESTING)
   set(TESTS_SOURCES
       ${TESTS_SOURCES}
       ${TEST_DIR}/ba/kpi_service.cc
+      ${TEST_DIR}/ba/downtimes.cc
+      ${TEST_DIR}/ba/downtimes_instances.cc
       ${TEST_DIR}/ba/kpi_ba.cc
       ${TEST_DIR}/configuration/applier-boolexp.cc
       ${TEST_DIR}/exp_builder/exp_builder.cc

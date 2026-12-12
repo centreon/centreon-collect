@@ -86,6 +86,8 @@ class monitoring_stream : public io::stream {
   uint32_t _pending_events;
   unsigned _pending_request;
   database_config _storage_db_cfg;
+  /* Last check of the downtimes whose Engine did not end them. */
+  time_t _last_expiration = 0;
   std::shared_ptr<persistent_cache> _cache;
 
   asio::steady_timer _forced_svc_checks_timer;
@@ -98,6 +100,12 @@ class monitoring_stream : public io::stream {
       _timer_forced_svc_checks;
   time_t _last_forced_svc_check;
   bool _forced_svc_checks_timer_stopped;
+  /* update() is called when the stream starts (start or restart of cbd,
+   * reconnection) and on each reload of cbd. At start, the state of BAM is
+   * restored from the cache; on a reload it is not, the stream already has
+   * it. _cache_loaded tells these cases apart, and the destructor only writes
+   * the cache once it was read. */
+  bool _cache_loaded = false;
 
   void _write_forced_svc_check(const std::string& host,
                                const std::string& description);
@@ -109,6 +117,11 @@ class monitoring_stream : public io::stream {
   void _write_external_command(const std::string& cmd);
 
   void _read_cache();
+  void _load(const configuration::state& s);
+  void _reload(const configuration::state& s);
+  void _seed_downtimes();
+  void _write_inherited_downtime_command(uint32_t ba_id, bool in_downtime);
+  void _expire_downtimes();
   void _write_cache();
   void _execute();
 
