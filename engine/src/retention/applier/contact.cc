@@ -95,7 +95,7 @@ void applier::contact::_update(const configuration::State& config,
           MODATTR_NOTIFICATION_TIMEPERIOD) {
         timeperiod* temp_timeperiod(nullptr);
         timeperiod_map::const_iterator found(
-            engine::timeperiods.find(*state.host_notification_period()));
+            engine::timeperiods.find(*state.service_notification_period()));
 
         if (found != engine::timeperiods.end())
           temp_timeperiod = found->second.get();
