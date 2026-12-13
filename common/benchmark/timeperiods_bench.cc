@@ -18,9 +18,12 @@
 
 /* Micro-benchmarks of the timeperiod computations, as each consumer calls
  * them:
- *  - Engine and the agent: common/timeperiod_utils on the protobuf
- *    configuration (BM_engine_*, BM_agent_*);
- *  - BAM: broker::time::timeperiod (BM_bam_*).
+ *  - Engine: common::timeperiods::timeperiod built from the protobuf
+ *    configuration and resolved, as the timeperiod applier does (BM_engine_*);
+ *  - the agent: common/timeperiod_utils on the protobuf configuration
+ *    (BM_agent_*);
+ *  - BAM: common::timeperiods::timeperiod built from the text BAM reads from
+ *    its database, as reporting_stream does (BM_bam_*).
  * Every scenario is built the same way for all consumers, so that its name
  * keeps the same meaning when the implementation changes and two binaries
  * can be compared scenario by scenario.
@@ -39,13 +42,14 @@
 
 #include <absl/container/flat_hash_map.h>
 
-#include "com/centreon/broker/time/timeperiod.hh"
 #include "com/centreon/common/check_timeperiod.hh"
 #include "com/centreon/common/timeperiod_utils.hh"
+#include "common/engine_conf/timeperiod_legacy.hh"
 #include "common/log_v2/log_v2.hh"
+#include "common/timeperiods/timeperiod.hh"
 
 namespace cfg = com::centreon::engine::configuration;
-namespace bt = com::centreon::broker::time;
+namespace ctp = com::centreon::common::timeperiods;
 
 namespace {
 
@@ -167,7 +171,7 @@ cfg::Timeperiod pb_wednesdays() {
   return tp;
 }
 
-/* Name -> configuration, as Engine resolves an exclusion. */
+/* The configurations of a scenario, by name. */
 using pb_map = absl::flat_hash_map<std::string, const cfg::Timeperiod*>;
 
 struct pb_set {
@@ -179,13 +183,6 @@ struct pb_set {
     const cfg::Timeperiod* retval = storage.back().get();
     by_name[retval->timeperiod_name()] = retval;
     return retval;
-  }
-
-  auto resolver() const {
-    return [this](const std::string& name) -> const cfg::Timeperiod* {
-      auto it = by_name.find(name);
-      return it == by_name.end() ? nullptr : it->second;
-    };
   }
 };
 
@@ -213,117 +210,151 @@ const cfg::Timeperiod* pb_add_chain(pb_set& set, int depth) {
   return root;
 }
 
-template <typename Resolver>
+/* The timeperiods of a set built and resolved as the shared library expects
+ * them: every period is known by name, exclusions point to the live objects. */
+struct lib_periods {
+  ::timeperiod_map all;
+  std::shared_ptr<ctp::timeperiod> root;
+
+  lib_periods(const pb_set& set, const std::string& root_name) {
+    for (const auto& pb : set.storage)
+      all[pb->timeperiod_name()] = std::make_shared<ctp::timeperiod>(*pb);
+    uint32_t warnings = 0, errors = 0;
+    for (auto& [name, tp] : all)
+      tp->resolve(all, warnings, errors);
+    root = all[root_name];
+  }
+};
+
 void engine_check(benchmark::State& state,
                   const cfg::Timeperiod& tp,
                   time_t t,
                   bool expected,
-                  Resolver resolver) {
-  check_result(
-      state, com::centreon::common::check_time_against_period(t, tp, resolver),
-      expected);
+                  const pb_set& set) {
+  lib_periods periods(set, tp.timeperiod_name());
+  const ctp::timeperiod& p = *periods.root;
+  check_result(state, p.check_time_against_period(t), expected);
   for (auto _ : state) {
-    bool ok = com::centreon::common::check_time_against_period(t, tp, resolver);
+    bool ok = p.check_time_against_period(t);
     benchmark::DoNotOptimize(ok);
   }
 }
 
-template <typename Resolver>
 void engine_gnvt(benchmark::State& state,
                  const cfg::Timeperiod& tp,
                  time_t t,
                  time_t expected,
-                 Resolver resolver) {
-  time_t first = 0;
-  com::centreon::common::get_next_valid_time(t, &first, &tp, resolver);
-  check_result(state, first, expected);
+                 const pb_set& set) {
+  lib_periods periods(set, tp.timeperiod_name());
+  const ctp::timeperiod& p = *periods.root;
+  check_result(state, p.get_next_valid_time(t), expected);
   for (auto _ : state) {
-    time_t valid = 0;
-    com::centreon::common::get_next_valid_time(t, &valid, &tp, resolver);
+    time_t valid = p.get_next_valid_time(t);
     benchmark::DoNotOptimize(valid);
   }
 }
 
-// ── BAM: broker::time::timeperiod ──────────────────────────────────────────
+// ── BAM: text from the database, converted then built ──────────────────────
 
-bt::timeperiod::ptr bam_named(uint32_t id, const std::string& name) {
-  auto tp = std::make_shared<bt::timeperiod>();
-  tp->set_id(id);
-  tp->set_name(name);
-  tp->set_alias(name);
-  tp->set_timezone(":Europe/Paris");
+cfg::Timeperiod bam_named(const std::string& name) {
+  return pb_named(name);
+}
+
+/* Sets the same text on the given days, as a mod_bam_reporting_timeperiods
+ * row does. */
+void bam_set_days(cfg::Timeperiod& tp,
+                  int first,
+                  int last,
+                  const std::string& text) {
+  for (int d = first; d <= last; ++d)
+    cfg::legacy_set_weekday(tp, d, text);
+}
+
+lib_periods bam_24x7() {
+  pb_set set;
+  cfg::Timeperiod tp = bam_named("24x7");
+  bam_set_days(tp, 0, 6, "00:00-24:00");
+  set.add(std::move(tp));
+  return lib_periods(set, "24x7");
+}
+
+cfg::Timeperiod bam_workhours_pb(const std::string& name) {
+  cfg::Timeperiod tp = bam_named(name);
+  bam_set_days(tp, 1, 5, "09:00-17:00");
   return tp;
 }
 
-bt::timeperiod::ptr bam_24x7() {
-  auto tp = bam_named(1, "24x7");
-  for (int d = 0; d < 7; ++d)
-    tp->set_timerange("00:00-24:00", d);
-  return tp;
+lib_periods bam_workhours() {
+  pb_set set;
+  set.add(bam_workhours_pb("workhours"));
+  return lib_periods(set, "workhours");
 }
 
-bt::timeperiod::ptr bam_workhours(uint32_t id = 2,
-                                  const std::string& name = "workhours") {
-  auto tp = bam_named(id, name);
-  for (int d = 1; d <= 5; ++d)
-    tp->set_timerange("09:00-17:00", d);
-  return tp;
+lib_periods bam_third_monday() {
+  pb_set set;
+  cfg::Timeperiod tp = bam_named("third_monday");
+  cfg::legacy_add_exception(tp, "monday 3", "09:00-17:00");
+  set.add(std::move(tp));
+  return lib_periods(set, "third_monday");
 }
 
-bt::timeperiod::ptr bam_third_monday() {
-  auto tp = bam_named(3, "third_monday");
-  tp->add_exception("monday", "3 09:00-17:00");
-  return tp;
+lib_periods bam_workhours_excl() {
+  pb_set set;
+  cfg::Timeperiod wednesdays = bam_named("wednesdays");
+  bam_set_days(wednesdays, 3, 3, "00:00-24:00");
+  set.add(std::move(wednesdays));
+  cfg::Timeperiod tp = bam_workhours_pb("work_excl");
+  tp.mutable_exclude()->add_data("wednesdays");
+  set.add(std::move(tp));
+  return lib_periods(set, "work_excl");
 }
 
-bt::timeperiod::ptr bam_workhours_excl() {
-  auto wednesdays = bam_named(4, "wednesdays");
-  wednesdays->set_timerange("00:00-24:00", 3);
-  auto tp = bam_workhours(5, "work_excl");
-  tp->add_excluded(wednesdays);
-  return tp;
-}
-
-bt::timeperiod::ptr bam_chain(int depth) {
-  auto child = bam_named(100 + depth, "chain_" + std::to_string(depth));
-  child->set_timerange("00:00-24:00", 0);
+lib_periods bam_chain(int depth) {
+  pb_set set;
+  cfg::Timeperiod leaf = bam_named("chain_" + std::to_string(depth));
+  bam_set_days(leaf, 0, 0, "00:00-24:00");
+  set.add(std::move(leaf));
   for (int i = depth - 1; i >= 0; --i) {
-    auto link = bam_named(100 + i, "chain_" + std::to_string(i));
-    for (int d = 0; d < 7; ++d)
-      link->set_timerange("00:00-24:00", d);
-    link->add_excluded(child);
-    child = link;
+    cfg::Timeperiod link = bam_named("chain_" + std::to_string(i));
+    bam_set_days(link, 0, 6, "00:00-24:00");
+    link.mutable_exclude()->add_data("chain_" + std::to_string(i + 1));
+    set.add(std::move(link));
   }
-  return child;
+  return lib_periods(set, "chain_0");
 }
 
 void bam_is_valid(benchmark::State& state,
-                  const bt::timeperiod& tp,
+                  const lib_periods& periods,
                   time_t t,
                   bool expected) {
-  check_result(state, tp.is_valid(t), expected);
+  const ctp::timeperiod& tp = *periods.root;
+  check_result(state, tp.check_time_against_period(t), expected);
   for (auto _ : state) {
-    bool ok = tp.is_valid(t);
+    bool ok = tp.check_time_against_period(t);
     benchmark::DoNotOptimize(ok);
   }
 }
 
+/* BAM searches without raising the instant to now, and gets -1 when the
+ * period never becomes valid. */
 void bam_next_valid(benchmark::State& state,
-                    const bt::timeperiod& tp,
+                    const lib_periods& periods,
                     time_t t,
                     time_t expected) {
-  check_result(state, tp.get_next_valid(t), expected);
+  const ctp::timeperiod& tp = *periods.root;
+  check_result(state, tp.get_next_valid_time(t, true), expected);
   for (auto _ : state) {
-    time_t valid = tp.get_next_valid(t);
+    time_t valid = tp.get_next_valid_time(t, true);
     benchmark::DoNotOptimize(valid);
   }
 }
 
 void bam_duration_intersect(benchmark::State& state,
-                            const bt::timeperiod& tp,
+                            const lib_periods& periods,
                             time_t start,
                             time_t end,
                             uint32_t expected) {
+  const ctp::timeperiod& tp = *periods.root;
   check_result(state, tp.duration_intersect(start, end), expected);
   for (auto _ : state) {
     uint32_t duration = tp.duration_intersect(start, end);
@@ -335,35 +366,31 @@ void bam_duration_intersect(benchmark::State& state,
 
 void BM_engine_check_24x7(benchmark::State& state) {
   pb_set set;
-  engine_check(state, *set.add(pb_24x7()), k_wed_noon, true, set.resolver());
+  engine_check(state, *set.add(pb_24x7()), k_wed_noon, true, set);
 }
 BENCHMARK(BM_engine_check_24x7);
 
 void BM_engine_check_workhours_inside(benchmark::State& state) {
   pb_set set;
-  engine_check(state, *set.add(pb_workhours()), k_wed_noon, true,
-               set.resolver());
+  engine_check(state, *set.add(pb_workhours()), k_wed_noon, true, set);
 }
 BENCHMARK(BM_engine_check_workhours_inside);
 
 void BM_engine_check_workhours_outside(benchmark::State& state) {
   pb_set set;
-  engine_check(state, *set.add(pb_workhours()), k_sat_evening, false,
-               set.resolver());
+  engine_check(state, *set.add(pb_workhours()), k_sat_evening, false, set);
 }
 BENCHMARK(BM_engine_check_workhours_outside);
 
 void BM_engine_check_exceptions(benchmark::State& state) {
   pb_set set;
-  engine_check(state, *set.add(pb_third_monday()), k_wed_noon, false,
-               set.resolver());
+  engine_check(state, *set.add(pb_third_monday()), k_wed_noon, false, set);
 }
 BENCHMARK(BM_engine_check_exceptions);
 
 void BM_engine_check_exclusion(benchmark::State& state) {
   pb_set set;
-  engine_check(state, *pb_add_workhours_excl(set), k_wed_noon, false,
-               set.resolver());
+  engine_check(state, *pb_add_workhours_excl(set), k_wed_noon, false, set);
 }
 BENCHMARK(BM_engine_check_exclusion);
 
@@ -371,16 +398,14 @@ BENCHMARK(BM_engine_check_exclusion);
 
 void BM_engine_gnvt_24x7(benchmark::State& state) {
   pb_set set;
-  engine_gnvt(state, *set.add(pb_24x7()), k_sat_evening, k_sat_evening,
-              set.resolver());
+  engine_gnvt(state, *set.add(pb_24x7()), k_sat_evening, k_sat_evening, set);
 }
 BENCHMARK(BM_engine_gnvt_24x7);
 
 /* Cheap: the instant is already valid. */
 void BM_engine_gnvt_workhours_immediate(benchmark::State& state) {
   pb_set set;
-  engine_gnvt(state, *set.add(pb_workhours()), k_wed_noon, k_wed_noon,
-              set.resolver());
+  engine_gnvt(state, *set.add(pb_workhours()), k_wed_noon, k_wed_noon, set);
 }
 BENCHMARK(BM_engine_gnvt_workhours_immediate);
 
@@ -388,7 +413,7 @@ BENCHMARK(BM_engine_gnvt_workhours_immediate);
 void BM_engine_gnvt_workhours_search(benchmark::State& state) {
   pb_set set;
   engine_gnvt(state, *set.add(pb_workhours()), k_sat_evening, k_mon_morning,
-              set.resolver());
+              set);
 }
 BENCHMARK(BM_engine_gnvt_workhours_search);
 
@@ -396,14 +421,14 @@ BENCHMARK(BM_engine_gnvt_workhours_search);
 void BM_engine_gnvt_workhours_dst(benchmark::State& state) {
   pb_set set;
   engine_gnvt(state, *set.add(pb_workhours()), k_sat_before_dst,
-              k_mon_after_dst, set.resolver());
+              k_mon_after_dst, set);
 }
 BENCHMARK(BM_engine_gnvt_workhours_dst);
 
 void BM_engine_gnvt_exceptions(benchmark::State& state) {
   pb_set set;
   engine_gnvt(state, *set.add(pb_third_monday()), k_wed_noon, k_third_monday,
-              set.resolver());
+              set);
 }
 BENCHMARK(BM_engine_gnvt_exceptions);
 
@@ -411,7 +436,7 @@ BENCHMARK(BM_engine_gnvt_exceptions);
 void BM_engine_gnvt_exclusion(benchmark::State& state) {
   pb_set set;
   engine_gnvt(state, *pb_add_workhours_excl(set), k_wed_noon, k_thu_morning,
-              set.resolver());
+              set);
 }
 BENCHMARK(BM_engine_gnvt_exclusion);
 
@@ -419,7 +444,7 @@ void BM_engine_gnvt_exclusion_chain(benchmark::State& state) {
   pb_set set;
   const int depth = static_cast<int>(state.range(0));
   const cfg::Timeperiod* root = pb_add_chain(set, depth);
-  engine_gnvt(state, *root, k_wed_noon, chain_expected(depth), set.resolver());
+  engine_gnvt(state, *root, k_wed_noon, chain_expected(depth), set);
 }
 BENCHMARK(BM_engine_gnvt_exclusion_chain)->RangeMultiplier(2)->Range(1, 16);
 
@@ -473,61 +498,61 @@ BENCHMARK(BM_agent_next_valid_outside);
 // ── BAM ────────────────────────────────────────────────────────────────────
 
 void BM_bam_is_valid_24x7(benchmark::State& state) {
-  bam_is_valid(state, *bam_24x7(), k_wed_noon, true);
+  bam_is_valid(state, bam_24x7(), k_wed_noon, true);
 }
 BENCHMARK(BM_bam_is_valid_24x7);
 
 void BM_bam_is_valid_workhours_inside(benchmark::State& state) {
-  bam_is_valid(state, *bam_workhours(), k_wed_noon, true);
+  bam_is_valid(state, bam_workhours(), k_wed_noon, true);
 }
 BENCHMARK(BM_bam_is_valid_workhours_inside);
 
 void BM_bam_is_valid_workhours_outside(benchmark::State& state) {
-  bam_is_valid(state, *bam_workhours(), k_sat_evening, false);
+  bam_is_valid(state, bam_workhours(), k_sat_evening, false);
 }
 BENCHMARK(BM_bam_is_valid_workhours_outside);
 
 void BM_bam_next_valid_workhours_search(benchmark::State& state) {
-  bam_next_valid(state, *bam_workhours(), k_sat_evening, k_mon_morning);
+  bam_next_valid(state, bam_workhours(), k_sat_evening, k_mon_morning);
 }
 BENCHMARK(BM_bam_next_valid_workhours_search);
 
 void BM_bam_next_valid_workhours_dst(benchmark::State& state) {
-  bam_next_valid(state, *bam_workhours(), k_sat_before_dst, k_mon_after_dst);
+  bam_next_valid(state, bam_workhours(), k_sat_before_dst, k_mon_after_dst);
 }
 BENCHMARK(BM_bam_next_valid_workhours_dst);
 
 void BM_bam_next_valid_exceptions(benchmark::State& state) {
-  bam_next_valid(state, *bam_third_monday(), k_wed_noon, k_third_monday);
+  bam_next_valid(state, bam_third_monday(), k_wed_noon, k_third_monday);
 }
 BENCHMARK(BM_bam_next_valid_exceptions);
 
 void BM_bam_next_valid_exclusion(benchmark::State& state) {
-  bam_next_valid(state, *bam_workhours_excl(), k_wed_noon, k_thu_morning);
+  bam_next_valid(state, bam_workhours_excl(), k_wed_noon, k_thu_morning);
 }
 BENCHMARK(BM_bam_next_valid_exclusion);
 
 void BM_bam_next_valid_exclusion_chain(benchmark::State& state) {
   const int depth = static_cast<int>(state.range(0));
-  bam_next_valid(state, *bam_chain(depth), k_wed_noon, chain_expected(depth));
+  bam_next_valid(state, bam_chain(depth), k_wed_noon, chain_expected(depth));
 }
 BENCHMARK(BM_bam_next_valid_exclusion_chain)->RangeMultiplier(2)->Range(1, 16);
 
 /* Availability over one month, as the BAM reporting computes it. */
 void BM_bam_duration_intersect_month_24x7(benchmark::State& state) {
-  bam_duration_intersect(state, *bam_24x7(), k_jan_start, k_feb_start,
+  bam_duration_intersect(state, bam_24x7(), k_jan_start, k_feb_start,
                          k_jan_24x7);
 }
 BENCHMARK(BM_bam_duration_intersect_month_24x7);
 
 void BM_bam_duration_intersect_month_workhours(benchmark::State& state) {
-  bam_duration_intersect(state, *bam_workhours(), k_jan_start, k_feb_start,
+  bam_duration_intersect(state, bam_workhours(), k_jan_start, k_feb_start,
                          k_jan_workhours);
 }
 BENCHMARK(BM_bam_duration_intersect_month_workhours);
 
 void BM_bam_duration_intersect_month_exclusion(benchmark::State& state) {
-  bam_duration_intersect(state, *bam_workhours_excl(), k_jan_start, k_feb_start,
+  bam_duration_intersect(state, bam_workhours_excl(), k_jan_start, k_feb_start,
                          k_jan_workhours_excl);
 }
 BENCHMARK(BM_bam_duration_intersect_month_exclusion);
@@ -540,7 +565,7 @@ int main(int argc, char** argv) {
   setenv("TZ", ":Europe/Paris", 1);
   tzset();
 
-  /* broker::time logs through log_v2. */
+  /* The timeperiods log through log_v2. */
   com::centreon::common::log_v2::log_v2::load("timeperiods_bench");
 
   benchmark::Initialize(&argc, argv);
