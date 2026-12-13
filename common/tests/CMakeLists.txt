@@ -54,6 +54,7 @@ if(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
     timeperiods/empty_timerange.cc
     timeperiods/exception_only_period.cc
     timeperiods/timeperiod_directive.cc
+    timeperiods/timezone_database.cc
     timeperiods/unresolved_exclusion.cc
     timeperiods/get_next_valid_time/between_two_years.cc
     timeperiods/get_next_valid_time/calendar_date.cc
