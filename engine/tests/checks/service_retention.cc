@@ -38,7 +38,6 @@
 #include "com/centreon/engine/exceptions/error.hh"
 #include "com/centreon/engine/retention/dump.hh"
 #include "com/centreon/engine/serviceescalation.hh"
-#include "com/centreon/engine/timezone_manager.hh"
 #include "common/engine_legacy_conf/host.hh"
 #include "common/engine_legacy_conf/service.hh"
 #include "common/engine_legacy_conf/state.hh"

@@ -102,7 +102,7 @@ class conf_helper_test : public TestEngine {
    * - service "plain_svc" (host 5, service 6) checked with a plain command
    */
   void SetUp() override {
-    timeperiod::timeperiods.clear();
+    com::centreon::engine::timeperiods.clear();
     contact::contacts.clear();
     host::hosts.clear();
     host::hosts_by_id.clear();
