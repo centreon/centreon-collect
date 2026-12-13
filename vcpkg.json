@@ -67,5 +67,16 @@
       "name": "zlib",
       "platform": "windows"
     }
-  ]
+  ],
+  "features": {
+    "benchmarks": {
+      "description": "Micro-benchmarks (-DWITH_BENCHMARKS=ON)",
+      "dependencies": [
+        {
+          "name": "benchmark",
+          "platform": "linux"
+        }
+      ]
+    }
+  }
 }

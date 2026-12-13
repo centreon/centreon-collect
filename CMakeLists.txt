@@ -59,6 +59,14 @@ if (NOT BUILD_FROM_CACHE)
 
 endif()
 
+# Micro-benchmarks (*_bench): neither the robots nor the CI run them, so they
+# are built on demand only. The vcpkg manifest feature must be chosen before
+# project(), where the toolchain installs the dependencies.
+option(WITH_BENCHMARKS "Build the benchmark executables (Linux only)." OFF)
+if(WITH_BENCHMARKS)
+  list(APPEND VCPKG_MANIFEST_FEATURES "benchmarks")
+endif()
+
 project("Centreon Collect" C CXX)
 
 # set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++14 -stdlib=libc++")
