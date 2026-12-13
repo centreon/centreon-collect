@@ -44,7 +44,6 @@
 #include "com/centreon/engine/configuration/applier/servicegroup.hh"
 #include "com/centreon/engine/downtimes/downtime_manager.hh"
 #include "com/centreon/engine/events/loop.hh"
-#include "com/centreon/engine/timezone_manager.hh"
 #include "com/centreon/engine/version.hh"
 #include "common/engine_legacy_conf/contact.hh"
 #include "common/engine_legacy_conf/hostgroup.hh"
@@ -1574,7 +1573,7 @@ TEST_F(EngineRpc, ChangeHostObjectCharVar) {
   std::mutex mutex;
   bool continuerunning = false;
 
-  ASSERT_EQ(engine::timeperiod::timeperiods.size(), 1u);
+  ASSERT_EQ(engine::timeperiods.size(), 1u);
 
   call_command_manager(th, &condvar, &mutex, &continuerunning);
 
@@ -1612,7 +1611,7 @@ TEST_F(EngineRpc, ChangeServiceObjectCharVar) {
   auto hit = engine::host::hosts_by_id.find(svc->host_id());
   auto hst = hit->second;
 
-  ASSERT_EQ(engine::timeperiod::timeperiods.size(), 1u);
+  ASSERT_EQ(engine::timeperiods.size(), 1u);
 
   call_command_manager(th, &condvar, &mutex, &continuerunning);
 
@@ -1647,7 +1646,7 @@ TEST_F(EngineRpc, ChangeContactObjectCharVar) {
   std::mutex mutex;
   bool continuerunning = false;
 
-  ASSERT_EQ(engine::timeperiod::timeperiods.size(), 1u);
+  ASSERT_EQ(engine::timeperiods.size(), 1u);
 
   call_command_manager(th, &condvar, &mutex, &continuerunning);
 

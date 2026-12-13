@@ -1,30 +1,29 @@
 /**
-* Copyright 2016 Centreon
-*
-* This file is part of Centreon Engine.
-*
-* Centreon Engine is free software: you can redistribute it and/or
-* modify it under the terms of the GNU General Public License version 2
-* as published by the Free Software Foundation.
-*
-* Centreon Engine is distributed in the hope that it will be useful,
-* but WITHOUT ANY WARRANTY; without even the implied warranty of
-* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
-* General Public License for more details.
-*
-* You should have received a copy of the GNU General Public License
-* along with Centreon Engine. If not, see
-* <http://www.gnu.org/licenses/>.
-*/
+ * Copyright 2016 Centreon
+ *
+ * This file is part of Centreon Engine.
+ *
+ * Centreon Engine is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License version 2
+ * as published by the Free Software Foundation.
+ *
+ * Centreon Engine is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Centreon Engine. If not, see
+ * <http://www.gnu.org/licenses/>.
+ */
 
 #include <gtest/gtest.h>
-#include "com/centreon/clib.hh"
-#include "com/centreon/engine/timeperiod.hh"
-#include "com/centreon/logging/engine.hh"
-#include "tests/timeperiod/utils.hh"
+#include "common/tests/timeperiods/utils.hh"
+#include "common/timeperiods/timeperiod.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
+using namespace com::centreon::common::timeperiods;
 
 class GetNextValidTimeSkipIntervalTest : public ::testing::Test {
  public:
@@ -36,32 +35,32 @@ class GetNextValidTimeSkipIntervalTest : public ::testing::Test {
   }
 
   void calendar_date_skip() {
-    configuration::Daterange* dr(_creator.new_calendar_date(2016, 10, 19, 2017, 10, 1));
+    daterange* dr(_creator.new_calendar_date(2016, 10, 19, 2017, 10, 1));
     _creator.new_timerange(8, 0, 17, 0, dr);
     dr->set_skip_interval(5);
   }
 
   void specific_month_date_skip() {
-    configuration::Daterange* dr(_creator.new_specific_month_date(10, 19, 11, 24));
+    daterange* dr(_creator.new_specific_month_date(10, 19, 11, 24));
     _creator.new_timerange(8, 0, 17, 0, dr);
     dr->set_skip_interval(5);
   }
 
   void generic_month_date_skip() {
-    configuration::Daterange* dr(_creator.new_generic_month_date(19, 30));
+    daterange* dr(_creator.new_generic_month_date(19, 30));
     _creator.new_timerange(8, 0, 17, 0, dr);
     dr->set_skip_interval(5);
   }
 
   void offset_weekday_of_specific_month_skip() {
-    configuration::Daterange* dr(
+    daterange* dr(
         _creator.new_offset_weekday_of_specific_month(10, 6, -2, 10, 6, -1));
     _creator.new_timerange(8, 0, 17, 0, dr);
     dr->set_skip_interval(5);
   }
 
   void offset_weekday_of_generic_month_skip() {
-    configuration::Daterange* dr(_creator.new_offset_weekday_of_generic_month(6, -2, 6, -1));
+    daterange* dr(_creator.new_offset_weekday_of_generic_month(6, -2, 6, -1));
     _creator.new_timerange(8, 0, 17, 0, dr);
     dr->set_skip_interval(5);
   }
@@ -78,30 +77,30 @@ class GetNextValidTimeSkipIntervalTest : public ::testing::Test {
 
 TEST_F(GetNextValidTimeSkipIntervalTest, CalendarDate) {
   calendar_date_skip();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-11-24 08:00:00"));
 }
 
 TEST_F(GetNextValidTimeSkipIntervalTest, SpecificMonthDate) {
   specific_month_date_skip();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-11-24 08:00:00"));
 }
 
 TEST_F(GetNextValidTimeSkipIntervalTest, GenericMonthDate) {
   generic_month_date_skip();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-11-24 08:00:00"));
 }
 
 TEST_F(GetNextValidTimeSkipIntervalTest, OffsetWeekdayOfSpecificMonth) {
   offset_weekday_of_generic_month_skip();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-11-24 08:00:00"));
 }
 
 TEST_F(GetNextValidTimeSkipIntervalTest, OffsetWeekdayOfGenericMonth) {
   offset_weekday_of_generic_month_skip();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-11-24 08:00:00"));
 }

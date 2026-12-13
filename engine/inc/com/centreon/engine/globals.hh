@@ -30,6 +30,7 @@
 #include "com/centreon/engine/utils.hh"
 #include "common/crypto/aes256.hh"
 #include "common/log_v2/log_v2.hh"
+#include "common/timeperiods/timeperiod.hh"
 
 /* Start/Restart statistics */
 extern com::centreon::engine::restart_stats restart_apply_stats;
@@ -142,6 +143,12 @@ extern uint32_t instance_heartbeat_interval;
 
 extern std::unique_ptr<com::centreon::common::crypto::aes256>
     credentials_decrypt;
+
+namespace com::centreon::engine {
+/* Live timeperiods, keyed by name. Only the timeperiod applier inserts into or
+ * erases from it. */
+extern timeperiod_map timeperiods;
+}  // namespace com::centreon::engine
 
 void init_loggers();
 

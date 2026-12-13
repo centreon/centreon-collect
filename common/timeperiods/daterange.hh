@@ -1,39 +1,38 @@
-/*
-** Copyright 2011-2019 Centreon
-**
-** This file is part of Centreon Engine.
-**
-** Centreon Engine is free software: you can redistribute it and/or
-** modify it under the terms of the GNU General Public License version 2
-** as published by the Free Software Foundation.
-**
-** Centreon Engine is distributed in the hope that it will be useful,
-** but WITHOUT ANY WARRANTY; without even the implied warranty of
-** MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
-** General Public License for more details.
-**
-** You should have received a copy of the GNU General Public License
-** along with Centreon Engine. If not, see
-** <http://www.gnu.org/licenses/>.
-*/
+/**
+ * Copyright 2011-2026 Centreon
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ * For more information : contact@centreon.com
+ *
+ */
 
-#ifndef CCE_OBJECTS_DATERANGE_HH
-#define CCE_OBJECTS_DATERANGE_HH
-#include "com/centreon/engine/common.hh"
-#include "com/centreon/engine/timerange.hh"
-#include "common/engine_conf/state.pb.h"
+#ifndef CCC_TIMEPERIODS_DATERANGE_HH
+#define CCC_TIMEPERIODS_DATERANGE_HH
+#include "common/timeperiods/timeperiod_types.hh"
+#include "common/timeperiods/timerange.hh"
 
 struct timeperiod_struct;
 
-namespace com::centreon::engine {
+namespace com::centreon::common::timeperiods {
 class daterange;
 }
 
-using daterange_list = std::list<com::centreon::engine::daterange>;
+using daterange_list = std::list<com::centreon::common::timeperiods::daterange>;
 
 using exception_array = std::array<daterange_list, DATERANGE_TYPES>;
 
-namespace com::centreon::engine {
+namespace com::centreon::common::timeperiods {
 
 class daterange {
  public:
@@ -46,6 +45,24 @@ class daterange {
     week_day = 4
   };
 
+ private:
+  type_range _type;
+  int _syear;  // Start year.
+  int _smon;   // Start month.
+  // Start day of month (may 3rd, last day in feb).
+  int _smday;
+  int _swday;  // Start day of week (thursday).
+  // Start weekday offset (3rd thursday, last monday in jan).
+  int _swday_offset;
+  int _eyear;
+  int _emon;
+  int _emday;
+  int _ewday;
+  int _ewday_offset;
+  int _skip_interval;
+  timerange_list _timerange;
+
+ public:
   daterange(type_range type,
             int syear,
             int smon,
@@ -58,8 +75,7 @@ class daterange {
             int ewday,
             int ewday_offset,
             int skip_interval,
-            const google::protobuf::RepeatedPtrField<configuration::Timerange>&
-                timeranges);
+            const timerange_list& timeranges);
 
   daterange(type_range type);
 
@@ -96,32 +112,16 @@ class daterange {
   bool operator==(daterange const& obj) const;
   bool operator!=(daterange const& obj2) const;
 
-  static std::string const& get_month_name(unsigned int index);
-  static std::string const& get_weekday_name(unsigned int index);
-
- private:
-  type_range _type;
-  int _syear;  // Start year.
-  int _smon;   // Start month.
-  // Start day of month (may 3rd, last day in feb).
-  int _smday;
-  int _swday;  // Start day of week (thursday).
-  // Start weekday offset (3rd thursday, last monday in jan).
-  int _swday_offset;
-  int _eyear;
-  int _emon;
-  int _emday;
-  int _ewday;
-  int _ewday_offset;
-  int _skip_interval;
-  timerange_list _timerange;
+  static std::string_view get_month_name(uint32_t index);
+  static std::string_view get_weekday_name(uint32_t index);
 };
 
-std::ostream& operator<<(std::ostream& os,
-                         com::centreon::engine::daterange const& obj);
+std::ostream& operator<<(
+    std::ostream& os,
+    com::centreon::common::timeperiods::daterange const& obj);
 
 std::ostream& operator<<(std::ostream& os, exception_array const& obj);
 
-}  // namespace com::centreon::engine
+}  // namespace com::centreon::common::timeperiods
 
-#endif  // !CCE_OBJECTS_DATERANGE_HH
+#endif  // !CCC_TIMEPERIODS_DATERANGE_HH

@@ -26,9 +26,11 @@
 #include "com/centreon/engine/exceptions/error.hh"
 #include "com/centreon/engine/globals.hh"
 #include "com/centreon/engine/logging/logger.hh"
-#include "com/centreon/engine/timeperiod.hh"
+#include "com/centreon/engine/utils.hh"
+#include "common/timeperiods/timeperiod.hh"
 
 using namespace com::centreon::engine;
+using namespace com::centreon::common::timeperiods;
 using namespace com::centreon::engine::configuration;
 
 /**
@@ -47,13 +49,22 @@ void applier::timeperiod::add_object(const configuration::Timeperiod& obj) {
         obj.timeperiod_name(), obj.alias());
   }
 
+  // Check if the timeperiod already exists.
+  if (engine::timeperiods.contains(obj.timeperiod_name())) {
+    config_logger->error("Error: Timeperiod '{}' has already been defined",
+                         obj.timeperiod_name());
+    throw engine_error() << fmt::format("Could not register time period '{}'",
+                                        obj.timeperiod_name());
+  }
+
   // Add time period to the global configuration set.
   configuration::Timeperiod* c_tp = pb_config.add_timeperiods();
   c_tp->CopyFrom(obj);
 
   // Create time period.
-  auto tp = std::make_shared<engine::timeperiod>(obj);
-  engine::timeperiod::timeperiods.insert({obj.timeperiod_name(), tp});
+  auto tp = std::make_shared<com::centreon::common::timeperiods::timeperiod>(
+      obj, config_logger);
+  engine::timeperiods.insert({obj.timeperiod_name(), tp});
 }
 
 /**
@@ -81,13 +92,13 @@ void applier::timeperiod::modify_object(
 
   // Find time period object.
   timeperiod_map::iterator it_obj =
-      engine::timeperiod::timeperiods.find(to_modify->timeperiod_name());
-  if (it_obj == engine::timeperiod::timeperiods.end() || !it_obj->second)
+      engine::timeperiods.find(to_modify->timeperiod_name());
+  if (it_obj == engine::timeperiods.end() || !it_obj->second)
     throw engine_error() << fmt::format(
         "Could not modify non-existing time period object '{}'",
         to_modify->timeperiod_name());
 
-  engine::timeperiod* tp(it_obj->second.get());
+  com::centreon::common::timeperiods::timeperiod* tp(it_obj->second.get());
 
   // Modify properties.
   if (to_modify->alias() != new_obj.alias()) {
@@ -126,11 +137,10 @@ void applier::timeperiod::remove_object(ssize_t idx) {
   config_logger->debug("Removing time period '{}'.", obj.timeperiod_name());
 
   // Find time period.
-  timeperiod_map::iterator it =
-      engine::timeperiod::timeperiods.find(obj.timeperiod_name());
-  if (it != engine::timeperiod::timeperiods.end() && it->second) {
+  timeperiod_map::iterator it = engine::timeperiods.find(obj.timeperiod_name());
+  if (it != engine::timeperiods.end() && it->second) {
     // Erase time period (will effectively delete the object).
-    engine::timeperiod::timeperiods.erase(it);
+    engine::timeperiods.erase(it);
   }
 
   // Remove time period from the global configuration set.
@@ -151,12 +161,21 @@ void applier::timeperiod::resolve_object(const configuration::Timeperiod& obj,
   config_logger->debug("Resolving time period '{}'.", obj.timeperiod_name());
 
   // Find time period.
-  timeperiod_map::iterator it =
-      engine::timeperiod::timeperiods.find(obj.timeperiod_name());
-  if (engine::timeperiod::timeperiods.end() == it || !it->second)
+  timeperiod_map::iterator it = engine::timeperiods.find(obj.timeperiod_name());
+  if (engine::timeperiods.end() == it || !it->second)
     throw engine_error() << "Cannot resolve non-existing "
                          << "time period '" << obj.timeperiod_name() << "'";
 
+  // The library does not know the forbidden characters of Engine.
+  if (contains_illegal_object_chars(obj.timeperiod_name().c_str())) {
+    config_logger->error(
+        "Error: The name of time period '{}' contains one or more illegal "
+        "characters.",
+        obj.timeperiod_name());
+    ++err.config_errors;
+  }
+
   // Resolve time period.
-  it->second->resolve(err.config_warnings, err.config_errors);
+  it->second->resolve(engine::timeperiods, err.config_warnings,
+                      err.config_errors);
 }

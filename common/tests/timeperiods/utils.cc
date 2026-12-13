@@ -24,11 +24,14 @@
 #include <memory>
 #include <unordered_map>
 
-#include "com/centreon/engine/exceptions/error.hh"
+#include "com/centreon/exceptions/msg_fmt.hh"
 #include "common/engine_conf/timeperiod_helper.hh"
-#include "tests/timeperiod/utils.hh"
+#include "common/tests/timeperiods/utils.hh"
+#include "common/timeperiods/timerange.hh"
 
-using namespace com::centreon::engine;
+using com::centreon::exceptions::msg_fmt;
+using namespace com::centreon::common::timeperiods;
+namespace configuration = com::centreon::engine::configuration;
 // Global time.
 static time_t gl_now((time_t)-1);
 
@@ -65,9 +68,8 @@ std::shared_ptr<timeperiod> timeperiod_creator::get_timeperiods_shared() {
 timeperiod* timeperiod_creator::new_timeperiod() {
   configuration::Timeperiod conf_tp;
   configuration::timeperiod_helper tp_hlp(&conf_tp);
-  std::string name = "test-" + std::to_string(++_tp_counter);
-  conf_tp.set_timeperiod_name(name);
-  conf_tp.set_alias(name);
+  conf_tp.set_timeperiod_name("test");
+  conf_tp.set_alias("test");
   std::shared_ptr<timeperiod> tp = std::make_shared<timeperiod>(conf_tp);
   _timeperiods.push_front(tp);
   return tp.get();
@@ -85,8 +87,6 @@ void timeperiod_creator::new_exclusion(std::shared_ptr<timeperiod> excluded,
     target = _timeperiods.begin()->get();
 
   target->get_exclusions().insert({excluded->get_name(), excluded.get()});
-  // Keep proto in sync so the common.
-  target->mutable_config().mutable_exclude()->add_data(excluded->get_name());
 }
 
 /**
@@ -102,26 +102,20 @@ void timeperiod_creator::new_exclusion(std::shared_ptr<timeperiod> excluded,
  *
  *  @return The newly created daterange.
  */
-configuration::Daterange* timeperiod_creator::new_calendar_date(
-    int start_year,
-    int start_month,
-    int start_day,
-    int end_year,
-    int end_month,
-    int end_day,
-    timeperiod* target) {
+daterange* timeperiod_creator::new_calendar_date(int start_year,
+                                                 int start_month,
+                                                 int start_day,
+                                                 int end_year,
+                                                 int end_month,
+                                                 int end_day,
+                                                 timeperiod* target) {
   if (!target)
     target = _timeperiods.begin()->get();
 
-  auto* dr = target->mutable_config().mutable_exceptions()->add_calendar_date();
-  dr->set_type(configuration::Daterange_TypeRange_calendar_date);
-  dr->set_syear(start_year);
-  dr->set_smon(start_month);
-  dr->set_smday(start_day);
-  dr->set_eyear(end_year);
-  dr->set_emon(end_month);
-  dr->set_emday(end_day);
-  return dr;
+  target->exceptions[daterange::calendar_date].emplace_back(
+      daterange::calendar_date, start_year, start_month, start_day, 0, 0,
+      end_year, end_month, end_day, 0, 0, 0, timerange_list{});
+  return &*target->exceptions[daterange::calendar_date].rbegin();
 }
 
 /**
@@ -135,22 +129,18 @@ configuration::Daterange* timeperiod_creator::new_calendar_date(
  *
  *  @return The newly created daterange.
  */
-configuration::Daterange* timeperiod_creator::new_specific_month_date(
-    int start_month,
-    int start_day,
-    int end_month,
-    int end_day,
-    timeperiod* target) {
+daterange* timeperiod_creator::new_specific_month_date(int start_month,
+                                                       int start_day,
+                                                       int end_month,
+                                                       int end_day,
+                                                       timeperiod* target) {
   if (!target)
     target = _timeperiods.begin()->get();
 
-  auto* dr = target->mutable_config().mutable_exceptions()->add_month_date();
-  dr->set_type(configuration::Daterange_TypeRange_month_date);
-  dr->set_smon(start_month);
-  dr->set_smday(start_day);
-  dr->set_emon(end_month);
-  dr->set_emday(end_day);
-  return dr;
+  target->exceptions[daterange::month_date].emplace_back(
+      daterange::month_date, 0, start_month, start_day, 0, 0, 0, end_month,
+      end_day, 0, 0, 0, timerange_list{});
+  return &*target->exceptions[daterange::month_date].rbegin();
 }
 
 /**
@@ -162,18 +152,19 @@ configuration::Daterange* timeperiod_creator::new_specific_month_date(
  *
  *  @return The newly created daterange.
  */
-configuration::Daterange* timeperiod_creator::new_generic_month_date(
-    int start_day,
-    int end_day,
-    timeperiod* target) {
+daterange* timeperiod_creator::new_generic_month_date(int start_day,
+                                                      int end_day,
+                                                      timeperiod* target) {
   if (!target)
     target = _timeperiods.begin()->get();
 
-  auto* dr = target->mutable_config().mutable_exceptions()->add_month_day();
-  dr->set_type(configuration::Daterange_TypeRange_month_day);
-  dr->set_smday(start_day);
-  dr->set_emday(end_day);
-  return dr;
+  std::shared_ptr<daterange> dr{new daterange(
+      daterange::month_day, 0, 0, start_day, 0, 0, 0, 0, end_day, 0, 0, 0, {})};
+
+  target->exceptions[daterange::month_day].emplace_back(
+      daterange::month_day, 0, 0, start_day, 0, 0, 0, 0, end_day, 0, 0, 0,
+      timerange_list{});
+  return &*target->exceptions[daterange::month_day].rbegin();
 }
 
 /**
@@ -189,27 +180,21 @@ configuration::Daterange* timeperiod_creator::new_generic_month_date(
  *
  *  @return The newly created daterange.
  */
-configuration::Daterange*
-timeperiod_creator::new_offset_weekday_of_specific_month(int start_month,
-                                                         int start_wday,
-                                                         int start_offset,
-                                                         int end_month,
-                                                         int end_wday,
-                                                         int end_offset,
-                                                         timeperiod* target) {
+daterange* timeperiod_creator::new_offset_weekday_of_specific_month(
+    int start_month,
+    int start_wday,
+    int start_offset,
+    int end_month,
+    int end_wday,
+    int end_offset,
+    timeperiod* target) {
   if (!target)
     target = _timeperiods.begin()->get();
 
-  auto* dr =
-      target->mutable_config().mutable_exceptions()->add_month_week_day();
-  dr->set_type(configuration::Daterange_TypeRange_month_week_day);
-  dr->set_smon(start_month);
-  dr->set_swday(start_wday);
-  dr->set_swday_offset(start_offset);
-  dr->set_emon(end_month);
-  dr->set_ewday(end_wday);
-  dr->set_ewday_offset(end_offset);
-  return dr;
+  target->exceptions[daterange::month_week_day].emplace_back(
+      daterange::month_week_day, 0, start_month, 0, start_wday, start_offset, 0,
+      end_month, 0, end_wday, end_offset, 0, timerange_list{});
+  return &*target->exceptions[daterange::month_week_day].rbegin();
 }
 
 /**
@@ -223,22 +208,19 @@ timeperiod_creator::new_offset_weekday_of_specific_month(int start_month,
  *
  *  @return The newly created daterange.
  */
-configuration::Daterange*
-timeperiod_creator::new_offset_weekday_of_generic_month(int start_wday,
-                                                        int start_offset,
-                                                        int end_wday,
-                                                        int end_offset,
-                                                        timeperiod* target) {
+daterange* timeperiod_creator::new_offset_weekday_of_generic_month(
+    int start_wday,
+    int start_offset,
+    int end_wday,
+    int end_offset,
+    timeperiod* target) {
   if (!target)
     target = _timeperiods.begin()->get();
 
-  auto* dr = target->mutable_config().mutable_exceptions()->add_week_day();
-  dr->set_type(configuration::Daterange_TypeRange_week_day);
-  dr->set_swday(start_wday);
-  dr->set_swday_offset(start_offset);
-  dr->set_ewday(end_wday);
-  dr->set_ewday_offset(end_offset);
-  return dr;
+  target->exceptions[daterange::week_day].emplace_back(
+      daterange::week_day, 0, 0, 0, start_wday, start_offset, 0, 0, 0, end_wday,
+      end_offset, 0, timerange_list{});
+  return &*target->exceptions[daterange::week_day].rbegin();
 }
 
 /**
@@ -254,15 +236,24 @@ void timeperiod_creator::new_timerange(int start_hour,
                                        int start_minute,
                                        int end_hour,
                                        int end_minute,
-                                       configuration::Daterange* target) {
+                                       daterange* target) {
   if (!target)
     return;
 
-  auto* tr = target->add_timerange();
-  tr->set_range_start(hmtos(start_hour, start_minute));
-  tr->set_range_end(hmtos(end_hour, end_minute));
+  target->add_timerange(
+      timerange(hmtos(start_hour, start_minute), hmtos(end_hour, end_minute)));
 }
 
+/**
+ *  Create a new weekday timerange.
+ *
+ *  @param[in]  start_hour    Start hour.
+ *  @param[in]  start_minute  Start minute.
+ *  @param[in]  end_hour      End hour.
+ *  @param[in]  end_minute    End minute.
+ *  @param[in]  day           Day.
+ *  @param[out] target        Target timeperiod.
+ */
 void timeperiod_creator::new_timerange(int start_hour,
                                        int start_minute,
                                        int end_hour,
@@ -272,29 +263,8 @@ void timeperiod_creator::new_timerange(int start_hour,
   if (!target)
     target = _timeperiods.begin()->get();
 
-  auto& cfg_days = *target->mutable_config().mutable_timeranges();
-  auto* day_list =
-      [&]() -> google::protobuf::RepeatedPtrField<configuration::Timerange>* {
-    switch (day) {
-      case 0:
-        return cfg_days.mutable_sunday();
-      case 1:
-        return cfg_days.mutable_monday();
-      case 2:
-        return cfg_days.mutable_tuesday();
-      case 3:
-        return cfg_days.mutable_wednesday();
-      case 4:
-        return cfg_days.mutable_thursday();
-      case 5:
-        return cfg_days.mutable_friday();
-      default:
-        return cfg_days.mutable_saturday();
-    }
-  }();
-  auto* tr = day_list->Add();
-  tr->set_range_start(hmtos(start_hour, start_minute));
-  tr->set_range_end(hmtos(end_hour, end_minute));
+  target->days[day].emplace_back(hmtos(start_hour, start_minute),
+                                 hmtos(end_hour, end_minute));
 }
 
 /**
@@ -332,9 +302,42 @@ time_t strtotimet(std::string const& str) {
   tm t;
   memset(&t, 0, sizeof(t));
   if (!strptime(str.c_str(), "%Y-%m-%d %H:%M:%S", &t))
-    throw(engine_error() << "invalid date format");
+    throw msg_fmt("invalid date format");
   t.tm_isdst = -1;
   return (mktime(&t));
+}
+
+/**
+ *  Build a standalone timeperiod covering all seven days (00:00-24:00), owned
+ *  by the caller.
+ *
+ *  @param[in] name   Timeperiod name.
+ *  @param[in] alias  Timeperiod alias.
+ *
+ *  @return The newly created timeperiod.
+ */
+std::unique_ptr<timeperiod> new_timeperiod_with_timeranges(
+    const std::string& name,
+    const std::string& alias) {
+  configuration::Timeperiod tp;
+  configuration::timeperiod_helper tp_hlp(&tp);
+  tp.set_timeperiod_name(name);
+  tp.set_alias(alias);
+#define add_day(day)                                \
+  {                                                 \
+    auto* d = tp.mutable_timeranges()->add_##day(); \
+    d->set_range_start(0);                          \
+    d->set_range_end(86400);                        \
+  }
+  add_day(sunday);
+  add_day(monday);
+  add_day(tuesday);
+  add_day(wednesday);
+  add_day(thursday);
+  add_day(friday);
+  add_day(saturday);
+#undef add_day
+  return std::make_unique<timeperiod>(tp);
 }
 
 /**
@@ -345,22 +348,41 @@ time_t strtotimet(std::string const& str) {
 #define __THROW
 #endif  // !__THROW
 
+// When true, an inactive fake clock (gl_now == -1) delegates time()/
+// gettimeofday() to the real libc functions. This lets the timeperiod tests
+// share a binary (ut_common) with tests that need the real wall clock: those
+// never set the fake clock, so they always see real time. ut_engine leaves it
+// off to preserve its historical behaviour (unset clock returns -1).
+static bool gl_real_time_fallback = false;
+
+void enable_real_time_fallback(bool enable) {
+  gl_real_time_fallback = enable;
+}
+
 extern "C" time_t time(time_t* t) __THROW {
+  if (gl_real_time_fallback && gl_now == static_cast<time_t>(-1)) {
+    static time_t (*real_time)(time_t*) =
+        reinterpret_cast<time_t (*)(time_t*)>(dlsym(RTLD_NEXT, "time"));
+    return real_time(t);
+  }
   if (t)
     *t = gl_now;
   return (gl_now);
 }
 
 #ifdef LEGACY_GETTIMEOFDAY
-extern "C" int gettimeofday(struct timeval* tv, struct timezone*) __THROW {
+extern "C" int gettimeofday(struct timeval* tv, struct timezone* tz) __THROW {
 #else
-extern "C" int gettimeofday(struct timeval* tv, void*) __THROW {
+extern "C" int gettimeofday(struct timeval* tv, void* tz) __THROW {
 #endif
-  // extern "C" int gettimeofday(struct timeval* tv, struct timezone*) __THROW {
-  if (tv) {
-    tv->tv_sec = gl_now;
-    tv->tv_usec = 0;
+  if (gl_real_time_fallback && gl_now == static_cast<time_t>(-1)) {
+    static int (*real_gettimeofday)(struct timeval*, void*) =
+        reinterpret_cast<int (*)(struct timeval*, void*)>(
+            dlsym(RTLD_NEXT, "gettimeofday"));
+    return real_gettimeofday(tv, reinterpret_cast<void*>(tz));
   }
+  tv->tv_sec = gl_now;
+  tv->tv_usec = 0;
   return 0;
 }
 /**
