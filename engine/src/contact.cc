@@ -28,10 +28,11 @@
 #include "com/centreon/engine/notification.hh"
 #include "com/centreon/engine/shared.hh"
 #include "com/centreon/engine/string.hh"
-#include "com/centreon/engine/timezone_locker.hh"
+#include "common/timeperiods/timezone.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
+using namespace com::centreon::common::timeperiods;
 using namespace com::centreon::engine::configuration::applier;
 using namespace com::centreon::engine::logging;
 using namespace com::centreon::engine::string;
@@ -828,9 +829,9 @@ bool contact::should_be_notified(notifier::notification_category cat,
         return false;
       }
       // See if the contact can be notified at this time for the host.
-      timezone_locker lock(get_timezone());
-      if (!check_time_against_period_for_notif(
-              std::time(nullptr), get_service_notification_period_ptr())) {
+      if (auto* tp = get_service_notification_period_ptr();
+          tp && !tp->check_time_against_period_for_notif(
+                    std::time(nullptr), string_to_timezone(get_timezone()))) {
         engine_logger(dbg_notifications, most)
             << "This contact shouldn't be notified at this time.";
         notifications_logger->info(
@@ -847,9 +848,9 @@ bool contact::should_be_notified(notifier::notification_category cat,
         return false;
       }
       // See if the contact can be notified at this time for the service.
-      timezone_locker lock(get_timezone());
-      if (!check_time_against_period_for_notif(
-              std::time(nullptr), get_host_notification_period_ptr())) {
+      if (auto* tp = get_host_notification_period_ptr();
+          tp && !tp->check_time_against_period_for_notif(
+                    std::time(nullptr), string_to_timezone(get_timezone()))) {
         engine_logger(dbg_notifications, most)
             << "This contact shouldn't be notified at this time.";
         notifications_logger->info(
@@ -1063,9 +1064,9 @@ void contact::resolve(uint32_t& w, uint32_t& e) {
     _service_notification_period_ptr = nullptr;
   } else {
     timeperiod_map::const_iterator it(
-        timeperiod::timeperiods.find(get_service_notification_period()));
+        engine::timeperiods.find(get_service_notification_period()));
 
-    if (it == timeperiod::timeperiods.end() || !it->second) {
+    if (it == engine::timeperiods.end() || !it->second) {
       engine_logger(log_verification_error, basic)
           << "Error: Service notification period '"
           << get_service_notification_period() << "' specified for contact '"
@@ -1095,9 +1096,9 @@ void contact::resolve(uint32_t& w, uint32_t& e) {
     _host_notification_period_ptr = nullptr;
   } else {
     timeperiod_map::const_iterator it(
-        timeperiod::timeperiods.find(get_host_notification_period()));
+        engine::timeperiods.find(get_host_notification_period()));
 
-    if (it == timeperiod::timeperiods.end() || !it->second) {
+    if (it == engine::timeperiods.end() || !it->second) {
       engine_logger(log_verification_error, basic)
           << "Error: Host notification period '"
           << get_host_notification_period() << "' specified for contact '"

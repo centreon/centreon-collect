@@ -19,20 +19,18 @@
 
 #include <gtest/gtest.h>
 #include <cstring>
-#include "com/centreon/clib.hh"
-#include "com/centreon/engine/configuration/applier/state.hh"
-#include "com/centreon/engine/timeperiod.hh"
-#include "test_engine.hh"
-#include "tests/timeperiod/utils.hh"
+#include "common/tests/timeperiods/utils.hh"
+#include "common/timeperiods/timeperiod.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
+using namespace com::centreon::common::timeperiods;
 
-class GetNextValidTimeCalendarDateTest : public TestEngine {
+class GetNextValidTimeCalendarDateTest : public ::testing::Test {
  public:
   void default_data_set() {
     _creator.new_timeperiod();
-    configuration::Daterange* dr(nullptr);
+    daterange* dr(NULL);
     // 2016-10-25 10:45-14:25
     dr = _creator.new_calendar_date(2016, 9, 25, 2016, 9, 25);
     _creator.new_timerange(10, 45, 14, 25, dr);
@@ -55,7 +53,7 @@ TEST_F(GetNextValidTimeCalendarDateTest, BeforeCalendarDates) {
   time_t now(strtotimet("2016-10-24 12:00:00"));
   set_time(now);
   time_t computed((time_t)-1);
-  get_next_valid_time(now, &computed, _creator.get_timeperiods());
+  computed = _creator.get_timeperiods()->get_next_valid_time(now);
   ASSERT_EQ(computed, strtotimet("2016-10-25 10:45:00"));
 }
 
@@ -68,7 +66,7 @@ TEST_F(GetNextValidTimeCalendarDateTest, BetweenCalendarDates) {
   time_t now(strtotimet("2016-10-26 12:00:00"));
   set_time(now);
   time_t computed((time_t)-1);
-  get_next_valid_time(now, &computed, _creator.get_timeperiods());
+  computed = _creator.get_timeperiods()->get_next_valid_time(now);
   ASSERT_EQ(computed, strtotimet("2016-10-27 08:30:00"));
 }
 
@@ -81,7 +79,7 @@ TEST_F(GetNextValidTimeCalendarDateTest, WithinCalendarDate) {
   time_t now(strtotimet("2016-10-28 20:59:00"));
   set_time(now);
   time_t computed((time_t)-1);
-  get_next_valid_time(now, &computed, _creator.get_timeperiods());
+  computed = _creator.get_timeperiods()->get_next_valid_time(now);
   ASSERT_EQ(computed, now);
 }
 
@@ -90,15 +88,20 @@ TEST_F(GetNextValidTimeCalendarDateTest, WithinCalendarDate) {
 // When get_next_valid_time() is called
 // Then the next valid time is now
 TEST_F(GetNextValidTimeCalendarDateTest, AfterCalendarDates) {
-  std::unique_ptr<engine::timeperiod> tiperiod{
+  std::unique_ptr<com::centreon::common::timeperiods::timeperiod> tiperiod{
       new_timeperiod_with_timeranges("tperiod", "alias")};
 
-  apply_same_timeranges_to_every_day(tiperiod.get(), {{8000, 85000}});
+  for (int i = 0; i < 7; ++i) {
+    timerange_list list_time;
+    list_time.emplace_back(8000, 85000);
+    tiperiod->days[i] = list_time;
+  }
+
   default_data_set();
 
   time_t now(strtotimet("2016-10-30 12:00:00"));
   set_time(now);
   time_t computed((time_t)-1);
-  get_next_valid_time(now, &computed, tiperiod.get());
+  computed = tiperiod.get()->get_next_valid_time(now);
   ASSERT_EQ(computed, now);
 }

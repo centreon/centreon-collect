@@ -24,6 +24,7 @@
 #include "com/centreon/engine/string.hh"
 
 using namespace com::centreon::engine;
+using namespace com::centreon::common::timeperiods;
 using namespace com::centreon::engine::configuration::applier;
 using namespace com::centreon::engine::retention;
 
@@ -76,9 +77,9 @@ void applier::contact::_update(const configuration::State& config,
           MODATTR_NOTIFICATION_TIMEPERIOD) {
         timeperiod* temp_timeperiod(nullptr);
         timeperiod_map::const_iterator found(
-            timeperiod::timeperiods.find(state.host_notification_period()));
+            engine::timeperiods.find(*state.host_notification_period()));
 
-        if (found != timeperiod::timeperiods.end())
+        if (found != engine::timeperiods.end())
           temp_timeperiod = found->second.get();
 
         if (!temp_timeperiod)
@@ -94,9 +95,9 @@ void applier::contact::_update(const configuration::State& config,
           MODATTR_NOTIFICATION_TIMEPERIOD) {
         timeperiod* temp_timeperiod(nullptr);
         timeperiod_map::const_iterator found(
-            timeperiod::timeperiods.find(state.host_notification_period()));
+            engine::timeperiods.find(*state.host_notification_period()));
 
-        if (found != timeperiod::timeperiods.end())
+        if (found != engine::timeperiods.end())
           temp_timeperiod = found->second.get();
 
         if (!temp_timeperiod)

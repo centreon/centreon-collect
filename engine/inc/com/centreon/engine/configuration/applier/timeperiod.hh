@@ -19,8 +19,8 @@
 #define CCE_CONFIGURATION_APPLIER_TIMEPERIOD_HH
 
 #include "com/centreon/engine/configuration/applier/state.hh"
-#include "com/centreon/engine/timeperiod.hh"
 #include "common/engine_conf/timeperiod_helper.hh"
+#include "common/timeperiods/timeperiod.hh"
 
 // Forward declaration.
 namespace com::centreon::engine::configuration {
@@ -28,7 +28,7 @@ namespace com::centreon::engine::configuration {
 namespace applier {
 class timeperiod {
   void _add_exclusions(std::set<std::string> const& exclusions,
-                       com::centreon::engine::timeperiod* tp);
+                       com::centreon::common::timeperiods::timeperiod* tp);
 
  public:
   /**

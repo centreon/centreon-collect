@@ -28,10 +28,11 @@
 #include "com/centreon/engine/macros.hh"
 #include "com/centreon/engine/neberrors.hh"
 #include "com/centreon/engine/notification.hh"
-#include "com/centreon/engine/timezone_locker.hh"
+#include "common/timeperiods/timezone.hh"
 
 using namespace com::centreon::engine;
 using namespace com::centreon::engine::logging;
+using namespace com::centreon::common::timeperiods;
 using namespace com::centreon::engine::configuration::applier;
 
 std::array<std::string, 9> const notifier::tab_notification_str{{
@@ -278,11 +279,11 @@ bool notifier::_is_notification_viable_normal(reason_type type
   }
 
   timeperiod* tp{get_notification_timeperiod()};
-  timezone_locker lock{get_timezone()};
   time_t now;
   time(&now);
 
-  if (!check_time_against_period_for_notif(now, tp)) {
+  if (tp && !tp->check_time_against_period_for_notif(
+                now, string_to_timezone(get_timezone()))) {
     engine_logger(dbg_notifications, more)
         << "This notifier shouldn't have notifications sent out "
            "at this time.";
@@ -451,7 +452,6 @@ bool notifier::_is_notification_viable_recovery(reason_type type
     retval = false;
   } else {
     timeperiod* tp{get_notification_timeperiod()};
-    timezone_locker lock{get_timezone()};
     std::time_t now;
     std::time(&now);
 
@@ -461,7 +461,8 @@ bool notifier::_is_notification_viable_recovery(reason_type type
 
     // if use_send_recovery_notifications_anyways flag is set, we don't take
     // timeperiod into account for recovery
-    if (!check_time_against_period_for_notif(now, tp)) {
+    if (tp && !tp->check_time_against_period_for_notif(
+                  now, string_to_timezone(get_timezone()))) {
       if (use_send_recovery_notifications_anyways) {
         SPDLOG_LOGGER_DEBUG(notifications_logger,
                             "send_recovery_notifications_anyways flag enabled, "
@@ -1439,9 +1440,9 @@ void notifier::resolve(uint32_t& w, uint32_t& e) {
     check_period_ptr = nullptr;
   } else {
     timeperiod_map::const_iterator found_it{
-        timeperiod::timeperiods.find(check_period())};
+        engine::timeperiods.find(check_period())};
 
-    if (found_it == timeperiod::timeperiods.end() || !found_it->second) {
+    if (found_it == engine::timeperiods.end() || !found_it->second) {
       engine_logger(log_verification_error, basic)
           << "Error: Check period '" << check_period()
           << "' specified for host '" << get_display_name()
@@ -1503,9 +1504,9 @@ void notifier::resolve(uint32_t& w, uint32_t& e) {
   // Check notification timeperiod.
   if (!notification_period().empty()) {
     timeperiod_map::const_iterator found_it{
-        timeperiod::timeperiods.find(notification_period())};
+        engine::timeperiods.find(notification_period())};
 
-    if (found_it == timeperiod::timeperiods.end() || !found_it->second.get()) {
+    if (found_it == engine::timeperiods.end() || !found_it->second.get()) {
       engine_logger(log_verification_error, basic)
           << "Error: Notification period '" << notification_period()
           << "' specified for notifier '" << get_display_name()

@@ -1,30 +1,29 @@
 /**
-* Copyright 2016 Centreon
-*
-* This file is part of Centreon Engine.
-*
-* Centreon Engine is free software: you can redistribute it and/or
-* modify it under the terms of the GNU General Public License version 2
-* as published by the Free Software Foundation.
-*
-* Centreon Engine is distributed in the hope that it will be useful,
-* but WITHOUT ANY WARRANTY; without even the implied warranty of
-* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
-* General Public License for more details.
-*
-* You should have received a copy of the GNU General Public License
-* along with Centreon Engine. If not, see
-* <http://www.gnu.org/licenses/>.
-*/
+ * Copyright 2016 Centreon
+ *
+ * This file is part of Centreon Engine.
+ *
+ * Centreon Engine is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License version 2
+ * as published by the Free Software Foundation.
+ *
+ * Centreon Engine is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Centreon Engine. If not, see
+ * <http://www.gnu.org/licenses/>.
+ */
 
 #include <gtest/gtest.h>
-#include "com/centreon/clib.hh"
-#include "com/centreon/engine/configuration/applier/state.hh"
-#include "com/centreon/engine/timeperiod.hh"
-#include "tests/timeperiod/utils.hh"
+#include "common/tests/timeperiods/utils.hh"
+#include "common/timeperiods/timeperiod.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
+using namespace com::centreon::common::timeperiods;
 
 class GetNextValidTimeBetweenTwoYears : public ::testing::Test {
  public:
@@ -38,24 +37,24 @@ class GetNextValidTimeBetweenTwoYears : public ::testing::Test {
   //
 
   void calendar_date() {
-    configuration::Daterange* dr(_creator.new_calendar_date(2016, 11, 20, 2017, 0, 10));
+    daterange* dr(_creator.new_calendar_date(2016, 11, 20, 2017, 0, 10));
     _creator.new_timerange(0, 0, 24, 0, dr);
     dr = _creator.new_calendar_date(2017, 11, 20, 2018, 0, 10);
     _creator.new_timerange(0, 0, 24, 0, dr);
   }
 
   void specific_month_date() {
-    configuration::Daterange* dr(_creator.new_specific_month_date(11, 20, 0, 10));
+    daterange* dr(_creator.new_specific_month_date(11, 20, 0, 10));
     _creator.new_timerange(0, 0, 24, 0, dr);
   }
 
   void generic_month_date() {
-    configuration::Daterange* dr(_creator.new_generic_month_date(20, 10));
+    daterange* dr(_creator.new_generic_month_date(20, 10));
     _creator.new_timerange(0, 0, 24, 0, dr);
   }
 
   void offset_weekday_of_specific_month() {
-    configuration::Daterange* dr(
+    daterange* dr(
         _creator.new_offset_weekday_of_specific_month(11, 2, 3, 0, 2, 2));
     _creator.new_timerange(0, 0, 24, 0, dr);
   }
@@ -134,35 +133,35 @@ class GetNextValidTimeBetweenTwoYears : public ::testing::Test {
 TEST_F(GetNextValidTimeBetweenTwoYears, CalendarDateBeforeTimeperiod) {
   calendar_date();
   before_timeperiod();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-12-20 00:00:00"));
 }
 
 TEST_F(GetNextValidTimeBetweenTwoYears, CalendarDateBeforeNewYear) {
   calendar_date();
   before_new_year();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-12-25 12:00:00"));
 }
 
 TEST_F(GetNextValidTimeBetweenTwoYears, CalendarDateAtNewYear) {
   calendar_date();
   at_new_year();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-01-01 00:00:00"));
 }
 
 TEST_F(GetNextValidTimeBetweenTwoYears, CalendarDateAfterNewYear) {
   calendar_date();
   after_new_year();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-01-02 12:00:00"));
 }
 
 TEST_F(GetNextValidTimeBetweenTwoYears, CalendarDateAfterTimeperiod) {
   calendar_date();
   after_timeperiod();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-12-20 00:00:00"));
 }
 
@@ -173,35 +172,35 @@ TEST_F(GetNextValidTimeBetweenTwoYears, CalendarDateAfterTimeperiod) {
 TEST_F(GetNextValidTimeBetweenTwoYears, SpecificMonthDateBeforeTimeperiod) {
   specific_month_date();
   before_timeperiod();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-12-20 00:00:00"));
 }
 
 TEST_F(GetNextValidTimeBetweenTwoYears, SpecificMonthDateBeforeNewYear) {
   specific_month_date();
   before_new_year();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-12-25 12:00:00"));
 }
 
 TEST_F(GetNextValidTimeBetweenTwoYears, SpecificMonthDateAtNewYear) {
   specific_month_date();
   at_new_year();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-01-01 00:00:00"));
 }
 
 TEST_F(GetNextValidTimeBetweenTwoYears, SpecificMonthDateAfterNewYear) {
   specific_month_date();
   after_new_year();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-01-02 12:00:00"));
 }
 
 TEST_F(GetNextValidTimeBetweenTwoYears, SpecificMonthDateAfterTimeperiod) {
   specific_month_date();
   after_timeperiod();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-12-20 00:00:00"));
 }
 
@@ -212,35 +211,35 @@ TEST_F(GetNextValidTimeBetweenTwoYears, SpecificMonthDateAfterTimeperiod) {
 TEST_F(GetNextValidTimeBetweenTwoYears, GenericMonthDateBeforeTimeperiod) {
   generic_month_date();
   before_timeperiod();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-12-20 00:00:00"));
 }
 
 TEST_F(GetNextValidTimeBetweenTwoYears, GenericMonthDateBeforeNewYear) {
   generic_month_date();
   before_new_year();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-12-25 12:00:00"));
 }
 
 TEST_F(GetNextValidTimeBetweenTwoYears, GenericMonthDateAtNewYear) {
   generic_month_date();
   at_new_year();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-01-01 00:00:00"));
 }
 
 TEST_F(GetNextValidTimeBetweenTwoYears, GenericMonthDateAfterNewYear) {
   generic_month_date();
   after_new_year();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-01-02 12:00:00"));
 }
 
 TEST_F(GetNextValidTimeBetweenTwoYears, GenericMonthDateAfterTimeperiod) {
   generic_month_date();
   after_timeperiod();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-01-20 00:00:00"));
 }
 
@@ -252,7 +251,7 @@ TEST_F(GetNextValidTimeBetweenTwoYears,
        OffsetWeekdayOfSpecificMonthBeforeTimeperiod) {
   offset_weekday_of_specific_month();
   before_timeperiod();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-12-20 00:00:00"));
 }
 
@@ -260,14 +259,14 @@ TEST_F(GetNextValidTimeBetweenTwoYears,
        OffsetWeekdayOfSpecificMonthBeforeNewYear) {
   offset_weekday_of_specific_month();
   before_new_year();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-12-25 12:00:00"));
 }
 
 TEST_F(GetNextValidTimeBetweenTwoYears, OffsetWeekdayOfSpecificMonthAtNewYear) {
   offset_weekday_of_specific_month();
   at_new_year();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-01-01 00:00:00"));
 }
 
@@ -275,7 +274,7 @@ TEST_F(GetNextValidTimeBetweenTwoYears,
        OffsetWeekdayOfSpecificMonthAfterNewYear) {
   offset_weekday_of_specific_month();
   after_new_year();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-01-02 12:00:00"));
 }
 
@@ -283,6 +282,6 @@ TEST_F(GetNextValidTimeBetweenTwoYears,
        OffsetWeekdayOfSpecificMonthAfterTimeperiod) {
   offset_weekday_of_specific_month();
   after_timeperiod();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-12-19 00:00:00"));
 }

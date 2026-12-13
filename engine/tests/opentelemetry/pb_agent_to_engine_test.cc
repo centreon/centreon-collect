@@ -54,6 +54,7 @@ namespace multi_index = boost::multi_index;
 #include "helper.hh"
 
 using namespace com::centreon::engine;
+using namespace com::centreon::common::timeperiods;
 using namespace com::centreon::agent;
 // using namespace com::centreon::engine::configuration;
 // using namespace com::centreon::engine::configuration::applier;
@@ -93,7 +94,6 @@ class agent_to_engine_test : public TestEngine {
   void SetUp() override {
     spdlog::default_logger()->set_level(spdlog::level::trace);
     otl_formatter::json_grpc_format = true;
-    timeperiod::timeperiods.clear();
     contact::contacts.clear();
     host::hosts.clear();
     host::hosts_by_id.clear();

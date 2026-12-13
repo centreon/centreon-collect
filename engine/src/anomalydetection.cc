@@ -32,6 +32,7 @@
 #include "com/centreon/engine/string.hh"
 
 using namespace com::centreon::engine;
+using namespace com::centreon::common::timeperiods;
 
 using com::centreon::common::rapidjson_helper;
 using namespace com::centreon::engine::logging;

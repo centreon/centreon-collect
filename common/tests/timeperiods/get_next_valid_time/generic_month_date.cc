@@ -1,37 +1,36 @@
 /**
-* Copyright 2016 Centreon
-*
-* This file is part of Centreon Engine.
-*
-* Centreon Engine is free software: you can redistribute it and/or
-* modify it under the terms of the GNU General Public License version 2
-* as published by the Free Software Foundation.
-*
-* Centreon Engine is distributed in the hope that it will be useful,
-* but WITHOUT ANY WARRANTY; without even the implied warranty of
-* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
-* General Public License for more details.
-*
-* You should have received a copy of the GNU General Public License
-* along with Centreon Engine. If not, see
-* <http://www.gnu.org/licenses/>.
-*/
+ * Copyright 2016 Centreon
+ *
+ * This file is part of Centreon Engine.
+ *
+ * Centreon Engine is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License version 2
+ * as published by the Free Software Foundation.
+ *
+ * Centreon Engine is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Centreon Engine. If not, see
+ * <http://www.gnu.org/licenses/>.
+ */
 
 #include <gtest/gtest.h>
 #include <cstring>
-#include "com/centreon/clib.hh"
-#include "com/centreon/engine/configuration/applier/state.hh"
-#include "com/centreon/engine/timeperiod.hh"
-#include "tests/timeperiod/utils.hh"
+#include "common/tests/timeperiods/utils.hh"
+#include "common/timeperiods/timeperiod.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
+using namespace com::centreon::common::timeperiods;
 
 class GetNextValidTimeGenericMonthDateTest : public ::testing::Test {
  public:
   void default_data_set() {
     _creator.new_timeperiod();
-    configuration::Daterange* dr(NULL);
+    daterange* dr(NULL);
     // day 25 10:45-14:25
     dr = _creator.new_generic_month_date(25, 25);
     _creator.new_timerange(10, 45, 14, 25, dr);
@@ -55,7 +54,7 @@ TEST_F(GetNextValidTimeGenericMonthDateTest, BeforeGenericMonthDates) {
   time_t now(strtotimet("2016-10-24 12:00:00"));
   set_time(now);
   time_t computed((time_t)-1);
-  get_next_valid_time(now, &computed, _creator.get_timeperiods());
+  computed = _creator.get_timeperiods()->get_next_valid_time(now);
   ASSERT_EQ(computed, strtotimet("2016-10-25 10:45:00"));
 }
 
@@ -68,7 +67,7 @@ TEST_F(GetNextValidTimeGenericMonthDateTest, BetweenGenericMonthDates) {
   time_t now(strtotimet("2016-10-26 12:00:00"));
   set_time(now);
   time_t computed((time_t)-1);
-  get_next_valid_time(now, &computed, _creator.get_timeperiods());
+  computed = _creator.get_timeperiods()->get_next_valid_time(now);
   ASSERT_EQ(computed, strtotimet("2016-10-27 08:30:00"));
 }
 
@@ -81,7 +80,7 @@ TEST_F(GetNextValidTimeGenericMonthDateTest, WithinGenericMonthDate) {
   time_t now(strtotimet("2016-10-28 20:59:00"));
   set_time(now);
   time_t computed((time_t)-1);
-  get_next_valid_time(now, &computed, _creator.get_timeperiods());
+  computed = _creator.get_timeperiods()->get_next_valid_time(now);
   ASSERT_EQ(computed, now);
 }
 
@@ -94,6 +93,6 @@ TEST_F(GetNextValidTimeGenericMonthDateTest, AfterGenericMonthDates) {
   time_t now(strtotimet("2016-10-30 13:37:42"));
   set_time(now);
   time_t computed((time_t)-1);
-  get_next_valid_time(now, &computed, _creator.get_timeperiods());
+  computed = _creator.get_timeperiods()->get_next_valid_time(now);
   ASSERT_EQ(computed, strtotimet("2016-11-25 10:45:00"));
 }

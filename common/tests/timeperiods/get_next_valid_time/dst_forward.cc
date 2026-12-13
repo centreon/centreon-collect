@@ -1,30 +1,29 @@
 /**
-* Copyright 2016 Centreon
-*
-* This file is part of Centreon Engine.
-*
-* Centreon Engine is free software: you can redistribute it and/or
-* modify it under the terms of the GNU General Public License version 2
-* as published by the Free Software Foundation.
-*
-* Centreon Engine is distributed in the hope that it will be useful,
-* but WITHOUT ANY WARRANTY; without even the implied warranty of
-* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
-* General Public License for more details.
-*
-* You should have received a copy of the GNU General Public License
-* along with Centreon Engine. If not, see
-* <http://www.gnu.org/licenses/>.
-*/
+ * Copyright 2016 Centreon
+ *
+ * This file is part of Centreon Engine.
+ *
+ * Centreon Engine is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License version 2
+ * as published by the Free Software Foundation.
+ *
+ * Centreon Engine is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Centreon Engine. If not, see
+ * <http://www.gnu.org/licenses/>.
+ */
 
 #include <gtest/gtest.h>
-#include "com/centreon/clib.hh"
-#include "com/centreon/engine/configuration/applier/state.hh"
-#include "com/centreon/engine/timeperiod.hh"
-#include "tests/timeperiod/utils.hh"
+#include "common/tests/timeperiods/utils.hh"
+#include "common/timeperiods/timeperiod.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
+using namespace com::centreon::common::timeperiods;
 
 class GetNextValidTimeForwardDST : public ::testing::Test {
  public:
@@ -37,23 +36,23 @@ class GetNextValidTimeForwardDST : public ::testing::Test {
   // DATE RANGES
   //
 
-  configuration::Daterange* dst_calendar_date() {
+  daterange* dst_calendar_date() {
     return (_creator.new_calendar_date(2017, 2, 26, 2017, 2, 26));
   }
 
-  configuration::Daterange* dst_specific_month_date() {
+  daterange* dst_specific_month_date() {
     return (_creator.new_specific_month_date(2, 26, 2, 26));
   }
 
-  configuration::Daterange* dst_generic_month_date() {
+  daterange* dst_generic_month_date() {
     return (_creator.new_generic_month_date(26, 26));
   }
 
-  configuration::Daterange* dst_offset_weekday_of_specific_month() {
+  daterange* dst_offset_weekday_of_specific_month() {
     return (_creator.new_offset_weekday_of_specific_month(2, 0, 4, 2, 0, 4));
   }
 
-  configuration::Daterange* dst_offset_weekday_of_generic_month() {
+  daterange* dst_offset_weekday_of_generic_month() {
     return (_creator.new_offset_weekday_of_generic_month(0, 4, 0, 4));
   }
 
@@ -61,11 +60,11 @@ class GetNextValidTimeForwardDST : public ::testing::Test {
   // TIME RANGES
   //
 
-  void timerange_includes_dst(configuration::Daterange* dr) {
+  void timerange_includes_dst(daterange* dr) {
     _creator.new_timerange(1, 0, 4, 0, dr);
   }
 
-  void timerange_excludes_dst(configuration::Daterange* dr) {
+  void timerange_excludes_dst(daterange* dr) {
     _creator.new_timerange(1, 0, 2, 0, dr);
     _creator.new_timerange(3, 0, 4, 0, dr);
   }
@@ -111,18 +110,18 @@ class GetNextValidTimeForwardDST : public ::testing::Test {
 //
 
 TEST_F(GetNextValidTimeForwardDST, CalendarDateIncludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_calendar_date());
+  daterange* dr(dst_calendar_date());
   timerange_includes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-03-26 03:00:00"));
 }
 
 TEST_F(GetNextValidTimeForwardDST, CalendarDateExcludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_calendar_date());
+  daterange* dr(dst_calendar_date());
   timerange_excludes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-03-26 03:00:00"));
 }
 
@@ -131,18 +130,18 @@ TEST_F(GetNextValidTimeForwardDST, CalendarDateExcludeDSTNowAtDST) {
 //
 
 TEST_F(GetNextValidTimeForwardDST, SpecificMonthDateIncludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_specific_month_date());
+  daterange* dr(dst_specific_month_date());
   timerange_includes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-03-26 03:00:00"));
 }
 
 TEST_F(GetNextValidTimeForwardDST, SpecificMonthDateExcludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_specific_month_date());
+  daterange* dr(dst_specific_month_date());
   timerange_excludes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-03-26 03:00:00"));
 }
 
@@ -151,18 +150,18 @@ TEST_F(GetNextValidTimeForwardDST, SpecificMonthDateExcludeDSTNowAtDST) {
 //
 
 TEST_F(GetNextValidTimeForwardDST, GenericMonthDateIncludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_generic_month_date());
+  daterange* dr(dst_generic_month_date());
   timerange_includes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-03-26 03:00:00"));
 }
 
 TEST_F(GetNextValidTimeForwardDST, GenericMonthDateExcludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_generic_month_date());
+  daterange* dr(dst_generic_month_date());
   timerange_excludes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-03-26 03:00:00"));
 }
 
@@ -172,19 +171,19 @@ TEST_F(GetNextValidTimeForwardDST, GenericMonthDateExcludeDSTNowAtDST) {
 
 TEST_F(GetNextValidTimeForwardDST,
        OffsetWeekdayOfSpecificMonthIncludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_offset_weekday_of_specific_month());
+  daterange* dr(dst_offset_weekday_of_specific_month());
   timerange_includes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-03-26 03:00:00"));
 }
 
 TEST_F(GetNextValidTimeForwardDST,
        OffsetWeekdayOfSpecificMonthExcludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_offset_weekday_of_specific_month());
+  daterange* dr(dst_offset_weekday_of_specific_month());
   timerange_excludes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-03-26 03:00:00"));
 }
 
@@ -194,19 +193,19 @@ TEST_F(GetNextValidTimeForwardDST,
 
 TEST_F(GetNextValidTimeForwardDST,
        OffsetWeekdayOfGenericMonthIncludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_offset_weekday_of_generic_month());
+  daterange* dr(dst_offset_weekday_of_generic_month());
   timerange_includes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-03-26 03:00:00"));
 }
 
 TEST_F(GetNextValidTimeForwardDST,
        OffsetWeekdayOfGenericMonthExcludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_offset_weekday_of_generic_month());
+  daterange* dr(dst_offset_weekday_of_generic_month());
   timerange_excludes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-03-26 03:00:00"));
 }
 
@@ -217,7 +216,7 @@ TEST_F(GetNextValidTimeForwardDST,
 TEST_F(GetNextValidTimeForwardDST, NormalWeekdayIncludeDSTNowAtDST) {
   _creator.new_timerange(1, 0, 4, 0, 0);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-03-26 03:00:00"));
 }
 
@@ -225,6 +224,6 @@ TEST_F(GetNextValidTimeForwardDST, NormalWeekdayExcludeDSTNowAtDST) {
   _creator.new_timerange(1, 0, 2, 0, 0);
   _creator.new_timerange(3, 0, 4, 0, 0);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2017-03-26 03:00:00"));
 }

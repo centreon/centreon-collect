@@ -19,15 +19,16 @@
 
 #include <gtest/gtest.h>
 
-#include "../timeperiod/utils.hh"
 #include "com/centreon/engine/commands/commands.hh"
 #include "com/centreon/engine/configuration/applier/host.hh"
 #include "com/centreon/engine/downtimes/downtime_manager.hh"
+#include "common/tests/timeperiods/utils.hh"
 #include "helper.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
 using namespace com::centreon::engine::downtimes;
+using namespace com::centreon::common::timeperiods;
 
 class DowntimeExternalCommand : public ::testing::Test {
  public:

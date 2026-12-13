@@ -30,6 +30,7 @@
 #include "tests/helper.hh"
 
 using namespace com::centreon::engine;
+using namespace com::centreon::common::timeperiods;
 using com::centreon::engine::configuration::TagType;
 
 extern configuration::State pb_config;
