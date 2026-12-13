@@ -29,7 +29,6 @@
 #include "com/centreon/engine/enginerpc.hh"
 
 #include "../test_engine.hh"
-#include "../timeperiod/utils.hh"
 #include "com/centreon/engine/anomalydetection.hh"
 #include "com/centreon/engine/checks/checker.hh"
 #include "com/centreon/engine/command_manager.hh"
@@ -44,14 +43,15 @@
 #include "com/centreon/engine/configuration/applier/servicegroup.hh"
 #include "com/centreon/engine/downtimes/downtime_manager.hh"
 #include "com/centreon/engine/events/loop.hh"
-#include "com/centreon/engine/timezone_manager.hh"
 #include "com/centreon/engine/version.hh"
 #include "common/engine_conf/hostgroup_helper.hh"
+#include "common/tests/timeperiods/utils.hh"
 #include "helper.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
 using namespace com::centreon::engine::downtimes;
+using namespace com::centreon::common::timeperiods;
 using namespace com::centreon::engine::configuration;
 using namespace com::centreon::engine::configuration::applier;
 
@@ -1583,7 +1583,7 @@ TEST_F(EngineRpc, ChangeHostObjectCharVar) {
   std::mutex mutex;
   bool continuerunning = false;
 
-  ASSERT_EQ(engine::timeperiod::timeperiods.size(), 1u);
+  ASSERT_EQ(engine::timeperiods.size(), 1u);
 
   call_command_manager(th, &condvar, &mutex, &continuerunning);
 
@@ -1621,7 +1621,7 @@ TEST_F(EngineRpc, ChangeServiceObjectCharVar) {
   auto hit = engine::host::hosts_by_id.find(svc->host_id());
   auto hst = hit->second;
 
-  ASSERT_EQ(engine::timeperiod::timeperiods.size(), 1u);
+  ASSERT_EQ(engine::timeperiods.size(), 1u);
 
   call_command_manager(th, &condvar, &mutex, &continuerunning);
 
@@ -1656,7 +1656,7 @@ TEST_F(EngineRpc, ChangeContactObjectCharVar) {
   std::mutex mutex;
   bool continuerunning = false;
 
-  ASSERT_EQ(engine::timeperiod::timeperiods.size(), 1u);
+  ASSERT_EQ(engine::timeperiods.size(), 1u);
 
   call_command_manager(th, &condvar, &mutex, &continuerunning);
 

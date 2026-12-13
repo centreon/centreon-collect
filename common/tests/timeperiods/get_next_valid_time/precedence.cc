@@ -1,30 +1,29 @@
 /**
-* Copyright 2016 Centreon
-*
-* This file is part of Centreon Engine.
-*
-* Centreon Engine is free software: you can redistribute it and/or
-* modify it under the terms of the GNU General Public License version 2
-* as published by the Free Software Foundation.
-*
-* Centreon Engine is distributed in the hope that it will be useful,
-* but WITHOUT ANY WARRANTY; without even the implied warranty of
-* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
-* General Public License for more details.
-*
-* You should have received a copy of the GNU General Public License
-* along with Centreon Engine. If not, see
-* <http://www.gnu.org/licenses/>.
-*/
+ * Copyright 2016 Centreon
+ *
+ * This file is part of Centreon Engine.
+ *
+ * Centreon Engine is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License version 2
+ * as published by the Free Software Foundation.
+ *
+ * Centreon Engine is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Centreon Engine. If not, see
+ * <http://www.gnu.org/licenses/>.
+ */
 
 #include <gtest/gtest.h>
-#include "com/centreon/clib.hh"
-#include "com/centreon/engine/configuration/applier/state.hh"
-#include "com/centreon/engine/timeperiod.hh"
-#include "tests/timeperiod/utils.hh"
+#include "common/tests/timeperiods/utils.hh"
+#include "common/timeperiods/timeperiod.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
+using namespace com::centreon::common::timeperiods;
 
 class GetNextValidTimePrecedenceTest : public testing::Test {
  public:
@@ -37,28 +36,28 @@ class GetNextValidTimePrecedenceTest : public testing::Test {
 
   // 2016-11-07 06:00-07:00
   void calendar_date_and_lower() {
-    configuration::Daterange* dr(_creator.new_calendar_date(2016, 10, 7, 2016, 10, 7));
+    daterange* dr(_creator.new_calendar_date(2016, 10, 7, 2016, 10, 7));
     _creator.new_timerange(6, 0, 7, 0, dr);
     specific_month_date_and_lower();
   }
 
   // November 7 05:00-06:00
   void specific_month_date_and_lower() {
-    configuration::Daterange* dr(_creator.new_specific_month_date(10, 7, 10, 7));
+    daterange* dr(_creator.new_specific_month_date(10, 7, 10, 7));
     _creator.new_timerange(5, 0, 6, 0, dr);
     generic_month_date_and_lower();
   }
 
   // day 7 04:00-05:00
   void generic_month_date_and_lower() {
-    configuration::Daterange* dr(_creator.new_generic_month_date(7, 7));
+    daterange* dr(_creator.new_generic_month_date(7, 7));
     _creator.new_timerange(4, 0, 5, 0, dr);
     offset_weekday_of_specific_month_and_lower();
   }
 
   // monday 1 november 03:00-04:00
   void offset_weekday_of_specific_month_and_lower() {
-    configuration::Daterange* dr(
+    daterange* dr(
         _creator.new_offset_weekday_of_specific_month(10, 1, 1, 10, 1, 1));
     _creator.new_timerange(3, 0, 4, 0, dr);
     offset_weekday_of_generic_month_and_lower();
@@ -67,7 +66,7 @@ class GetNextValidTimePrecedenceTest : public testing::Test {
   // monday 1 02:00-03:00
   // monday   01:00-02:00
   void offset_weekday_of_generic_month_and_lower() {
-    configuration::Daterange* dr(_creator.new_offset_weekday_of_generic_month(1, 1, 1, 1));
+    daterange* dr(_creator.new_offset_weekday_of_generic_month(1, 1, 1, 1));
     _creator.new_timerange(2, 0, 3, 0, dr);
     _creator.new_timerange(1, 0, 2, 0, 1);
   }
@@ -85,7 +84,7 @@ class GetNextValidTimePrecedenceTest : public testing::Test {
 TEST_F(GetNextValidTimePrecedenceTest, CalendarDatePrecedence) {
   calendar_date_and_lower();
   time_t computed((time_t)-1);
-  get_next_valid_time(_now, &computed, _creator.get_timeperiods());
+  computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(computed, strtotimet("2016-11-07 06:00:00"));
 }
 
@@ -97,7 +96,7 @@ TEST_F(GetNextValidTimePrecedenceTest, CalendarDatePrecedence) {
 TEST_F(GetNextValidTimePrecedenceTest, SpecificMonthDatePrecedence) {
   specific_month_date_and_lower();
   time_t computed((time_t)-1);
-  get_next_valid_time(_now, &computed, _creator.get_timeperiods());
+  computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(computed, strtotimet("2016-11-07 05:00:00"));
 }
 
@@ -109,7 +108,7 @@ TEST_F(GetNextValidTimePrecedenceTest, SpecificMonthDatePrecedence) {
 TEST_F(GetNextValidTimePrecedenceTest, GenericMonthDatePrecedence) {
   generic_month_date_and_lower();
   time_t computed((time_t)-1);
-  get_next_valid_time(_now, &computed, _creator.get_timeperiods());
+  computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(computed, strtotimet("2016-11-07 04:00:00"));
 }
 
@@ -121,7 +120,7 @@ TEST_F(GetNextValidTimePrecedenceTest, GenericMonthDatePrecedence) {
 TEST_F(GetNextValidTimePrecedenceTest, OffsetWeekdayOfSpecificMonthPrecedence) {
   offset_weekday_of_specific_month_and_lower();
   time_t computed((time_t)-1);
-  get_next_valid_time(_now, &computed, _creator.get_timeperiods());
+  computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(computed, strtotimet("2016-11-07 03:00:00"));
 }
 
@@ -133,6 +132,6 @@ TEST_F(GetNextValidTimePrecedenceTest, OffsetWeekdayOfSpecificMonthPrecedence) {
 TEST_F(GetNextValidTimePrecedenceTest, OffsetWeekdayOfGenericMonthPrecedence) {
   offset_weekday_of_generic_month_and_lower();
   time_t computed((time_t)-1);
-  get_next_valid_time(_now, &computed, _creator.get_timeperiods());
+  computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(computed, strtotimet("2016-11-07 02:00:00"));
 }

@@ -1,30 +1,29 @@
 /**
-* Copyright 2016 Centreon
-*
-* This file is part of Centreon Engine.
-*
-* Centreon Engine is free software: you can redistribute it and/or
-* modify it under the terms of the GNU General Public License version 2
-* as published by the Free Software Foundation.
-*
-* Centreon Engine is distributed in the hope that it will be useful,
-* but WITHOUT ANY WARRANTY; without even the implied warranty of
-* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
-* General Public License for more details.
-*
-* You should have received a copy of the GNU General Public License
-* along with Centreon Engine. If not, see
-* <http://www.gnu.org/licenses/>.
-*/
+ * Copyright 2016 Centreon
+ *
+ * This file is part of Centreon Engine.
+ *
+ * Centreon Engine is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License version 2
+ * as published by the Free Software Foundation.
+ *
+ * Centreon Engine is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Centreon Engine. If not, see
+ * <http://www.gnu.org/licenses/>.
+ */
 
 #include <gtest/gtest.h>
-#include "com/centreon/clib.hh"
-#include "com/centreon/engine/configuration/applier/state.hh"
-#include "com/centreon/engine/timeperiod.hh"
-#include "tests/timeperiod/utils.hh"
+#include "common/tests/timeperiods/utils.hh"
+#include "common/timeperiods/timeperiod.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
+using namespace com::centreon::common::timeperiods;
 
 class GetNextValidTimeBackwardDST : public ::testing::Test {
  public:
@@ -37,23 +36,23 @@ class GetNextValidTimeBackwardDST : public ::testing::Test {
   // DATE RANGES
   //
 
-  configuration::Daterange* dst_calendar_date() {
+  daterange* dst_calendar_date() {
     return (_creator.new_calendar_date(2016, 9, 30, 2016, 9, 30));
   }
 
-  configuration::Daterange* dst_specific_month_date() {
+  daterange* dst_specific_month_date() {
     return (_creator.new_specific_month_date(9, 30, 9, 30));
   }
 
-  configuration::Daterange* dst_generic_month_date() {
+  daterange* dst_generic_month_date() {
     return (_creator.new_generic_month_date(30, 30));
   }
 
-  configuration::Daterange* dst_offset_weekday_of_specific_month() {
+  daterange* dst_offset_weekday_of_specific_month() {
     return (_creator.new_offset_weekday_of_specific_month(9, 0, 5, 9, 0, 5));
   }
 
-  configuration::Daterange* dst_offset_weekday_of_generic_month() {
+  daterange* dst_offset_weekday_of_generic_month() {
     return (_creator.new_offset_weekday_of_generic_month(0, 5, 0, 5));
   }
 
@@ -61,20 +60,20 @@ class GetNextValidTimeBackwardDST : public ::testing::Test {
   // TIME RANGES
   //
 
-  void timerange_includes_dst(configuration::Daterange* dr) {
+  void timerange_includes_dst(daterange* dr) {
     _creator.new_timerange(1, 0, 4, 0, dr);
   }
 
-  void timerange_excludes_dst(configuration::Daterange* dr) {
+  void timerange_excludes_dst(daterange* dr) {
     _creator.new_timerange(1, 0, 2, 0, dr);
     _creator.new_timerange(3, 0, 4, 0, dr);
   }
 
-  void timerange_within_dst(configuration::Daterange* dr) {
+  void timerange_within_dst(daterange* dr) {
     _creator.new_timerange(2, 15, 2, 45, dr);
   }
 
-  void timerange_stop_in_dst(configuration::Daterange* dr) {
+  void timerange_stop_in_dst(daterange* dr) {
     _creator.new_timerange(1, 0, 2, 30, dr);
   }
 
@@ -142,35 +141,35 @@ class GetNextValidTimeBackwardDST : public ::testing::Test {
 
 TEST_F(GetNextValidTimeBackwardDST,
        CalendarDateIncludeDSTNowAtBeginningOfOverlappedHour) {
-  configuration::Daterange* dr(dst_calendar_date());
+  daterange* dr(dst_calendar_date());
   timerange_includes_dst(dr);
   beginning_of_overlapped_hour();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 01:59:59") + 1);
 }
 
 TEST_F(GetNextValidTimeBackwardDST,
        CalendarDateExcludeDSTNowAtBeginningOfOverlappedHour) {
-  configuration::Daterange* dr(dst_calendar_date());
+  daterange* dr(dst_calendar_date());
   timerange_excludes_dst(dr);
   beginning_of_overlapped_hour();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 03:00:00"));
 }
 
 TEST_F(GetNextValidTimeBackwardDST, CalendarDateIncludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_calendar_date());
+  daterange* dr(dst_calendar_date());
   timerange_includes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 03:00:00") - 3600);
 }
 
 TEST_F(GetNextValidTimeBackwardDST, CalendarDateExcludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_calendar_date());
+  daterange* dr(dst_calendar_date());
   timerange_excludes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 03:00:00"));
 }
 
@@ -180,35 +179,35 @@ TEST_F(GetNextValidTimeBackwardDST, CalendarDateExcludeDSTNowAtDST) {
 
 TEST_F(GetNextValidTimeBackwardDST,
        SpecificMonthDateIncludeDSTNowAtBeginningOfOverlappedHour) {
-  configuration::Daterange* dr(dst_specific_month_date());
+  daterange* dr(dst_specific_month_date());
   timerange_includes_dst(dr);
   beginning_of_overlapped_hour();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 01:59:59") + 1);
 }
 
 TEST_F(GetNextValidTimeBackwardDST,
        SpecificMonthDateExcludeDSTNowAtBeginningOfOverlappedHour) {
-  configuration::Daterange* dr(dst_specific_month_date());
+  daterange* dr(dst_specific_month_date());
   timerange_excludes_dst(dr);
   beginning_of_overlapped_hour();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 03:00:00"));
 }
 
 TEST_F(GetNextValidTimeBackwardDST, SpecificMonthDateIncludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_specific_month_date());
+  daterange* dr(dst_specific_month_date());
   timerange_includes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 03:00:00") - 3600);
 }
 
 TEST_F(GetNextValidTimeBackwardDST, SpecificMonthDateExcludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_specific_month_date());
+  daterange* dr(dst_specific_month_date());
   timerange_excludes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 03:00:00"));
 }
 
@@ -218,35 +217,35 @@ TEST_F(GetNextValidTimeBackwardDST, SpecificMonthDateExcludeDSTNowAtDST) {
 
 TEST_F(GetNextValidTimeBackwardDST,
        GenericMonthDateIncludeDSTNowAtBeginningOfOverlappedHour) {
-  configuration::Daterange* dr(dst_generic_month_date());
+  daterange* dr(dst_generic_month_date());
   timerange_includes_dst(dr);
   beginning_of_overlapped_hour();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 01:59:59") + 1);
 }
 
 TEST_F(GetNextValidTimeBackwardDST,
        GenericMonthDateExcludeDSTNowAtBeginningOfOverlappedHour) {
-  configuration::Daterange* dr(dst_generic_month_date());
+  daterange* dr(dst_generic_month_date());
   timerange_excludes_dst(dr);
   beginning_of_overlapped_hour();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 03:00:00"));
 }
 
 TEST_F(GetNextValidTimeBackwardDST, GenericMonthDateIncludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_generic_month_date());
+  daterange* dr(dst_generic_month_date());
   timerange_includes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 03:00:00") - 3600);
 }
 
 TEST_F(GetNextValidTimeBackwardDST, GenericMonthDateExcludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_generic_month_date());
+  daterange* dr(dst_generic_month_date());
   timerange_excludes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 03:00:00"));
 }
 
@@ -256,37 +255,37 @@ TEST_F(GetNextValidTimeBackwardDST, GenericMonthDateExcludeDSTNowAtDST) {
 
 TEST_F(GetNextValidTimeBackwardDST,
        OffsetWeekdayOfSpecificMonthIncludeDSTNowAtBeginningOfOverlappedHour) {
-  configuration::Daterange* dr(dst_offset_weekday_of_specific_month());
+  daterange* dr(dst_offset_weekday_of_specific_month());
   timerange_includes_dst(dr);
   beginning_of_overlapped_hour();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 01:59:59") + 1);
 }
 
 TEST_F(GetNextValidTimeBackwardDST,
        OffsetWeekdayOfSpecificMonthExcludeDSTNowAtBeginningOfOverlappedHour) {
-  configuration::Daterange* dr(dst_offset_weekday_of_specific_month());
+  daterange* dr(dst_offset_weekday_of_specific_month());
   timerange_excludes_dst(dr);
   beginning_of_overlapped_hour();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 03:00:00"));
 }
 
 TEST_F(GetNextValidTimeBackwardDST,
        OffsetWeekdayOfSpecificMonthIncludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_offset_weekday_of_specific_month());
+  daterange* dr(dst_offset_weekday_of_specific_month());
   timerange_includes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 03:00:00") - 3600);
 }
 
 TEST_F(GetNextValidTimeBackwardDST,
        OffsetWeekdayOfSpecificMonthExcludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_offset_weekday_of_specific_month());
+  daterange* dr(dst_offset_weekday_of_specific_month());
   timerange_excludes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 03:00:00"));
 }
 
@@ -296,37 +295,37 @@ TEST_F(GetNextValidTimeBackwardDST,
 
 TEST_F(GetNextValidTimeBackwardDST,
        OffsetWeekdayOfGenericMonthIncludeDSTNowAtBeginningOfOverlappedHour) {
-  configuration::Daterange* dr(dst_offset_weekday_of_generic_month());
+  daterange* dr(dst_offset_weekday_of_generic_month());
   timerange_includes_dst(dr);
   beginning_of_overlapped_hour();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 01:59:59") + 1);
 }
 
 TEST_F(GetNextValidTimeBackwardDST,
        OffsetWeekdayOfGenericMonthExcludeDSTNowAtBeginningOfOverlappedHour) {
-  configuration::Daterange* dr(dst_offset_weekday_of_generic_month());
+  daterange* dr(dst_offset_weekday_of_generic_month());
   timerange_excludes_dst(dr);
   beginning_of_overlapped_hour();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 03:00:00"));
 }
 
 TEST_F(GetNextValidTimeBackwardDST,
        OffsetWeekdayOfGenericMonthIncludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_offset_weekday_of_generic_month());
+  daterange* dr(dst_offset_weekday_of_generic_month());
   timerange_includes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 03:00:00") - 3600);
 }
 
 TEST_F(GetNextValidTimeBackwardDST,
        OffsetWeekdayOfGenericMonthExcludeDSTNowAtDST) {
-  configuration::Daterange* dr(dst_offset_weekday_of_generic_month());
+  daterange* dr(dst_offset_weekday_of_generic_month());
   timerange_excludes_dst(dr);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 03:00:00"));
 }
 
@@ -338,7 +337,7 @@ TEST_F(GetNextValidTimeBackwardDST,
        NormalWeekdayIncludeDSTNowAtBeginningOfOverlappedHour) {
   _creator.new_timerange(1, 0, 4, 0, 0);
   beginning_of_overlapped_hour();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 01:59:59") + 1);
 }
 
@@ -347,14 +346,14 @@ TEST_F(GetNextValidTimeBackwardDST,
   _creator.new_timerange(1, 0, 2, 0, 0);
   _creator.new_timerange(3, 0, 4, 0, 0);
   beginning_of_overlapped_hour();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 03:00:00"));
 }
 
 TEST_F(GetNextValidTimeBackwardDST, NormalWeekdayIncludeDSTNowAtDST) {
   _creator.new_timerange(1, 0, 4, 0, 0);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 03:00:00") - 3600);
 }
 
@@ -362,6 +361,6 @@ TEST_F(GetNextValidTimeBackwardDST, NormalWeekdayExcludeDSTNowAtDST) {
   _creator.new_timerange(1, 0, 2, 0, 0);
   _creator.new_timerange(3, 0, 4, 0, 0);
   at_dst();
-  get_next_valid_time(_now, &_computed, _creator.get_timeperiods());
+  _computed = _creator.get_timeperiods()->get_next_valid_time(_now);
   ASSERT_EQ(_computed, strtotimet("2016-10-30 03:00:00"));
 }
