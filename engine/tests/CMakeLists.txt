@@ -150,6 +150,7 @@ if(WITH_TESTING)
       ${TESTS_DIR}/opentelemetry/otl_converter_test.cc
       ${TESTS_DIR}/opentelemetry/otl_server_test.cc
       ${TESTS_DIR}/opentelemetry/pb_agent_to_engine_test.cc
+      ${TESTS_DIR}/retention/contact.cc
       ${TESTS_DIR}/retention/host.cc
       ${TESTS_DIR}/retention/service.cc
       ${TESTS_DIR}/string/string.cc
