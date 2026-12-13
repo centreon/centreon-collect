@@ -16,10 +16,13 @@
  * For more information : contact@centreon.com
  */
 
+#include <absl/time/civil_time.h>
+#include <absl/time/time.h>
 #include <gtest/gtest.h>
 
 #include "check.hh"
 #include "com/centreon/common/check_timeperiod.hh"
+#include "com/centreon/common/time_compat.hh"
 #include "scheduler.hh"
 
 extern std::shared_ptr<asio::io_context> g_io_context;
@@ -376,3 +379,206 @@ TEST_F(check_timeperiod_scheduler_test, force_check_bypasses_inactive_period) {
   asio::post(*g_io_context, [sched]() { sched->stop(); });
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
 }
+
+// ---------------------------------------------------------------------------
+// Behaviour of the computations: exceptions, exclusions, day changes.
+// Instants are built in local civil time one year ahead, so that these tests
+// hold whatever the timezone of the host and are not raised to now.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+/* Instant of the given local civil time, next year. month is 1-based. */
+time_t next_year_at(int month, int day, int hour, int minute = 0) {
+  time_t now = time(nullptr);
+  struct tm t;
+  localtime_r(&now, &t);
+  t.tm_year += 1;
+  t.tm_mon = month - 1;
+  t.tm_mday = day;
+  t.tm_hour = hour;
+  t.tm_min = minute;
+  t.tm_sec = 0;
+  t.tm_isdst = -1;
+  return mktime(&t);
+}
+
+int next_year() {
+  time_t now = time(nullptr);
+  struct tm t;
+  localtime_r(&now, &t);
+  return t.tm_year + 1900 + 1;
+}
+
+}  // namespace
+
+/* A calendar date exception opens a period that has no weekly range. */
+TEST(check_timeperiod_test, calendar_date_exception) {
+  Timeperiod tp;
+  tp.set_timeperiod_name("one_day");
+  auto* dr = tp.mutable_exceptions()->add_calendar_date();
+  dr->set_type(com::centreon::engine::configuration::Daterange::calendar_date);
+  dr->set_syear(next_year());
+  dr->set_smon(2);  // March, 0-based
+  dr->set_smday(10);
+  dr->set_eyear(next_year());
+  dr->set_emon(2);
+  dr->set_emday(10);
+  auto* tr = dr->add_timerange();
+  tr->set_range_start(10 * 3600);
+  tr->set_range_end(12 * 3600);
+  period_map periods = {{"one_day", &tp}};
+
+  EXPECT_TRUE(com::centreon::common::is_time_in_period_by_name(
+      next_year_at(3, 10, 11), "one_day", periods));
+  /* After its last window the period never becomes valid again: the search
+   * falls back to the tested instant, so it is seen as inside (fail-open, as
+   * in Engine). */
+  EXPECT_TRUE(com::centreon::common::is_time_in_period_by_name(
+      next_year_at(3, 10, 13), "one_day", periods));
+  EXPECT_FALSE(com::centreon::common::is_time_in_period_by_name(
+      next_year_at(3, 9, 11), "one_day", periods));
+  EXPECT_EQ(com::centreon::common::next_valid_time_in_period_by_name(
+                next_year_at(3, 9, 11), "one_day", periods),
+            next_year_at(3, 10, 10));
+}
+
+/* An excluded period, resolved by name in the same map, cuts the period. */
+TEST(check_timeperiod_test, exclusion_by_name) {
+  Timeperiod work = make_period_all_days("work", 9 * 3600, 17 * 3600);
+  work.mutable_exclude()->add_data("lunch");
+  Timeperiod lunch = make_period_all_days("lunch", 12 * 3600, 13 * 3600);
+  period_map periods = {{"work", &work}, {"lunch", &lunch}};
+
+  EXPECT_TRUE(com::centreon::common::is_time_in_period_by_name(
+      next_year_at(6, 15, 11), "work", periods));
+  EXPECT_FALSE(com::centreon::common::is_time_in_period_by_name(
+      next_year_at(6, 15, 12, 30), "work", periods));
+  EXPECT_EQ(com::centreon::common::next_valid_time_in_period_by_name(
+                next_year_at(6, 15, 12, 30), "work", periods),
+            next_year_at(6, 15, 13));
+}
+
+/* An exclusion naming an unknown period is ignored: the rest of the period
+ * still applies. */
+TEST(check_timeperiod_test, unknown_exclusion_is_ignored) {
+  Timeperiod work = make_period_all_days("work", 9 * 3600, 17 * 3600);
+  work.mutable_exclude()->add_data("missing");
+  period_map periods = {{"work", &work}};
+
+  EXPECT_TRUE(com::centreon::common::is_time_in_period_by_name(
+      next_year_at(6, 15, 11), "work", periods));
+  EXPECT_FALSE(com::centreon::common::is_time_in_period_by_name(
+      next_year_at(6, 15, 20), "work", periods));
+  EXPECT_EQ(com::centreon::common::next_valid_time_in_period_by_name(
+                next_year_at(6, 15, 20), "work", periods),
+            next_year_at(6, 16, 9));
+}
+
+/* Out of the period in the evening: the next valid time is the next
+ * morning. */
+TEST(check_timeperiod_test, next_valid_on_next_day) {
+  Timeperiod tp = make_period_all_days("morning", 9 * 3600, 10 * 3600);
+  period_map periods = {{"morning", &tp}};
+
+  EXPECT_EQ(com::centreon::common::next_valid_time_in_period_by_name(
+                next_year_at(6, 15, 20), "morning", periods),
+            next_year_at(6, 16, 9));
+}
+
+/* The timezone database must be available to the timeperiod computations:
+ * without it, a zone silently falls back to UTC and every period is
+ * evaluated at the wrong local time. This does not depend on the timezone of
+ * the host, so it also fails on a CI runner set to UTC. */
+TEST(check_timeperiod_test, timezone_database_available) {
+  absl::TimeZone paris;
+  ASSERT_TRUE(absl::LoadTimeZone("Europe/Paris", &paris))
+      << "the timezone database cannot be read";
+  absl::TimeZone utc = absl::UTCTimeZone();
+  EXPECT_EQ(
+      paris.At(absl::FromCivil(absl::CivilSecond(2030, 1, 15, 12, 0, 0), utc))
+          .offset,
+      3600);
+  EXPECT_EQ(
+      paris.At(absl::FromCivil(absl::CivilSecond(2030, 7, 15, 12, 0, 0), utc))
+          .offset,
+      7200);
+}
+
+/* The local timezone seen by absl is the one of the operating system. */
+TEST(check_timeperiod_test, local_timezone_matches_os) {
+  time_t now = time(nullptr);
+  struct tm local;
+  localtime_r(&now, &local);
+  struct tm utc;
+  gmtime_r(&now, &utc);
+  utc.tm_isdst = local.tm_isdst;
+  const long os_offset = static_cast<long>(difftime(now, mktime(&utc)));
+  EXPECT_EQ(absl::LocalTimeZone().At(absl::FromTimeT(now)).offset, os_offset);
+}
+
+#ifndef _WIN32
+namespace {
+
+/* Sets TZ for the life of the object; the previous value is restored. */
+class scoped_tz {
+  std::string _previous;
+  bool _had_previous;
+
+ public:
+  explicit scoped_tz(const char* tz) {
+    const char* previous = getenv("TZ");
+    _had_previous = previous != nullptr;
+    if (_had_previous)
+      _previous = previous;
+    setenv("TZ", tz, 1);
+    tzset();
+  }
+  ~scoped_tz() {
+    if (_had_previous)
+      setenv("TZ", _previous.c_str(), 1);
+    else
+      unsetenv("TZ");
+    tzset();
+  }
+};
+
+/* Day of month of the last Sunday of the given month, next year. */
+int last_sunday(int month) {
+  for (int day = 31; day > 24; --day) {
+    struct tm t {};
+    t.tm_year = next_year() - 1900;
+    t.tm_mon = month - 1;
+    t.tm_mday = day;
+    t.tm_hour = 12;
+    t.tm_isdst = -1;
+    mktime(&t);
+    if (t.tm_mon == month - 1 && t.tm_wday == 0)
+      return day;
+  }
+  return -1;
+}
+
+}  // namespace
+
+/* Searches across the switches to and from summer time in Europe/Paris. */
+TEST(check_timeperiod_test, next_valid_across_dst) {
+  scoped_tz tz(":Europe/Paris");
+  Timeperiod tp = make_period_all_days("workhours", 9 * 3600, 17 * 3600);
+  period_map periods = {{"workhours", &tp}};
+
+  for (int month : {3, 10}) {
+    const int sunday = last_sunday(month);
+    ASSERT_GT(sunday, 0);
+    const time_t saturday_evening = next_year_at(month, sunday - 1, 20);
+    const time_t sunday_morning = next_year_at(month, sunday, 9);
+    EXPECT_EQ(com::centreon::common::next_valid_time_in_period_by_name(
+                  saturday_evening, "workhours", periods),
+              sunday_morning)
+        << "month " << month;
+    EXPECT_TRUE(com::centreon::common::is_time_in_period_by_name(
+        sunday_morning + 1800, "workhours", periods))
+        << "month " << month;
+  }
+}
+#endif  // !_WIN32
