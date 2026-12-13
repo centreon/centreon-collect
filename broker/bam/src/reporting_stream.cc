@@ -35,9 +35,9 @@
 #include "com/centreon/broker/exceptions/shutdown.hh"
 #include "com/centreon/broker/io/events.hh"
 #include "com/centreon/broker/sql/table_max_size.hh"
-#include "com/centreon/broker/time/timezone_manager.hh"
 #include "com/centreon/common/utf8.hh"
 #include "com/centreon/exceptions/msg_fmt.hh"
+#include "common/engine_conf/timeperiod_helper.hh"
 #include "common/log_v2/log_v2.hh"
 
 using namespace com::centreon::broker;
@@ -46,6 +46,58 @@ using namespace com::centreon::broker::bam;
 using namespace com::centreon::broker::database;
 
 using log_v2 = com::centreon::common::log_v2::log_v2;
+namespace cfg = com::centreon::engine::configuration;
+
+namespace {
+/* Weekday names, in the order of the day columns of
+ * mod_bam_reporting_timeperiods (sunday first). */
+constexpr std::array<std::string_view, 7> weekdays{
+    "sunday",   "monday", "tuesday", "wednesday",
+    "thursday", "friday", "saturday"};
+
+/* Starts the configuration of the timeperiod id. Its name is the id, unique in
+ * mod_bam_reporting_timeperiods (the name column is not): exclusions are
+ * resolved on it. The name of the table is kept as alias. */
+cfg::Timeperiod new_timeperiod_proto(uint32_t id, const std::string& name) {
+  cfg::Timeperiod proto;
+  std::string key = std::to_string(id);
+  proto.set_alias(name.empty() ? key : name);
+  proto.set_timeperiod_name(std::move(key));
+  return proto;
+}
+
+/* Adds a directive to the timeperiod id. A value the parser refuses is logged
+ * and ignored: the timeperiod keeps what could be read. */
+void add_directive(cfg::Timeperiod& proto,
+                   uint32_t id,
+                   std::string_view key,
+                   std::string_view value,
+                   const std::shared_ptr<spdlog::logger>& logger) {
+  if (!cfg::add_timeperiod_directive(proto, key, value))
+    SPDLOG_LOGGER_ERROR(logger,
+                        "BAM-BI: timeperiod {} ('{}'): could not parse '{}' "
+                        "for '{}', ignored",
+                        id, proto.alias(), value, key);
+}
+
+/* Builds the timeperiod id from its configuration; logs and returns nullptr if
+ * it cannot be built, so that one bad row does not stop the reporting. */
+std::shared_ptr<com::centreon::common::timeperiods::timeperiod>
+build_timeperiod(uint32_t id,
+                 const cfg::Timeperiod& proto,
+                 const std::shared_ptr<spdlog::logger>& logger) {
+  try {
+    return std::make_shared<com::centreon::common::timeperiods::timeperiod>(
+        proto, logger);
+  } catch (const std::exception& e) {
+    SPDLOG_LOGGER_ERROR(logger,
+                        "BAM-BI: timeperiod {} ('{}') ignored, it could not be "
+                        "built: {}",
+                        id, proto.alias(), e.what());
+    return nullptr;
+  }
+}
+}  // namespace
 
 /**
  *  Constructor.
@@ -258,11 +310,16 @@ int reporting_stream::write(std::shared_ptr<io::data> const& data) {
 void reporting_stream::_apply(const DimensionTimeperiod& tp) {
   SPDLOG_LOGGER_TRACE(_logger, "BAM-BI: applying timeperiod {} to cache",
                       tp.id());
-  _timeperiods.add_timeperiod(
-      tp.id(),
-      time::timeperiod::ptr(std::make_shared<time::timeperiod>(
-          tp.id(), tp.name(), "", tp.sunday(), tp.monday(), tp.tuesday(),
-          tp.wednesday(), tp.thursday(), tp.friday(), tp.saturday())));
+  cfg::Timeperiod proto = new_timeperiod_proto(tp.id(), tp.name());
+  add_directive(proto, tp.id(), "sunday", tp.sunday(), _logger);
+  add_directive(proto, tp.id(), "monday", tp.monday(), _logger);
+  add_directive(proto, tp.id(), "tuesday", tp.tuesday(), _logger);
+  add_directive(proto, tp.id(), "wednesday", tp.wednesday(), _logger);
+  add_directive(proto, tp.id(), "thursday", tp.thursday(), _logger);
+  add_directive(proto, tp.id(), "friday", tp.friday(), _logger);
+  add_directive(proto, tp.id(), "saturday", tp.saturday(), _logger);
+  if (auto built = build_timeperiod(tp.id(), proto, _logger))
+    _timeperiods.add_timeperiod(tp.id(), std::move(built));
 }
 
 /**
@@ -365,7 +422,12 @@ void reporting_stream::_load_timeperiods() {
   // Clear old timeperiods.
   _timeperiods.clear();
 
-  // Load timeperiods.
+  // The shared library builds a timeperiod from a single configuration
+  // protobuf, so accumulate one proto per id across the three queries (weekly
+  // schedule, exceptions, exclusions) and build them all at the end.
+  absl::btree_map<uint32_t, cfg::Timeperiod> protos;
+
+  // Load timeperiods (weekly schedule).
   {
     std::string query(
         "SELECT timeperiod_id, name, sunday, monday, tuesday, wednesday, "
@@ -377,13 +439,12 @@ void reporting_stream::_load_timeperiods() {
     try {
       mysql_result res(future.get());
       while (_mysql.fetch_row(res)) {
-        _timeperiods.add_timeperiod(
-            res.value_as_u32(0),
-            time::timeperiod::ptr(new time::timeperiod(
-                res.value_as_u32(0), res.value_as_str(1), "",
-                res.value_as_str(2), res.value_as_str(3), res.value_as_str(4),
-                res.value_as_str(5), res.value_as_str(6), res.value_as_str(7),
-                res.value_as_str(8))));
+        uint32_t id = res.value_as_u32(0);
+        cfg::Timeperiod& proto = protos[id] =
+            new_timeperiod_proto(id, res.value_as_str(1));
+        for (size_t day = 0; day < weekdays.size(); ++day)
+          add_directive(proto, id, weekdays[day], res.value_as_str(2 + day),
+                        _logger);
       }
     } catch (std::exception const& e) {
       throw msg_fmt("BAM-BI: could not load timeperiods from DB: {}", e.what());
@@ -402,15 +463,16 @@ void reporting_stream::_load_timeperiods() {
     try {
       mysql_result res(future.get());
       while (_mysql.fetch_row(res)) {
-        time::timeperiod::ptr tp =
-            _timeperiods.get_timeperiod(res.value_as_u32(0));
-        if (!tp)
+        uint32_t id = res.value_as_u32(0);
+        auto found = protos.find(id);
+        if (found == protos.end())
           SPDLOG_LOGGER_ERROR(
               _logger,
               "BAM-BI: could not apply exception to non-existing timeperiod {}",
-              res.value_as_u32(0));
+              id);
         else
-          tp->add_exception(res.value_as_str(1), res.value_as_str(2));
+          add_directive(found->second, id, res.value_as_str(1),
+                        res.value_as_str(2), _logger);
       }
     } catch (std::exception const& e) {
       throw msg_fmt("BAM-BI: could not load timeperiods exceptions from DB: {}",
@@ -418,7 +480,8 @@ void reporting_stream::_load_timeperiods() {
     }
   }
 
-  // Load exclusions.
+  // Load exclusions (the shared library resolves them by name, here the id
+  // of the excluded timeperiod).
   {
     std::string query(
         "SELECT timeperiod_id, excluded_timeperiod_id"
@@ -430,21 +493,45 @@ void reporting_stream::_load_timeperiods() {
     try {
       mysql_result res(future.get());
       while (_mysql.fetch_row(res)) {
-        time::timeperiod::ptr tp =
-            _timeperiods.get_timeperiod(res.value_as_u32(0));
-        time::timeperiod::ptr excluded_tp =
-            _timeperiods.get_timeperiod(res.value_as_u32(1));
-        if (!tp || !excluded_tp)
+        uint32_t id = res.value_as_u32(0);
+        uint32_t excluded_id = res.value_as_u32(1);
+        auto found = protos.find(id);
+        if (found == protos.end() || !protos.contains(excluded_id))
           SPDLOG_LOGGER_ERROR(
               _logger,
               "BAM-BI: could not apply exclusion of timeperiod {} by "
               "timeperiod {}: at least one timeperiod does not exist",
-              res.value_as_u32(1), res.value_as_u32(0));
+              excluded_id, id);
         else
-          tp->add_excluded(excluded_tp);
+          found->second.mutable_exclude()->add_data(
+              std::to_string(excluded_id));
       }
     } catch (std::exception const& e) {
       throw msg_fmt("BAM-BI: could not load exclusions from DB: {} ", e.what());
+    }
+  }
+
+  // Build the shared-library timeperiods, then resolve exclusions by name (the
+  // id). A timeperiod that cannot be built is skipped, and an exclusion of it
+  // is ignored by the timeperiods excluding it.
+  ::timeperiod_map by_name;
+  for (auto& [id, proto] : protos) {
+    auto tp = build_timeperiod(id, proto, _logger);
+    if (!tp)
+      continue;
+    _timeperiods.add_timeperiod(id, tp);
+    by_name[tp->get_name()] = tp;
+  }
+  uint32_t warnings = 0, errors = 0;
+  for (auto& [name, tp] : by_name) {
+    try {
+      tp->resolve(by_name, warnings, errors);
+    } catch (const std::exception& e) {
+      SPDLOG_LOGGER_ERROR(
+          _logger,
+          "BAM-BI: timeperiod {} ('{}'): an exclusion could not "
+          "be resolved, it is ignored: {}",
+          name, tp->get_alias(), e.what());
     }
   }
 
@@ -2092,7 +2179,7 @@ void reporting_stream::_compute_event_durations(const BaEvent& ev,
       ev.start_time(), ev.end_time(), ev.ba_id());
 
   // Find the timeperiods associated with this ba.
-  std::vector<std::pair<time::timeperiod::ptr, bool>> timeperiods =
+  std::vector<ba_timeperiod> timeperiods =
       _timeperiods.get_timeperiods_by_ba_id(ev.ba_id());
 
   if (timeperiods.empty()) {
@@ -2104,26 +2191,23 @@ void reporting_stream::_compute_event_durations(const BaEvent& ev,
     return;
   }
 
-  for (std::vector<std::pair<time::timeperiod::ptr, bool>>::const_iterator
-           it = timeperiods.begin(),
-           end = timeperiods.end();
-       it != end; ++it) {
-    time::timeperiod::ptr tp = it->first;
-    bool is_default = it->second;
+  for (const ba_timeperiod& entry : timeperiods) {
+    const timeperiod_ptr& tp = entry.tp;
+    bool is_default = entry.is_default;
 
     std::shared_ptr<pb_ba_duration_event> to_write{
         std::make_shared<pb_ba_duration_event>()};
     BaDurationEvent& dur_ev(to_write->mut_obj());
     dur_ev.set_ba_id(ev.ba_id());
     dur_ev.set_real_start_time(ev.start_time());
-    dur_ev.set_start_time(tp->get_next_valid(ev.start_time()));
+    dur_ev.set_start_time(tp->get_next_valid_time(ev.start_time(), true));
     dur_ev.set_end_time(ev.end_time());
     if (dur_ev.start_time() > 0 && dur_ev.end_time() > 0 &&
         (dur_ev.start_time() < dur_ev.end_time())) {
       dur_ev.set_duration(dur_ev.end_time() - dur_ev.start_time());
       dur_ev.set_sla_duration(
           tp->duration_intersect(dur_ev.start_time(), dur_ev.end_time()));
-      dur_ev.set_timeperiod_id(tp->get_id());
+      dur_ev.set_timeperiod_id(entry.id);
       dur_ev.set_timeperiod_is_default(is_default);
       SPDLOG_LOGGER_DEBUG(
           _logger,

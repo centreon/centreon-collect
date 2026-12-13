@@ -18,37 +18,22 @@
 
 find_package(benchmark CONFIG REQUIRED)
 
-# Timeperiod computations as each consumer calls them: Engine and the agent
-# (common/timeperiod_utils), BAM (broker/core/src/time).
-set(BROKER_TIME_DIR ${CMAKE_SOURCE_DIR}/broker/core/src/time)
+# Timeperiod computations as each consumer calls them: Engine and BAM
+# (common/timeperiods), the agent (common/timeperiod_utils).
+add_executable(timeperiods_bench timeperiods_bench.cc)
 
-add_executable(
-  timeperiods_bench
-  timeperiods_bench.cc
-  ${BROKER_TIME_DIR}/daterange.cc
-  ${BROKER_TIME_DIR}/timeperiod.cc
-  ${BROKER_TIME_DIR}/timerange.cc
-  ${BROKER_TIME_DIR}/timezone_locker.cc
-  ${BROKER_TIME_DIR}/timezone_manager.cc)
-
-target_include_directories(
-  timeperiods_bench PRIVATE ${CMAKE_SOURCE_DIR}/broker/core/inc
-                            ${CMAKE_SOURCE_DIR}/common/inc ${CMAKE_BINARY_DIR})
-
-# The broker::time sources rely on the Broker precompiled header for their
-# standard includes.
-set_source_files_properties(
-  ${BROKER_TIME_DIR}/daterange.cc ${BROKER_TIME_DIR}/timeperiod.cc
-  ${BROKER_TIME_DIR}/timerange.cc ${BROKER_TIME_DIR}/timezone_locker.cc
-  ${BROKER_TIME_DIR}/timezone_manager.cc
-  PROPERTIES COMPILE_OPTIONS
-             "-include;${CMAKE_SOURCE_DIR}/broker/core/precomp_inc/precomp.hpp")
+target_include_directories(timeperiods_bench PRIVATE ${CMAKE_SOURCE_DIR}
+                                                     ${CMAKE_BINARY_DIR})
 
 add_dependencies(timeperiods_bench target_timeperiod_proto)
 
 target_link_libraries(
   timeperiods_bench
   PRIVATE benchmark::benchmark
+          timeperiods
+          centreon_engine_conf
+          centreon_file_system
+          OpenSSL::Crypto
           centreon_common_timeperiod
           log_v2
           protobuf::libprotobuf
