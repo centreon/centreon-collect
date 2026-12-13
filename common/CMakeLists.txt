@@ -83,3 +83,8 @@ add_subdirectory(crypto)
 if(WITH_TESTING)
   add_subdirectory(tests)
 endif()
+
+# Micro-benchmarks, built with the tests.
+if(WITH_TESTING AND ${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
+  add_subdirectory(benchmark)
+endif()
