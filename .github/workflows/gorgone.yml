@@ -1034,9 +1034,9 @@ jobs:
           IMAGE_TAG: ${{ needs.dockerize-image.outputs.image_tag }}
           VERSION_TAG: ${{ needs.dockerize-image.outputs.version_tag }}
         run: |
-          digest=$(docker buildx imagetools inspect "$IMAGE_BASE:$VERSION_TAG" --format '{{json .Manifest}}' | jq -r '.digest // ""')
+          digest=$(docker buildx imagetools inspect "$IMAGE_BASE:$IMAGE_TAG" --format '{{json .Manifest}}' | jq -r '.digest // ""')
           if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "::error::No index digest for $IMAGE_BASE:$VERSION_TAG"
+            echo "::error::No index digest for $IMAGE_BASE:$IMAGE_TAG"
             exit 1
           fi
           jq -n --arg name "$IMAGE_NAME" --arg version "$VERSION_TAG" --arg tag "$IMAGE_TAG" \
@@ -1048,6 +1048,7 @@ jobs:
 
       - name: Upload the image manifest
         if: steps.record-image.outcome == 'success'
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docker-image-manifest-centreon-gorgone-${{ matrix.operating_system }}
