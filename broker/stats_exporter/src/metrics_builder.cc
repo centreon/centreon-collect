@@ -277,6 +277,16 @@ void add_broker_metrics(scope_writer& w, const broker_snapshot& s) {
       set_attribute(h->add_attributes(), "kind", kind);
       set_histogram(h, *durations);
     }
+
+    for (const auto& [type, count] : c.errors()) {
+      p = w.counter("centreon.broker.sql.errors",
+                    "Errors returned by the database on the SQL connection",
+                    "{error}");
+      set_attribute(p->add_attributes(), "centreon.sql.connection.id",
+                    static_cast<int64_t>(i));
+      set_attribute(p->add_attributes(), "error.type", type);
+      p->set_as_int(static_cast<int64_t>(count));
+    }
   }
 
   for (const auto& [code, count] : s.export_failures) {

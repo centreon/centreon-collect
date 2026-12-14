@@ -224,6 +224,9 @@ message SqlConnectionStats {
   }
   DurationHistogram query_durations = 11;
   DurationHistogram statement_durations = 12;
+  /* Errors returned by the database since the connection object was created,
+   * by type: connection_lost, deadlock, timeout, other. */
+  map<string, uint64> errors = 13;
 }
 
 message SqlManagerStatsOptions {

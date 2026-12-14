@@ -18,7 +18,9 @@
 
 #include "com/centreon/broker/sql/stats.hh"
 
+#include <errmsg.h>
 #include <gtest/gtest.h>
+#include <mysqld_error.h>
 
 using namespace com::centreon::broker::sql;
 
@@ -35,6 +37,24 @@ TEST(sql_stats_test, durations_fall_in_their_bucket) {
   EXPECT_EQ(counts.back(), 1u);
   EXPECT_EQ(h.count(), 4u);
   EXPECT_DOUBLE_EQ(h.sum(), 0.001 + 0.005 + 0.3 + 60);
+}
+
+TEST(sql_stats_test, errors_are_counted_by_type) {
+  EXPECT_EQ(stats::error_type_of(CR_SERVER_LOST), stats::connection_lost);
+  EXPECT_EQ(stats::error_type_of(CR_SERVER_GONE_ERROR), stats::connection_lost);
+  EXPECT_EQ(stats::error_type_of(ER_LOCK_DEADLOCK), stats::deadlock);
+  EXPECT_EQ(stats::error_type_of(ER_LOCK_WAIT_TIMEOUT), stats::timeout);
+  EXPECT_EQ(stats::error_type_of(ER_DUP_ENTRY), stats::other);
+
+  stats s;
+  s.count_error(ER_LOCK_DEADLOCK);
+  s.count_error(ER_LOCK_DEADLOCK);
+  s.count_error(CR_SERVER_LOST);
+  EXPECT_EQ(s.errors()[stats::deadlock], 2u);
+  EXPECT_EQ(s.errors()[stats::connection_lost], 1u);
+  EXPECT_EQ(s.errors()[stats::timeout], 0u);
+  EXPECT_STREQ(stats::error_type_name(stats::connection_lost),
+               "connection_lost");
 }
 
 TEST(sql_stats_test, spans_fill_the_histograms) {
