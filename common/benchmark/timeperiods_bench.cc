@@ -194,6 +194,19 @@ const cfg::Timeperiod* pb_add_workhours_excl(pb_set& set) {
   return set.add(std::move(tp));
 }
 
+/* 24x7 excluding an exception that lasts five years and ends on Saturday
+ * 2035-01-06 (a long maintenance window): every exclusion check walks the
+ * exception from its start. */
+const cfg::Timeperiod* pb_add_long_exception_excl(pb_set& set) {
+  cfg::Timeperiod maintenance = pb_named("maintenance");
+  cfg::add_timeperiod_directive(maintenance, "2030-01-01 - 2035-01-06",
+                                "00:00-24:00");
+  set.add(std::move(maintenance));
+  cfg::Timeperiod tp = pb_24x7("long_excl");
+  tp.mutable_exclude()->add_data("maintenance");
+  return set.add(std::move(tp));
+}
+
 /* chain_0 excludes chain_1 ... excludes chain_<depth>. The leaf covers the
  * Sundays and every link is 24x7, so each level stays satisfiable within a
  * week: the cost is the recursion, not a one-year scan. */
@@ -451,6 +464,14 @@ void BM_engine_gnvt_exclusion_chain(benchmark::State& state) {
   engine_gnvt(state, *root, k_wed_noon, chain_expected(depth), set);
 }
 BENCHMARK(BM_engine_gnvt_exclusion_chain)->RangeMultiplier(2)->Range(1, 16);
+
+/* From Wednesday, inside the excluded exception: valid again on Sunday. */
+void BM_engine_gnvt_long_exception_excl(benchmark::State& state) {
+  pb_set set;
+  engine_gnvt(state, *pb_add_long_exception_excl(set), k_wed_noon, k_sunday,
+              set);
+}
+BENCHMARK(BM_engine_gnvt_long_exception_excl);
 
 // ── Agent: lookup by name, then computation ────────────────────────────────
 

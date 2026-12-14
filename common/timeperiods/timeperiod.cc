@@ -728,34 +728,34 @@ static bool _daterange_to_time_t(daterange const& r,
  *  @param[in] drange             Date range.
  *  @param[in] drange_start_time  Date range start time.
  *  @param[in] drange_end_time    Date range end time.
+ *  @param[in] tz                 Timezone the dates are expressed in.
  *
- *  @return Earliest midnight.
+ *  @return Earliest midnight, or -1 when the range ends before it.
  */
 static time_t _earliest_midnight_in_daterange(time_t preferred_time,
                                               const daterange& drange,
                                               time_t drange_start_time,
                                               time_t drange_end_time,
                                               const absl::TimeZone& tz) {
-  // XXX : handle full day skipping directly (from preferred_time to next
-  // midnight)
-  while ((drange_start_time < drange_end_time) ||
-         (drange_end_time == (time_t)-1)) {
-    // Next day at midnight.
-    time_t next_day = add_round_days_to_midnight(drange_start_time, 1, tz);
+  if (drange_end_time != (time_t)-1 && drange_start_time >= drange_end_time)
+    return (time_t)-1;
+  if (preferred_time < drange_start_time)
+    return drange_start_time;
 
-    // Check range.
-    if ((preferred_time < drange_start_time) ||
-        ((preferred_time >= drange_start_time) && (preferred_time < next_day)))
-      return drange_start_time;
-
-    // Move to next day.
-    if (drange.get_skip_interval() <= 1)
-      drange_start_time = next_day;
-    else
-      drange_start_time = add_round_days_to_midnight(
-          drange_start_time, drange.get_skip_interval(), tz);
-  }
-  return (time_t)-1;
+  // The occurrences are the start day, then every skip interval: the first
+  // one on or after the day of preferred_time, computed directly instead of
+  // walking the range from its start.
+  const absl::CivilDay first =
+      absl::ToCivilDay(absl::FromTimeT(drange_start_time), tz);
+  const int64_t days =
+      absl::ToCivilDay(absl::FromTimeT(preferred_time), tz) - first;
+  const int64_t skip = std::max(1, drange.get_skip_interval());
+  const int64_t offset = (days + skip - 1) / skip * skip;
+  const time_t candidate =
+      offset == 0 ? drange_start_time : civil_midnight(first + offset, tz);
+  if (drange_end_time != (time_t)-1 && candidate >= drange_end_time)
+    return (time_t)-1;
+  return candidate;
 }
 
 /**
