@@ -22,6 +22,7 @@ using namespace com::centreon::broker;
 using namespace com::centreon::broker::stats_exporter;
 using ::opentelemetry::proto::common::v1::KeyValue;
 using ::opentelemetry::proto::metrics::v1::AGGREGATION_TEMPORALITY_CUMULATIVE;
+using ::opentelemetry::proto::metrics::v1::HistogramDataPoint;
 using ::opentelemetry::proto::metrics::v1::Metric;
 using ::opentelemetry::proto::metrics::v1::NumberDataPoint;
 using ::opentelemetry::proto::metrics::v1::ScopeMetrics;
@@ -92,6 +93,22 @@ class scope_writer {
     sum->set_aggregation_temporality(AGGREGATION_TEMPORALITY_CUMULATIVE);
     sum->set_is_monotonic(true);
     NumberDataPoint* p = sum->add_data_points();
+    p->set_start_time_unix_nano(_start_ns);
+    p->set_time_unix_nano(_now_ns);
+    ++_points;
+    return p;
+  }
+
+  /**
+   * @brief A new datapoint of a cumulative histogram counted since the start
+   * of Broker.
+   */
+  HistogramDataPoint* histogram(std::string_view name,
+                                std::string_view description,
+                                std::string_view unit) {
+    auto* h = _metric(name, description, unit)->mutable_histogram();
+    h->set_aggregation_temporality(AGGREGATION_TEMPORALITY_CUMULATIVE);
+    HistogramDataPoint* p = h->add_data_points();
     p->set_start_time_unix_nano(_start_ns);
     p->set_time_unix_nano(_now_ns);
     ++_points;
@@ -184,6 +201,17 @@ void add_poller_metrics(scope_writer& w, const broker_snapshot& s) {
   }
 }
 
+/**
+ * @brief Copy a duration histogram of a SQL connection.
+ */
+void set_histogram(HistogramDataPoint* p,
+                   const SqlConnectionStats::DurationHistogram& h) {
+  p->mutable_explicit_bounds()->CopyFrom(h.explicit_bounds());
+  p->mutable_bucket_counts()->CopyFrom(h.bucket_counts());
+  p->set_count(h.count());
+  p->set_sum(h.sum());
+}
+
 void add_broker_metrics(scope_writer& w, const broker_snapshot& s) {
   auto* p = w.gauge("process.uptime", "Seconds since Broker started", "s");
   p->set_as_double(static_cast<double>(s.now - s.start_time));
@@ -232,18 +260,22 @@ void add_broker_metrics(scope_writer& w, const broker_snapshot& s) {
                   static_cast<int64_t>(i));
     p->set_as_double(c.activity_percent() / 100.0);
 
-    const std::array<std::pair<std::string_view, double>, 2> durations{
-        {{"query", c.average_query_duration()},
-         {"statement", c.average_statement_duration()}}};
-    for (const auto& [kind, duration] : durations) {
-      p = w.gauge("centreon.broker.sql.query.duration",
-                  "Average duration of the last queries or statements of the "
-                  "SQL connection",
-                  "s");
-      set_attribute(p->add_attributes(), "centreon.sql.connection.id",
+    const std::array<std::pair<std::string_view,
+                               const SqlConnectionStats::DurationHistogram*>,
+                     2>
+        durations{{{"query", &c.query_durations()},
+                   {"statement", &c.statement_durations()}}};
+    for (const auto& [kind, durations] : durations) {
+      if (!durations->count())
+        continue;
+      auto* h = w.histogram("centreon.broker.sql.query.duration",
+                            "Duration of the queries or statements of the "
+                            "SQL connection",
+                            "s");
+      set_attribute(h->add_attributes(), "centreon.sql.connection.id",
                     static_cast<int64_t>(i));
-      set_attribute(p->add_attributes(), "kind", kind);
-      p->set_as_double(duration);
+      set_attribute(h->add_attributes(), "kind", kind);
+      set_histogram(h, *durations);
     }
   }
 
