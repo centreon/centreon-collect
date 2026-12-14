@@ -32,7 +32,10 @@ using namespace com::centreon::broker::processing;
  *  @param[in] name  The name of the thread.
  */
 stat_visitable::stat_visitable(std::string const& name)
-    : _state{""}, _queued_events{0}, _name(name) {}
+    : _state{""},
+      _queued_events{0},
+      _created{std::time(nullptr)},
+      _name(name) {}
 
 /**
  *  Gather statistics on this thread.
@@ -53,6 +56,10 @@ void stat_visitable::stats(nlohmann::json& tree) {
   tree["last_event_at"] =
       static_cast<double>(_event_processing_speed.get_last_event_time());
   tree["queued_events"] = static_cast<int>(_get_queued_events());
+  tree["created_at"] = static_cast<double>(_created);
+  tree["events_read"] = _events_read.load();
+  tree["events_written"] = _events_written.load();
+  tree["errors"] = _errors.load();
 
   // Forward the stats.
   _forward_statistic(tree);
@@ -105,6 +112,40 @@ void stat_visitable::set_last_connection_success(
 void stat_visitable::tick(uint32_t events) {
   std::lock_guard<std::mutex> lock(_stat_mutex);
   _event_processing_speed.tick(events);
+}
+
+/**
+ * @brief Count events read from the stream of this endpoint, and tick the
+ * processing speed.
+ *
+ * @param events number of events
+ */
+void stat_visitable::count_read(uint32_t events) {
+  if (!events)
+    return;
+  _events_read += events;
+  tick(events);
+}
+
+/**
+ * @brief Count events written to the stream of this endpoint, and tick the
+ * processing speed.
+ *
+ * @param events number of events
+ */
+void stat_visitable::count_written(uint32_t events) {
+  if (!events)
+    return;
+  _events_written += events;
+  tick(events);
+}
+
+/**
+ * @brief Count an error of the stream of this endpoint: failed connection,
+ * lost connection, failed write.
+ */
+void stat_visitable::count_error() {
+  ++_errors;
 }
 
 /**

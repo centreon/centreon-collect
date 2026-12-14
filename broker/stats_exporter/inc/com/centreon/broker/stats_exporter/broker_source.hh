@@ -19,6 +19,8 @@
 #ifndef CCB_STATS_EXPORTER_BROKER_SOURCE_HH
 #define CCB_STATS_EXPORTER_BROKER_SOURCE_HH
 
+#include <nlohmann/json.hpp>
+
 #include "broker.pb.h"
 #include "com/centreon/broker/stats_exporter/poller_registry.hh"
 
@@ -35,6 +37,52 @@ struct broker_identity {
 };
 
 /**
+ * @brief Events and errors of a connector or of a client of an acceptor,
+ * counted since `since`.
+ */
+struct event_counters {
+  time_t since = 0;
+  uint64_t read = 0;
+  uint64_t written = 0;
+  uint64_t errors = 0;
+};
+
+/**
+ * @brief A client connected to an acceptor endpoint.
+ */
+struct client_view {
+  /* Name of the connection. */
+  std::string name;
+  bool connected = false;
+  /* since is the time of the connection. */
+  event_counters events;
+};
+
+/**
+ * @brief Health of one endpoint (input or output) of this Broker.
+ */
+struct endpoint_view {
+  std::string name;
+  /* An acceptor listens and has clients; a connector opens its stream. */
+  bool acceptor = false;
+  /* A connector is connected to its peer; an acceptor has at least one
+   * connected client. */
+  bool connected = false;
+  /* Time of the last event the endpoint, or one of its clients, read or
+   * wrote, Unix seconds; 0 when none yet. */
+  time_t last_event = 0;
+  /* Events per second over the last 30 seconds, clients included. */
+  double event_rate = 0;
+  /* A connector only, since the creation of the endpoint. */
+  event_counters events;
+  /* An acceptor only. */
+  std::vector<client_view> clients;
+};
+
+std::vector<endpoint_view> endpoints_from_stats(
+    const std::vector<nlohmann::json>& stats);
+
+/**
  * @brief What the stream reads from Broker at each export.
  *
  * Separated from the Broker singletons so that the stream is tested without a
@@ -49,6 +97,8 @@ class broker_source {
   /** @brief A copy of the muxer and SQL statistics, taken under their lock. */
   virtual void stats(ProcessingStats* processing,
                      SqlManagerStats* sql) const = 0;
+  /** @brief The endpoints and their health; empty when they are busy. */
+  virtual std::vector<endpoint_view> endpoints() const = 0;
   /** @brief Number of threads of the asio pool. */
   virtual size_t pool_size() const = 0;
   virtual broker_identity identity() const = 0;
@@ -62,6 +112,7 @@ class live_source : public broker_source {
  public:
   std::vector<peer_view> peers() const override;
   void stats(ProcessingStats* processing, SqlManagerStats* sql) const override;
+  std::vector<endpoint_view> endpoints() const override;
   size_t pool_size() const override;
   broker_identity identity() const override;
 };

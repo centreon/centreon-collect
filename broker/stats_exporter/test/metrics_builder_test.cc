@@ -144,6 +144,83 @@ TEST_F(stats_exporter_metrics_builder_test, muxer_endpoint_is_an_attribute) {
       << "no retention file, no progress";
 }
 
+TEST_F(stats_exporter_metrics_builder_test, endpoint_health) {
+  endpoint_view rrd_output;
+  rrd_output.name = "central-rrd";
+  rrd_output.connected = true;
+  rrd_output.last_event = k_now - 5;
+  rrd_output.event_rate = 12.5;
+  endpoint_view map_output;
+  map_output.name = "central-map";
+  snapshot.endpoints = {rrd_output, map_output};
+  build();
+
+  const absl::flat_hash_map<std::string, std::string> rrd{
+      {"centreon.broker.endpoint", "central-rrd"}};
+  const absl::flat_hash_map<std::string, std::string> map{
+      {"centreon.broker.endpoint", "central-map"}};
+  EXPECT_EQ(int_value("centreon.broker.endpoint.connected", rrd), 1);
+  EXPECT_EQ(int_value("centreon.broker.endpoint.connected", map), 0);
+  EXPECT_EQ(int_value("centreon.broker.endpoint.last_event", rrd), k_now - 5);
+  EXPECT_DOUBLE_EQ(
+      points("centreon.broker.endpoint.event_rate", rrd)[0]->as_double(), 12.5);
+  EXPECT_TRUE(points("centreon.broker.endpoint.last_event", map).empty())
+      << "no event yet, no time";
+}
+
+TEST_F(stats_exporter_metrics_builder_test, connector_counts_its_events) {
+  endpoint_view sql;
+  sql.name = "central-sql";
+  sql.events = {k_start + 10, 0, 500, 2};
+  snapshot.endpoints = {sql};
+  build();
+
+  auto written = points(
+      "centreon.broker.endpoint.events",
+      {{"centreon.broker.endpoint", "central-sql"}, {"direction", "written"}});
+  ASSERT_EQ(written.size(), 1u);
+  EXPECT_EQ(written[0]->as_int(), 500);
+  EXPECT_EQ(written[0]->start_time_unix_nano(), (k_start + 10) * 1000000000ull)
+      << "counted since the creation of the endpoint";
+  EXPECT_EQ(int_value("centreon.broker.endpoint.errors",
+                      {{"centreon.broker.endpoint", "central-sql"}}),
+            2);
+  EXPECT_TRUE(metric("centreon.broker.endpoint.events")->sum().is_monotonic());
+}
+
+TEST_F(stats_exporter_metrics_builder_test, acceptor_counts_per_client) {
+  endpoint_view input;
+  input.name = "central-broker-master-input";
+  input.acceptor = true;
+  client_view poller;
+  poller.name = "central-broker-master-input-1";
+  poller.connected = true;
+  poller.events = {k_now - 60, 1200, 3, 0};
+  client_view map;
+  map.name = "central-broker-master-input-2";
+  map.connected = true;
+  map.events = {k_now - 30, 0, 800, 1};
+  input.clients = {poller, map};
+  snapshot.endpoints = {input};
+  build();
+
+  auto read = points("centreon.broker.endpoint.events",
+                     {{"centreon.peer.name", "central-broker-master-input-1"},
+                      {"direction", "read"}});
+  ASSERT_EQ(read.size(), 1u);
+  EXPECT_EQ(read[0]->as_int(), 1200);
+  EXPECT_EQ(read[0]->start_time_unix_nano(), (k_now - 60) * 1000000000ull)
+      << "counted since the connection";
+  EXPECT_EQ(int_value("centreon.broker.endpoint.events",
+                      {{"centreon.peer.name", "central-broker-master-input-2"},
+                       {"direction", "written"}}),
+            800);
+  EXPECT_EQ(
+      int_value("centreon.broker.endpoint.errors",
+                {{"centreon.peer.name", "central-broker-master-input-2"}}),
+      1);
+}
+
 TEST_F(stats_exporter_metrics_builder_test, sql_errors_by_type) {
   auto* c = snapshot.sql.add_connections();
   (*c->mutable_errors())["deadlock"] = 3;

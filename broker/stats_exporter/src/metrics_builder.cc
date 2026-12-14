@@ -83,17 +83,18 @@ class scope_writer {
   }
 
   /**
-   * @brief A new datapoint of a monotonic cumulative sum counted since the
-   * start of Broker.
+   * @brief A new datapoint of a monotonic cumulative sum counted since since,
+   * or since the start of Broker when since is 0.
    */
   NumberDataPoint* counter(std::string_view name,
                            std::string_view description,
-                           std::string_view unit) {
+                           std::string_view unit,
+                           time_t since = 0) {
     auto* sum = _metric(name, description, unit)->mutable_sum();
     sum->set_aggregation_temporality(AGGREGATION_TEMPORALITY_CUMULATIVE);
     sum->set_is_monotonic(true);
     NumberDataPoint* p = sum->add_data_points();
-    p->set_start_time_unix_nano(_start_ns);
+    p->set_start_time_unix_nano(since ? since * k_ns : _start_ns);
     p->set_time_unix_nano(_now_ns);
     ++_points;
     return p;
@@ -202,6 +203,37 @@ void add_poller_metrics(scope_writer& w, const broker_snapshot& s) {
 }
 
 /**
+ * @brief Events read, written and errors of a connector endpoint, or of a
+ * client of an acceptor when client is set.
+ */
+void add_event_counters(scope_writer& w,
+                        const std::string& endpoint,
+                        const std::string* client,
+                        const event_counters& c) {
+  const std::array<std::pair<std::string_view, uint64_t>, 2> events{
+      {{"read", c.read}, {"written", c.written}}};
+  for (const auto& [direction, count] : events) {
+    auto* p = w.counter("centreon.broker.endpoint.events",
+                        "Events the endpoint read from its stream or wrote to "
+                        "it",
+                        "{event}", c.since);
+    set_attribute(p->add_attributes(), "centreon.broker.endpoint", endpoint);
+    if (client)
+      set_attribute(p->add_attributes(), "centreon.peer.name", *client);
+    set_attribute(p->add_attributes(), "direction", direction);
+    p->set_as_int(static_cast<int64_t>(count));
+  }
+  auto* p = w.counter("centreon.broker.endpoint.errors",
+                      "Failed connections, lost connections and failed writes "
+                      "of the endpoint",
+                      "{error}", c.since);
+  set_attribute(p->add_attributes(), "centreon.broker.endpoint", endpoint);
+  if (client)
+    set_attribute(p->add_attributes(), "centreon.peer.name", *client);
+  p->set_as_int(static_cast<int64_t>(c.errors));
+}
+
+/**
  * @brief Copy a duration histogram of a SQL connection.
  */
 void set_histogram(HistogramDataPoint* p,
@@ -219,6 +251,38 @@ void add_broker_metrics(scope_writer& w, const broker_snapshot& s) {
   p = w.gauge("centreon.broker.thread_pool.size",
               "Number of threads of the Broker thread pool", "{thread}");
   p->set_as_int(static_cast<int64_t>(s.pool_size));
+
+  for (const endpoint_view& e : s.endpoints) {
+    p = w.gauge("centreon.broker.endpoint.connected",
+                "1 when the endpoint is connected to its peer, or, for an "
+                "endpoint that listens, has at least one client",
+                "1");
+    set_attribute(p->add_attributes(), "centreon.broker.endpoint", e.name);
+    p->set_as_int(e.connected ? 1 : 0);
+
+    p = w.gauge("centreon.broker.endpoint.event_rate",
+                "Events read or written by the endpoint per second, over the "
+                "last 30 seconds",
+                "{event}/s");
+    set_attribute(p->add_attributes(), "centreon.broker.endpoint", e.name);
+    p->set_as_double(e.event_rate);
+
+    if (e.last_event) {
+      p = w.gauge("centreon.broker.endpoint.last_event",
+                  "Time of the last event read or written by the endpoint, "
+                  "Unix seconds",
+                  "s");
+      set_attribute(p->add_attributes(), "centreon.broker.endpoint", e.name);
+      p->set_as_int(e.last_event);
+    }
+
+    if (e.acceptor) {
+      for (const client_view& c : e.clients)
+        add_event_counters(w, e.name, &c.name, c.events);
+    } else {
+      add_event_counters(w, e.name, nullptr, e.events);
+    }
+  }
 
   /* The datapoints of a metric are told apart by their attributes, not by
    * their order. */
