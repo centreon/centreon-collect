@@ -20,6 +20,7 @@ BESE_POLLERS_OK
     ...    And each poller is exported connected, running, with its Engine version and a heartbeat
     ...    And Broker exports its own uptime
     ...    And the input of the pollers is exported connected
+    ...    And the events received from each poller are exported
     Ctn Start Stats Exporter Stack
     ${result}    Ctn Wait For Otlp Metric    centreon.pollers    2    ${{ {"state": "ok"} }}    60
     Should Be True    ${result}    Both pollers should be exported ok.
@@ -33,6 +34,9 @@ BESE_POLLERS_OK
         Should Be True    ${result}    ${name} should be exported with its Engine version.
         ${result}    Ctn Wait For Otlp Metric    centreon.poller.heartbeat.last_received    ${None}    ${poller}    60
         Should Be True    ${result}    ${name} should be exported with the time of its last heartbeat.
+        ${result}    Ctn Wait For Otlp Metric    centreon.poller.events.received    ${None}    ${poller}    30
+        ...    at_least=1
+        Should Be True    ${result}    ${name} should be exported with the events received from it.
     END
     ${result}    Ctn Wait For Otlp Metric    process.uptime    timeout=30
     Should Be True    ${result}    Broker should export its uptime.

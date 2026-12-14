@@ -116,8 +116,10 @@ bool is_client(const nlohmann::json::const_iterator& it) {
  * stats::get_endpoint_stats.
  *
  * A connector (failover) is connected when its state is "connected"; it gives
- * its counters. An acceptor is "listening" and gives the tree of each client
- * (feeder) under the client name: it is connected when one of them is.
+ * its counters. An acceptor is
+ * "listening" and gives the tree of each client (feeder) under the client
+ * name, with the peer the BBDO stream negotiated: it is connected when one of
+ * them is.
  *
  * @param stats one tree per endpoint
  * @return the endpoints with a name
@@ -141,7 +143,10 @@ com::centreon::broker::stats_exporter::endpoints_from_stats(
         if (!is_client(it))
           continue;
         client_view& c = v.clients.emplace_back();
-        c.name = it.key();
+        c.name = it->value("peer_broker_name", it.key());
+        c.poller_id = get_counter(*it, "peer_poller_id").value_or(0);
+        c.poller_name = it->value("peer_poller_name", std::string());
+        c.type = it->value("peer_type", std::string());
         c.connected = it->value("state", std::string()) == "connected";
         c.events = get_events(*it);
         v.connected = v.connected || c.connected;

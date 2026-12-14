@@ -119,7 +119,8 @@ class scope_writer {
   uint64_t points() const { return _points; }
 };
 
-void set_poller_attributes(NumberDataPoint* p,
+template <typename DataPoint>
+void set_poller_attributes(DataPoint* p,
                            uint64_t poller_id,
                            const std::string& poller_name) {
   set_attribute(p->add_attributes(), "centreon.poller.id",
@@ -277,8 +278,18 @@ void add_broker_metrics(scope_writer& w, const broker_snapshot& s) {
     }
 
     if (e.acceptor) {
-      for (const client_view& c : e.clients)
+      for (const client_view& c : e.clients) {
         add_event_counters(w, e.name, &c.name, c.events);
+        if (c.poller_id) {
+          p = w.counter("centreon.poller.events.received",
+                        "Events received from the poller on this "
+                        "connection",
+                        "{event}", c.events.since);
+          set_poller_attributes(p, c.poller_id, c.poller_name);
+          set_attribute(p->add_attributes(), "centreon.peer.name", c.name);
+          p->set_as_int(static_cast<int64_t>(c.events.read));
+        }
+      }
     } else {
       add_event_counters(w, e.name, nullptr, e.events);
     }

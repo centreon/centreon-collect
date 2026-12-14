@@ -51,8 +51,14 @@ struct event_counters {
  * @brief A client connected to an acceptor endpoint.
  */
 struct client_view {
-  /* Name of the connection. */
+  /* Broker name of the peer, or the name of the connection when the peer is
+   * not known (BBDO negotiation not done). */
   std::string name;
+  /* Poller of the peer, 0 when unknown. */
+  uint64_t poller_id = 0;
+  std::string poller_name;
+  /* "engine", "broker", "map", or empty when unknown. */
+  std::string type;
   bool connected = false;
   /* since is the time of the connection. */
   event_counters events;

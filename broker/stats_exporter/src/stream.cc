@@ -134,10 +134,15 @@ bool stream::export_now() {
     _source->stats(&s.processing, &s.sql);
     s.endpoints = _source->endpoints();
     /* Another Broker of this server (central and central-rrd) is not a
-     * poller: it never sends heartbeats, so it would show as a stale one. */
+     * poller: it never sends heartbeats, so it would show as a stale one, and
+     * the events it sends are not those of a poller. */
     auto same_server = [&s](const std::string& type, uint64_t poller_id) {
       return type == "broker" && poller_id == s.identity.poller_id;
     };
+    for (endpoint_view& e : s.endpoints)
+      for (client_view& c : e.clients)
+        if (same_server(c.type, c.poller_id))
+          c.poller_id = 0;
     std::vector<peer_view> peers = _source->peers();
     peers.erase(std::remove_if(peers.begin(), peers.end(),
                                [&same_server](const peer_view& p) {
