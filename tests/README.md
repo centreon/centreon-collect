@@ -1160,6 +1160,8 @@ Here is the list of the currently implemented tests:
       * Then centreon.pollers reports 2 pollers ok
       * And each poller is exported connected, running, with its Engine version and a heartbeat
       * And Broker exports its own uptime
+      * And the input of the pollers is exported connected
+      * And the events received from each poller are exported
 210. **BESE_POLLER_KILLED**: Scenario: A poller killed is an abnormal disconnection
       * Given two pollers exported ok
       * When Engine of Poller0 is killed with SIGKILL
@@ -1170,161 +1172,167 @@ Here is the list of the currently implemented tests:
       * When Engine of Poller1 is stopped with SIGTERM
       * Then Poller1 is exported disconnected, not running, with one graceful disconnection
       * And centreon.pollers reports 1 poller ok and 1 poller stopped
-212. **BESE_TLS_EXPORT**: Scenario: The stats_exporter output exports over TLS
+212. **BESE_RRD_BROKER**: Scenario: The stats_exporter output on central-rrd
+      * Given the central Broker sends its events to central-rrd, and both have a stats_exporter output
+      * When the stack is started
+      * Then the central Broker exports its RRD output connected, with the events it wrote
+      * And central-rrd exports its input from the central Broker connected, with the values written to RRD files
+      * And neither Broker counts the other as a poller
+213. **BESE_TLS_EXPORT**: Scenario: The stats_exporter output exports over TLS
       * Given the collector only accepts TLS, with a self-signed certificate for 127.0.0.1
       * And the stats_exporter output has encryption on and ca_certificate set to that certificate
       * When Broker starts
       * Then process.uptime reaches the collector
-213. **BESS1**: Start-Stop Broker/Engine - Broker started first - Broker stopped first
-214. **BESS2**: Start-Stop Broker/Engine - Broker started first - Engine stopped first
-215. **BESS2U**: Start-Stop Broker/Engine - Broker started first - Engine stopped first. Unified_sql is used.
-216. **BESS3**: Start-Stop Broker/Engine - Engine started first - Engine stopped first
-217. **BESS4**: Start-Stop Broker/Engine - Engine started first - Broker stopped first
-218. **BESS5**: Start-Stop Broker/engine - Engine debug level is set to all, it should not hang
-219. **BESSBQ1**: A very bad queue file is written for broker. Broker and Engine are then started, Broker must read the file raising an error because of that file and then get data sent by Engine.
-220. **BESSCTO**: Scenario: Service commands time out due to missing Perl Connector
+214. **BESS1**: Start-Stop Broker/Engine - Broker started first - Broker stopped first
+215. **BESS2**: Start-Stop Broker/Engine - Broker started first - Engine stopped first
+216. **BESS2U**: Start-Stop Broker/Engine - Broker started first - Engine stopped first. Unified_sql is used.
+217. **BESS3**: Start-Stop Broker/Engine - Engine started first - Engine stopped first
+218. **BESS4**: Start-Stop Broker/Engine - Engine started first - Broker stopped first
+219. **BESS5**: Start-Stop Broker/engine - Engine debug level is set to all, it should not hang
+220. **BESSBQ1**: A very bad queue file is written for broker. Broker and Engine are then started, Broker must read the file raising an error because of that file and then get data sent by Engine.
+221. **BESSCTO**: Scenario: Service commands time out due to missing Perl Connector
       * Given the Engine is configured as usual but without the Perl Connector
       * When the Engine executes its service commands
       * Then the commands take too long and reach the timeout
       * And the Engine starts and stops two times as a result
-221. **BESSCTOWC**: Scenario: Service commands time out due to missing Perl Connector
+222. **BESSCTOWC**: Scenario: Service commands time out due to missing Perl Connector
       * Given the Engine is configured as usual with some commands using the Perl Connector
       * When the Engine executes its service commands
       * Then the commands take too long and reach the timeout
       * And the Engine starts and stops two times as a result
-222. **BESSG**: Scenario: Broker handles connection and disconnection with Engine
+223. **BESSG**: Scenario: Broker handles connection and disconnection with Engine
       * Given Broker is configured with only one output that is Graphite
       * When the Engine starts and connects to the Broker
       * Then the Broker must be able to handle the connection
       * When the Engine stops
       * Then the Broker must be able to handle the disconnection
-223. **BESS_CRYPTED_GRPC1**: Start-Stop grpc version Broker/Engine - well configured
-224. **BESS_CRYPTED_GRPC2**: Start-Stop grpc version Broker/Engine only server crypted
-225. **BESS_CRYPTED_GRPC3**: Start-Stop grpc version Broker/Engine only engine crypted
-226. **BESS_CRYPTED_REVERSED_GRPC1**: Start-Stop grpc version Broker/Engine - well configured
-227. **BESS_CRYPTED_REVERSED_GRPC2**: Start-Stop grpc version Broker/Engine only engine server crypted
-228. **BESS_CRYPTED_REVERSED_GRPC3**: Start-Stop grpc version Broker/Engine only engine crypted
-229. **BESS_ENGINE_DELETE_HOST**: once engine and cbd started, stop and restart cbd, delete an host and reload engine, cbd mustn't core
-230. **BESS_GRPC1**: Start-Stop grpc version Broker/Engine - Broker started first - Broker stopped first
-231. **BESS_GRPC2**: Start-Stop grpc version Broker/Engine - Broker started first - Engine stopped first
-232. **BESS_GRPC3**: Start-Stop grpc version Broker/Engine - Engine started first - Engine stopped first
-233. **BESS_GRPC4**: Start-Stop grpc version Broker/Engine - Engine started first - Broker stopped first
-234. **BESS_GRPC5**: Start-Stop grpc version Broker/engine - Engine debug level is set to all, it should not hang
-235. **BESS_GRPC_COMPRESS1**: Start-Stop grpc version Broker/Engine - Broker started first - Broker stopped last compression activated
-236. **BESS_PEER_RESET**: 
+224. **BESS_CRYPTED_GRPC1**: Start-Stop grpc version Broker/Engine - well configured
+225. **BESS_CRYPTED_GRPC2**: Start-Stop grpc version Broker/Engine only server crypted
+226. **BESS_CRYPTED_GRPC3**: Start-Stop grpc version Broker/Engine only engine crypted
+227. **BESS_CRYPTED_REVERSED_GRPC1**: Start-Stop grpc version Broker/Engine - well configured
+228. **BESS_CRYPTED_REVERSED_GRPC2**: Start-Stop grpc version Broker/Engine only engine server crypted
+229. **BESS_CRYPTED_REVERSED_GRPC3**: Start-Stop grpc version Broker/Engine only engine crypted
+230. **BESS_ENGINE_DELETE_HOST**: once engine and cbd started, stop and restart cbd, delete an host and reload engine, cbd mustn't core
+231. **BESS_GRPC1**: Start-Stop grpc version Broker/Engine - Broker started first - Broker stopped first
+232. **BESS_GRPC2**: Start-Stop grpc version Broker/Engine - Broker started first - Engine stopped first
+233. **BESS_GRPC3**: Start-Stop grpc version Broker/Engine - Engine started first - Engine stopped first
+234. **BESS_GRPC4**: Start-Stop grpc version Broker/Engine - Engine started first - Broker stopped first
+235. **BESS_GRPC5**: Start-Stop grpc version Broker/engine - Engine debug level is set to all, it should not hang
+236. **BESS_GRPC_COMPRESS1**: Start-Stop grpc version Broker/Engine - Broker started first - Broker stopped last compression activated
+237. **BESS_PEER_RESET**: 
       * Given a central Broker with a TCP input listening on port 5669
       * When peers reset their connection on this port before the Broker accepts it
       * Then the central Broker keeps accepting connections and Engine connects to it
-237. **BETAG1**: Engine is configured with some tags. When broker receives them, it stores them in the centreon_storage.tags table. Broker is started before.
-238. **BETAG2**: Engine is configured with some tags. When broker receives them, it stores them in the centreon_storage.tags table. Engine is started before.
-239. **BEUTAG1**: Engine is configured with some tags. When broker receives them through unified_sql stream, it stores them in the centreon_storage.tags table. Broker is started before.
-240. **BEUTAG10**: some services are configured with tags on two pollers. Then tags are removed from some of them and in centreon_storage, we can observe resources_tags table updated.
-241. **BEUTAG11**: Scenario: Updating resource tags after changing several tags
+238. **BETAG1**: Engine is configured with some tags. When broker receives them, it stores them in the centreon_storage.tags table. Broker is started before.
+239. **BETAG2**: Engine is configured with some tags. When broker receives them, it stores them in the centreon_storage.tags table. Engine is started before.
+240. **BEUTAG1**: Engine is configured with some tags. When broker receives them through unified_sql stream, it stores them in the centreon_storage.tags table. Broker is started before.
+241. **BEUTAG10**: some services are configured with tags on two pollers. Then tags are removed from some of them and in centreon_storage, we can observe resources_tags table updated.
+242. **BEUTAG11**: Scenario: Updating resource tags after changing several tags
       * Given some services are configured with tags on two pollers
       * Then the resources_tags table contains them
       * When several tags are changed
       * Then the resources_tags table is updated
-242. **BEUTAG12**: Engine is configured with some tags. Group tags tag2, tag6 are set to hosts 1 and 2. Category tags tag4 and tag8 are added to hosts 2, 3, 4. The resources and resources_tags tables are well filled. The tag6 and tag8 are removed and resources_tags is also well updated.
-243. **BEUTAG2**: Engine is configured with some tags. A new service is added with a tag. Broker should make the relations.
-244. **BEUTAG3**: Engine is configured with some tags. When broker receives them, it stores them in the centreon_storage.tags table. Engine is started before.
-245. **BEUTAG4**: Engine is configured with some tags. Group tags tag9, tag13 are set to services 1 and 3. Category tags tag3 and tag11 are added to services 1, 3, 5 and 6. The centreon_storage.resources and resources_tags tables are well filled.
-246. **BEUTAG5**: Engine is configured with some tags. Group tags tag2, tag6 are set to hosts 1 and 2. Category tags tag4 and tag8 are added to hosts 2, 3, 4. The resources and resources_tags tables are well filled.
-247. **BEUTAG6**: Engine is configured with some tags. When broker receives them, it stores them in the centreon_storage.resources_tags table. Engine is started before.
-248. **BEUTAG7**: Some services are configured with tags on two pollers. Then tags configuration is modified.
-249. **BEUTAG8**: Services have tags provided by templates.
-250. **BEUTAG9**: hosts have tags provided by templates.
-251. **BEUTAG_REMOVE_HOST_FROM_HOSTGROUP**: remove a host from hostgroup, reload, insert 2 host in the hostgroup must not make sql error
-252. **BE_BACKSLASH_CHECK_RESULT**: external command PROCESS_SERVICE_CHECK_RESULT with \:
-253. **BE_DEFAULT_NOTIFCATION_INTERVAL_IS_ZERO_SERVICE_RESOURCE**: default notification_interval must be set to NULL in services, hosts and resources tables.
-254. **BE_FLAPPING_HOST_RESOURCE**: With BBDO 3, flapping detection must be set in hosts and resources tables.
-255. **BE_FLAPPING_SERVICE_RESOURCE**: With BBDO 3, flapping detection must be set in services and resources tables.
-256. **BE_NOTIF_OVERFLOW**: bbdo 2.0 notification number =40000. make an overflow => notification_number null in db
-257. **BE_TIME_NULL_SERVICE_RESOURCE**: With BBDO 3, notification_interval time must be set to NULL on 0 in services, hosts and resources tables.
-258. **BRCS1**: Broker reverse connection stopped
-259. **BRCTS1**: Broker reverse connection too slow
-260. **BRCTSMN**: 
+243. **BEUTAG12**: Engine is configured with some tags. Group tags tag2, tag6 are set to hosts 1 and 2. Category tags tag4 and tag8 are added to hosts 2, 3, 4. The resources and resources_tags tables are well filled. The tag6 and tag8 are removed and resources_tags is also well updated.
+244. **BEUTAG2**: Engine is configured with some tags. A new service is added with a tag. Broker should make the relations.
+245. **BEUTAG3**: Engine is configured with some tags. When broker receives them, it stores them in the centreon_storage.tags table. Engine is started before.
+246. **BEUTAG4**: Engine is configured with some tags. Group tags tag9, tag13 are set to services 1 and 3. Category tags tag3 and tag11 are added to services 1, 3, 5 and 6. The centreon_storage.resources and resources_tags tables are well filled.
+247. **BEUTAG5**: Engine is configured with some tags. Group tags tag2, tag6 are set to hosts 1 and 2. Category tags tag4 and tag8 are added to hosts 2, 3, 4. The resources and resources_tags tables are well filled.
+248. **BEUTAG6**: Engine is configured with some tags. When broker receives them, it stores them in the centreon_storage.resources_tags table. Engine is started before.
+249. **BEUTAG7**: Some services are configured with tags on two pollers. Then tags configuration is modified.
+250. **BEUTAG8**: Services have tags provided by templates.
+251. **BEUTAG9**: hosts have tags provided by templates.
+252. **BEUTAG_REMOVE_HOST_FROM_HOSTGROUP**: remove a host from hostgroup, reload, insert 2 host in the hostgroup must not make sql error
+253. **BE_BACKSLASH_CHECK_RESULT**: external command PROCESS_SERVICE_CHECK_RESULT with \:
+254. **BE_DEFAULT_NOTIFCATION_INTERVAL_IS_ZERO_SERVICE_RESOURCE**: default notification_interval must be set to NULL in services, hosts and resources tables.
+255. **BE_FLAPPING_HOST_RESOURCE**: With BBDO 3, flapping detection must be set in hosts and resources tables.
+256. **BE_FLAPPING_SERVICE_RESOURCE**: With BBDO 3, flapping detection must be set in services and resources tables.
+257. **BE_NOTIF_OVERFLOW**: bbdo 2.0 notification number =40000. make an overflow => notification_number null in db
+258. **BE_TIME_NULL_SERVICE_RESOURCE**: With BBDO 3, notification_interval time must be set to NULL on 0 in services, hosts and resources tables.
+259. **BRCS1**: Broker reverse connection stopped
+260. **BRCTS1**: Broker reverse connection too slow
+261. **BRCTSMN**: 
       * Given Broker, Engine configured as usual
       * And map also connected to Broker with a filter allowing only 'neb' category
       * When Engine sends pb_service, pb_host, pb_service_status and pb_host_status
       * Then map receives correctly them.
-261. **BRCTSMNS**: 
+262. **BRCTSMNS**: 
       * Given Broker, Engine configured as usual
       * And map also connected to Broker with a filter allowing 'neb' and 'storage' categories
       * When Engine sends pb_service, pb_host, pb_service_status, pb_host_status and metrics
       * Then Map receives correctly them.
-262. **BRGC1**: Broker good reverse connection
-263. **BROKER_LUA_ENCRYPTION**: 
+263. **BRGC1**: Broker good reverse connection
+264. **BROKER_LUA_ENCRYPTION**: 
       * Given an engine with configured encryption, and key and salt, 
       * cbmod and broker use a lua script that use encrypted credentials
       * we give it an encrypted macro that contains path to a lua output files and 
       * we expect that this file will becreated by lua.
-264. **BRRDCDDID1**: RRD metrics deletion from index ids with rrdcached.
-265. **BRRDCDDIDDB1**: RRD metrics deletion from index ids with a query in centreon_storage with rrdcached.
-266. **BRRDCDDIDU1**: RRD metrics deletion from index ids with unified sql output with rrdcached.
-267. **BRRDCDDM1**: RRD metrics deletion from metric ids with rrdcached.
-268. **BRRDCDDMDB1**: RRD metrics deletion from metric ids with a query in centreon_storage and rrdcached.
-269. **BRRDCDDMID1**: RRD deletion of non existing metrics and indexes with rrdcached
-270. **BRRDCDDMIDU1**: RRD deletion of non existing metrics and indexes with rrdcached
-271. **BRRDCDDMU1**: RRD metric deletion on table metric with unified sql output with rrdcached
-272. **BRRDCDRB1**: RRD metric rebuild with gRPC API. 3 indexes are selected then a message to rebuild them is sent. This is done with storage/sql sql output and rrdcached.
-273. **BRRDCDRBDB1**: RRD metric rebuild with a query in centreon_storage and unified sql with rrdcached
-274. **BRRDCDRBU1**: RRD metric rebuild with gRPC API. 3 indexes are selected then a message to rebuild them is sent. This is done with unified_sql output and rrdcached.
-275. **BRRDCDRBUDB1**: RRD metric rebuild with a query in centreon_storage and unified sql with rrdcached
-276. **BRRDDID1**: RRD metrics deletion from index ids.
-277. **BRRDDIDDB1**: RRD metrics deletion from index ids with a query in centreon_storage.
-278. **BRRDDIDU1**: RRD metrics deletion from index ids with unified sql output.
-279. **BRRDDM1**: RRD metrics deletion from metric ids.
-280. **BRRDDMDB1**: RRD metrics deletion from metric ids with a query in centreon_storage.
-281. **BRRDDMID1**: RRD deletion of non existing metrics and indexes
-282. **BRRDDMIDU1**: RRD deletion of non existing metrics and indexes
-283. **BRRDDMU1**: RRD metric deletion on table metric with unified sql output
-284. **BRRDRBDB1**: RRD metric rebuild with a query in centreon_storage and unified sql
-285. **BRRDRBUDB1**: RRD metric rebuild with a query in centreon_storage and unified sql
-286. **BRRDRM1**: RRD metric rebuild with gRPC API. 3 indexes are selected then a message to rebuild them is sent. This is done with storage/sql sql output.
-287. **BRRDRMU1**: RRD metric rebuild with gRPC API. 3 indexes are selected then a message to rebuild them is sent. This is done with unified_sql output.
-288. **BRRDSTATUS**: We are working with BBDO3. This test checks status are correctly handled independently from their value.
-289. **BRRDSTATUSRETENTION**: We are working with BBDO3. This test checks status are not sent twice after Engine reload.
-290. **BRRDUPLICATE**: RRD metric rebuild with a query in centreon_storage and unified sql with duplicate rows in database
-291. **BRRDWM1**: We are working with BBDO3. This test checks protobuf metrics and status are sent to cbd RRD.
-292. **BRRD_RRDLEN**: 
+265. **BRRDCDDID1**: RRD metrics deletion from index ids with rrdcached.
+266. **BRRDCDDIDDB1**: RRD metrics deletion from index ids with a query in centreon_storage with rrdcached.
+267. **BRRDCDDIDU1**: RRD metrics deletion from index ids with unified sql output with rrdcached.
+268. **BRRDCDDM1**: RRD metrics deletion from metric ids with rrdcached.
+269. **BRRDCDDMDB1**: RRD metrics deletion from metric ids with a query in centreon_storage and rrdcached.
+270. **BRRDCDDMID1**: RRD deletion of non existing metrics and indexes with rrdcached
+271. **BRRDCDDMIDU1**: RRD deletion of non existing metrics and indexes with rrdcached
+272. **BRRDCDDMU1**: RRD metric deletion on table metric with unified sql output with rrdcached
+273. **BRRDCDRB1**: RRD metric rebuild with gRPC API. 3 indexes are selected then a message to rebuild them is sent. This is done with storage/sql sql output and rrdcached.
+274. **BRRDCDRBDB1**: RRD metric rebuild with a query in centreon_storage and unified sql with rrdcached
+275. **BRRDCDRBU1**: RRD metric rebuild with gRPC API. 3 indexes are selected then a message to rebuild them is sent. This is done with unified_sql output and rrdcached.
+276. **BRRDCDRBUDB1**: RRD metric rebuild with a query in centreon_storage and unified sql with rrdcached
+277. **BRRDDID1**: RRD metrics deletion from index ids.
+278. **BRRDDIDDB1**: RRD metrics deletion from index ids with a query in centreon_storage.
+279. **BRRDDIDU1**: RRD metrics deletion from index ids with unified sql output.
+280. **BRRDDM1**: RRD metrics deletion from metric ids.
+281. **BRRDDMDB1**: RRD metrics deletion from metric ids with a query in centreon_storage.
+282. **BRRDDMID1**: RRD deletion of non existing metrics and indexes
+283. **BRRDDMIDU1**: RRD deletion of non existing metrics and indexes
+284. **BRRDDMU1**: RRD metric deletion on table metric with unified sql output
+285. **BRRDRBDB1**: RRD metric rebuild with a query in centreon_storage and unified sql
+286. **BRRDRBUDB1**: RRD metric rebuild with a query in centreon_storage and unified sql
+287. **BRRDRM1**: RRD metric rebuild with gRPC API. 3 indexes are selected then a message to rebuild them is sent. This is done with storage/sql sql output.
+288. **BRRDRMU1**: RRD metric rebuild with gRPC API. 3 indexes are selected then a message to rebuild them is sent. This is done with unified_sql output.
+289. **BRRDSTATUS**: We are working with BBDO3. This test checks status are correctly handled independently from their value.
+290. **BRRDSTATUSRETENTION**: We are working with BBDO3. This test checks status are not sent twice after Engine reload.
+291. **BRRDUPLICATE**: RRD metric rebuild with a query in centreon_storage and unified sql with duplicate rows in database
+292. **BRRDWM1**: We are working with BBDO3. This test checks protobuf metrics and status are sent to cbd RRD.
+293. **BRRD_RRDLEN**: 
       * Given an RRD with default length 15552000s, 180 days,
       * We change length to 86400s, 1 day, we rebuild metrics and we expect to find 289 rows in metrics
-293. **BRTCPWQF**: 
+294. **BRTCPWQF**: 
       * Given Broker configured with a map output and a small event queue
       * When a map client connects with a tiny receive buffer and stops reading
       * Then Broker logs "write queue full => remove oldest event"
-294. **CBD_RELOAD_AND_FILTERS**: We start engine/broker with a classical configuration. All is up and running. Some filters are added to the rrd output and cbd is reloaded. All is still up and running but some events are rejected. Then all is newly set as filter and all events are sent to rrd broker.
-295. **CBD_RELOAD_AND_FILTERS_WITH_OPR**: We start engine/broker with an almost classical configuration, just the connection between cbd central and cbd rrd is reversed with one peer retention. All is up and running. Some filters are added to the rrd output and cbd is reloaded. All is still up and running but some events are rejected. Then all is newly set as filter and all events are sent to rrd broker.
-296. **CUSTOM_MACRO_RECURSIVE_RESOLUTION**: Custom macros can reference other macros and get them resolved: - host custom containing host standard ($HOSTADDRESS$) - host custom containing another host custom ($_HOSTINNER$) - host custom containing resource macro ($USER1$) - service custom containing service standard ($SERVICEDESC$) - service custom containing host standard + host custom + service custom - service custom containing $USER1$ + $HOSTADDRESS$ - recursion stops at depth 2 (3-level chain leaves innermost unresolved)
-297. **CUSTOM_MACRO_RECURSIVE_RESOLUTION_WITH_ONE_DOLLAR**: Custom macros can reference other macros and get them resolved: - host custom containing host standard ($HOSTADDRESS$) - host custom containing another host custom ($_HOSTINNER$) - host custom containing resource macro ($USER1$) - service custom containing service standard ($SERVICEDESC$) - service custom containing host standard + host custom + service custom - service custom containing $USER1$ + $HOSTADDRESS$ - recursion stops at depth 2 (3-level chain leaves innermost unresolved)
-298. **CUSTOM_MACRO_RESOLUTION_WITH_FALSE_MACRO**: 
+295. **CBD_RELOAD_AND_FILTERS**: We start engine/broker with a classical configuration. All is up and running. Some filters are added to the rrd output and cbd is reloaded. All is still up and running but some events are rejected. Then all is newly set as filter and all events are sent to rrd broker.
+296. **CBD_RELOAD_AND_FILTERS_WITH_OPR**: We start engine/broker with an almost classical configuration, just the connection between cbd central and cbd rrd is reversed with one peer retention. All is up and running. Some filters are added to the rrd output and cbd is reloaded. All is still up and running but some events are rejected. Then all is newly set as filter and all events are sent to rrd broker.
+297. **CUSTOM_MACRO_RECURSIVE_RESOLUTION**: Custom macros can reference other macros and get them resolved: - host custom containing host standard ($HOSTADDRESS$) - host custom containing another host custom ($_HOSTINNER$) - host custom containing resource macro ($USER1$) - service custom containing service standard ($SERVICEDESC$) - service custom containing host standard + host custom + service custom - service custom containing $USER1$ + $HOSTADDRESS$ - recursion stops at depth 2 (3-level chain leaves innermost unresolved)
+298. **CUSTOM_MACRO_RECURSIVE_RESOLUTION_WITH_ONE_DOLLAR**: Custom macros can reference other macros and get them resolved: - host custom containing host standard ($HOSTADDRESS$) - host custom containing another host custom ($_HOSTINNER$) - host custom containing resource macro ($USER1$) - service custom containing service standard ($SERVICEDESC$) - service custom containing host standard + host custom + service custom - service custom containing $USER1$ + $HOSTADDRESS$ - recursion stops at depth 2 (3-level chain leaves innermost unresolved)
+299. **CUSTOM_MACRO_RESOLUTION_WITH_FALSE_MACRO**: 
       * Given engine is configured with host and service custom macros whose values contain dollar signs
       * When a service check runs using old-style $MACRO$ syntax with a non-existent macro at the end of the command
       * Then all macros are resolved correctly, dollar signs inside values are preserved, and the non-existent macro expands to empty
-299. **CUSTOM_MACRO_RESOLUTION_WITH_NEW_STYLE_MACRO**: 
+300. **CUSTOM_MACRO_RESOLUTION_WITH_NEW_STYLE_MACRO**: 
       * Given engine is configured with host and service custom macros, one value embedding a new-style non-existent macro {{$TITI$}}
       * When a service check runs using new-style {{$MACRO$}} syntax with a non-existent macro at the end of the command
       * Then all macros are resolved correctly, dollar signs inside values are preserved, and non-existent macros expand to empty
-300. **CUSTOM_MACRO_RESOLUTION_WITH_ONE_DOLLAR**: Custom macros with one dollar can be resolved an dollar is not removed
-301. **DTIM**: New services with several pollers are created. Then downtimes are set on all configured hosts. This action results on 5250 downtimes if we also count impacted services. Then all these downtimes are removed. This test is done with BBDO 3.0.1
-302. **DT_WITH_QUOTES**: 
+301. **CUSTOM_MACRO_RESOLUTION_WITH_ONE_DOLLAR**: Custom macros with one dollar can be resolved an dollar is not removed
+302. **DTIM**: New services with several pollers are created. Then downtimes are set on all configured hosts. This action results on 5250 downtimes if we also count impacted services. Then all these downtimes are removed. This test is done with BBDO 3.0.1
+303. **DT_WITH_QUOTES**: 
       * Given a centreon running, we set a downtime with quotes
       * Then we expect to get these quotes in bdd
-303. **EBBM1**: A service status contains metrics that do not fit in a float number.
-304. **EBBPS1**: 1000 service check results are sent to the poller. The test is done with the unified_sql stream, no service status is lost, we find the 1000 results in the database: table resources.
-305. **EBBPS2**: 1000 service check results are sent to the poller. The test is done with the unified_sql stream, no service status is lost, we find the 1000 results in the database: table services.
-306. **EBDP1**: Four new pollers are started and then we remove Poller3.
-307. **EBDP2**: Three new pollers are started, then they are killed. After a simple restart of broker, it is still possible to remove Poller2 if removed from the configuration.
-308. **EBDP3**: Three new pollers are started, then they are killed. It is still possible to remove Poller2 if removed from the configuration.
-309. **EBDP4**: Four new pollers are started and then we remove Poller3 with its hosts and services. All service status/host status are then refused by Broker.
-310. **EBDP5**: Four new pollers are started and then we remove Poller3.
-311. **EBDP6**: Three new pollers are started, then they are killed. After a simple restart of broker, it is still possible to remove Poller2 if removed from the configuration.
-312. **EBDP7**: Three new pollers are started, then they are killed. It is still possible to remove Poller2 if removed from the configuration.
-313. **EBDP8**: Four new pollers are started and then we remove Poller3 with its hosts and services. All service status/host status are then refused by broker.
-314. **EBDP_GRPC2**: Three new pollers are started, then they are killed. After a simple restart of broker, it is still possible to remove Poller2 if removed from the configuration.
-315. **EBMSSM**: 1000 services are configured with 100 metrics each. The rrd output is removed from the broker configuration. GetSqlManagerStats is called to measure writes into data_bin.
-316. **EBMSSMDBD**: 1000 services are configured with 100 metrics each. The rrd output is removed from the broker configuration. While metrics are written in the database, we stop the database and then restart it. Broker must recover its connection to the database and continue to write metrics.
-317. **EBMSSMPART**: Scenario: Broker continues writing metrics after partition recreation
+304. **EBBM1**: A service status contains metrics that do not fit in a float number.
+305. **EBBPS1**: 1000 service check results are sent to the poller. The test is done with the unified_sql stream, no service status is lost, we find the 1000 results in the database: table resources.
+306. **EBBPS2**: 1000 service check results are sent to the poller. The test is done with the unified_sql stream, no service status is lost, we find the 1000 results in the database: table services.
+307. **EBDP1**: Four new pollers are started and then we remove Poller3.
+308. **EBDP2**: Three new pollers are started, then they are killed. After a simple restart of broker, it is still possible to remove Poller2 if removed from the configuration.
+309. **EBDP3**: Three new pollers are started, then they are killed. It is still possible to remove Poller2 if removed from the configuration.
+310. **EBDP4**: Four new pollers are started and then we remove Poller3 with its hosts and services. All service status/host status are then refused by Broker.
+311. **EBDP5**: Four new pollers are started and then we remove Poller3.
+312. **EBDP6**: Three new pollers are started, then they are killed. After a simple restart of broker, it is still possible to remove Poller2 if removed from the configuration.
+313. **EBDP7**: Three new pollers are started, then they are killed. It is still possible to remove Poller2 if removed from the configuration.
+314. **EBDP8**: Four new pollers are started and then we remove Poller3 with its hosts and services. All service status/host status are then refused by broker.
+315. **EBDP_GRPC2**: Three new pollers are started, then they are killed. After a simple restart of broker, it is still possible to remove Poller2 if removed from the configuration.
+316. **EBMSSM**: 1000 services are configured with 100 metrics each. The rrd output is removed from the broker configuration. GetSqlManagerStats is called to measure writes into data_bin.
+317. **EBMSSMDBD**: 1000 services are configured with 100 metrics each. The rrd output is removed from the broker configuration. While metrics are written in the database, we stop the database and then restart it. Broker must recover its connection to the database and continue to write metrics.
+318. **EBMSSMPART**: Scenario: Broker continues writing metrics after partition recreation
       * Given 1000 services are configured with 100 metrics each
       * And the rrd output is removed from the broker configuration
       * And the data_bin table is configured with two partitions "p1" and "p2"
@@ -1337,9 +1345,9 @@ Here is the list of the currently implemented tests:
       * And it must continue writing metrics
       * When a last service check is forced
       * Then its metrics must be written in the database
-318. **EBNHG1**: New host group with several pollers and connections to DB
-319. **EBNHG4**: New host group with several pollers and connections to DB with broker and rename this hostgroup
-320. **EBNHG5**: Scenario: Host group creation and membership updates with unified SQL and BBDO3
+319. **EBNHG1**: New host group with several pollers and connections to DB
+320. **EBNHG4**: New host group with several pollers and connections to DB with broker and rename this hostgroup
+321. **EBNHG5**: Scenario: Host group creation and membership updates with unified SQL and BBDO3
       * And a host group 1 is defined with 7 members across instances (hosts host_1 to host_7)
       * When the broker and engine start and the engine becomes ready
       * And the engine configuration file hostgroups.cfg is added and the engine is reloaded
@@ -1347,30 +1355,30 @@ Here is the list of the currently implemented tests:
       * When host host_1 is removed and hostgroup_1 members are updated to exclude host_1
       * And the engine is reloaded
       * Then the system reports 6 relations between hostgroup 1 and its hosts
-321. **EBNHG6**: Scenario: Two pollers are connected, hostgroup 1 is defined on poller 0 with host_1 and
+322. **EBNHG6**: Scenario: Two pollers are connected, hostgroup 1 is defined on poller 0 with host_1 and
       * host_2 as members. Both hosts are then moved from poller 0's configuration to poller 1's
       * configuration, poller 1 is reloaded first, then poller 0. The hostgroup and its host
       * memberships must not disappear from the database.
-322. **EBNHGU1**: New host group with several pollers and connections to DB with broker configured with unified_sql
-323. **EBNHGU2**: New host group with several pollers and connections to DB with broker configured with unified_sql
-324. **EBNHGU3**: New host group with several pollers and connections to DB with broker configured with unified_sql
-325. **EBNHGU4_${test_label}**: New host group with several pollers and connections to DB with broker and rename this hostgroup
-326. **EBNSG1**: New service group with several pollers and connections to DB
-327. **EBNSG2**: Scenario: Two pollers are connected, servicegroup 1 is defined on poller 0 with
+323. **EBNHGU1**: New host group with several pollers and connections to DB with broker configured with unified_sql
+324. **EBNHGU2**: New host group with several pollers and connections to DB with broker configured with unified_sql
+325. **EBNHGU3**: New host group with several pollers and connections to DB with broker configured with unified_sql
+326. **EBNHGU4_${test_label}**: New host group with several pollers and connections to DB with broker and rename this hostgroup
+327. **EBNSG1**: New service group with several pollers and connections to DB
+328. **EBNSG2**: Scenario: Two pollers are connected, servicegroup 1 is defined on poller 0 with
       * host_1/service_1 and host_2/service_2 as members. Both hosts and their services are then
       * moved from poller 0's configuration to poller 1's configuration, poller 1 is reloaded first,
       * then poller 0. The servicegroup and its service memberships must not disappear from the
       * database.
-328. **EBNSGU1**: New service group with several pollers and connections to DB with broker configured with unified_sql
-329. **EBNSGU2**: New service group with several pollers and connections to DB with broker configured with unified_sql
-330. **EBNSGU3_${test_label}**: New service group with several pollers and connections to DB with broker and rename this servicegroup
-331. **EBNSVC1**: New services with several pollers
-332. **EBPN0**: Verify if child is in queue when parent is down.
-333. **EBPN1**: verify relation parent child when delete parent.
-334. **EBPN2**: verify relation parent child when delete child.
-335. **EBPS2**: 1000 services are configured with 20 metrics each. The rrd output is removed from the broker configuration to avoid to write too many rrd files. While metrics are written in bulk, the database is stopped. This must not crash broker.
-336. **EBSAU2**: New hosts with action_url with more than 2000 characters
-337. **EBSG_1**: Scenario: Service group creation and membership updates with unified SQL and BBDO3
+329. **EBNSGU1**: New service group with several pollers and connections to DB with broker configured with unified_sql
+330. **EBNSGU2**: New service group with several pollers and connections to DB with broker configured with unified_sql
+331. **EBNSGU3_${test_label}**: New service group with several pollers and connections to DB with broker and rename this servicegroup
+332. **EBNSVC1**: New services with several pollers
+333. **EBPN0**: Verify if child is in queue when parent is down.
+334. **EBPN1**: verify relation parent child when delete parent.
+335. **EBPN2**: verify relation parent child when delete child.
+336. **EBPS2**: 1000 services are configured with 20 metrics each. The rrd output is removed from the broker configuration to avoid to write too many rrd files. While metrics are written in bulk, the database is stopped. This must not crash broker.
+337. **EBSAU2**: New hosts with action_url with more than 2000 characters
+338. **EBSG_1**: Scenario: Service group creation and membership updates with unified SQL and BBDO3
       * And a service group 1 is defined with 7 members across hosts (including host_1 services 1-5 and host_2 services 6-7)
       * When the broker and engine start and the engine becomes ready
       * And the engine configuration file servicegroups.cfg is added and the engine is reloaded
@@ -1378,31 +1386,31 @@ Here is the list of the currently implemented tests:
       * When service host_1/service_1 is removed and servicegroup_1 members are updated to exclude service_1
       * And the engine is reloaded
       * Then the system reports 6 relations between servicegroup 1 and its services
-338. **EBSN3**: New hosts with notes with more than 500 characters
-339. **EBSN4**: New hosts with No Alias / Alias and have A Template
-340. **EBSNU1**: New hosts with notes_url with more than 2000 characters
-341. **ENGINE_ENCRYPTION_BAD_CONF**: 
+339. **EBSN3**: New hosts with notes with more than 500 characters
+340. **EBSN4**: New hosts with No Alias / Alias and have A Template
+341. **EBSNU1**: New hosts with notes_url with more than 2000 characters
+342. **ENGINE_ENCRYPTION_BAD_CONF**: 
       * Given an engine with configured encryption, but without key and salt, 
       * we give him several macros and we expect to retrieve them in logs without decrypt.
       * As engine is not ready to receive encrypted macros, is_encryption_ready must be equal to 0 in db
-342. **ENGINE_ENCRYPTION_GOOD_CONF**: 
+343. **ENGINE_ENCRYPTION_GOOD_CONF**: 
       * Given an engine with configured encryption, and key and salt, 
       * we give him several macros and we expect to retrieve them in logs without decrypt.
       * As engine is ready to receive encrypted macros, is_encryption_ready must be equal to 1 in db
-343. **ENRSCHE1**: Verify that next check of a rescheduled host is made at last_check + interval_check
-344. **EVENT_SCRIPT_BASIC_SERVICE_CHECK**: 
+344. **ENRSCHE1**: Verify that next check of a rescheduled host is made at last_check + interval_check
+345. **EVENT_SCRIPT_BASIC_SERVICE_CHECK**: 
       * Given an event_script output configured in broker
       * When a service check result is processed
       * Then the event is passed to the script as JSON
-345. **FILTER_ON_LUA_EVENT**: stream connector with a bad configured filter generate a log error message
-346. **GRAPHITE_BROKER_RESTART_TEST**: 
+346. **FILTER_ON_LUA_EVENT**: stream connector with a bad configured filter generate a log error message
+347. **GRAPHITE_BROKER_RESTART_TEST**: 
       * Given a central broker configured with a Graphite output (same config as GRAPHITE_FORMAT_TEST)
       * And engine already running
       * When broker is started, a service check result is processed for host_16 / service_314,
       * the TCP server receives a graphite frame, then broker is killed with SIGKILL (repeated 10 times)
       * Then each cycle produces a valid graphite metric or status frame on the TCP server
       * The goal is to test cache resilience to broker crash
-347. **GRAPHITE_FORMAT_TEST**: 
+348. **GRAPHITE_FORMAT_TEST**: 
       * Given a central broker configured with a Graphite output using a custom metric and status path format
       * And an engine with host_16 belonging to host groups 1 and 2, service_314 belonging to service groups 4 and 5
       * And host_16 tagged with host group tag 2 and host category tag 2
@@ -1415,13 +1423,13 @@ Here is the list of the currently implemented tests:
       * And the metric value is 80 with the correct timestamp
       * And the TCP server receives a status message whose path contains all the same context macros
       * And both messages include the expected Basic authentication header
-348. **GRPC_CLOUD_FAILURE**: simulate a broker failure in cloud environment, we provide a muted grpc server and there must remain only one grpc connection. Then we start broker and connection must be ok
-349. **GRPC_RECONNECT**: We restart broker and engine must reconnect to it and send data
-350. **HUGE_CONF**: 
+349. **GRPC_CLOUD_FAILURE**: simulate a broker failure in cloud environment, we provide a muted grpc server and there must remain only one grpc connection. Then we start broker and connection must be ok
+350. **GRPC_RECONNECT**: We restart broker and engine must reconnect to it and send data
+351. **HUGE_CONF**: 
       * Given a broker with 3 pollers, we wait that all engine are ready,
       * Then once all data are saved in db, we stop broker, we start broker and we test cache content with a lua script. 
       * We also check that we don't have cache error in broker logs
-351. **INFLUXDB_FORMAT_TEST**: 
+352. **INFLUXDB_FORMAT_TEST**: 
       * Given a central broker configured with an InfluxDB output using the InfluxDB line protocol
       * And an engine with host_16 belonging to host groups 1 and 2, service_314 belonging to service groups 4 and 5
       * And host_16 tagged with host group tag 2 and host category tag 2
@@ -1434,66 +1442,66 @@ Here is the list of the currently implemented tests:
       * And a second HTTP POST is received containing a status line with measurement centreon_status
       * with value 0 and the same context fields expanded
       * And each HTTP POST is answered with HTTP/1.0 204 No Content to acknowledge the write
-352. **LCDNU**: the lua cache updates correctly service cache.
-353. **LCDNUH**: the lua cache updates correctly host cache
-354. **LOGV2DB1**: log-v2 disabled old log enabled check broker sink
-355. **LOGV2DB2**: log-v2 disabled old log disabled check broker sink
-356. **LOGV2DF1**: log-v2 disabled old log enabled check logfile sink
-357. **LOGV2DF2**: log-v2 disabled old log disabled check logfile sink
-358. **LOGV2EB1**: Checking broker sink when log-v2 is enabled and legacy logs are disabled.
-359. **LOGV2EB2**: log-v2 enabled old log enabled check broker sink
-360. **LOGV2EBU1**: Checking broker sink when log-v2 is enabled and legacy logs are disabled with bbdo3.
-361. **LOGV2EBU2**: Check Broker sink with log-v2 enabled and legacy log enabled with BBDO3.
-362. **LOGV2EF1**: log-v2 enabled    old log disabled check logfile sink
-363. **LOGV2EF2**: log-v2 enabled old log enabled check logfile sink
-364. **LOGV2FE2**: log-v2 enabled old log enabled check logfile sink
-365. **LUA_CACHE_SAVE_BBDO3**: 
+353. **LCDNU**: the lua cache updates correctly service cache.
+354. **LCDNUH**: the lua cache updates correctly host cache
+355. **LOGV2DB1**: log-v2 disabled old log enabled check broker sink
+356. **LOGV2DB2**: log-v2 disabled old log disabled check broker sink
+357. **LOGV2DF1**: log-v2 disabled old log enabled check logfile sink
+358. **LOGV2DF2**: log-v2 disabled old log disabled check logfile sink
+359. **LOGV2EB1**: Checking broker sink when log-v2 is enabled and legacy logs are disabled.
+360. **LOGV2EB2**: log-v2 enabled old log enabled check broker sink
+361. **LOGV2EBU1**: Checking broker sink when log-v2 is enabled and legacy logs are disabled with bbdo3.
+362. **LOGV2EBU2**: Check Broker sink with log-v2 enabled and legacy log enabled with BBDO3.
+363. **LOGV2EF1**: log-v2 enabled    old log disabled check logfile sink
+364. **LOGV2EF2**: log-v2 enabled old log enabled check logfile sink
+365. **LOGV2FE2**: log-v2 enabled old log enabled check logfile sink
+366. **LUA_CACHE_SAVE_BBDO3**: 
       * Given a engine broker configured in bbdo2, we check that services and hosts are stored in bbdo3 format in cache
       * To do that we compare host and service event with lua cache
-366. **LUA_CACHE_SAVE_HOST_GROUP**: 
+367. **LUA_CACHE_SAVE_HOST_GROUP**: 
       * Given two engines configured, 
       * we create a first host group of two hosts of poller1, then we create a second host group that only contains one host of poller1
       * then we delete all hosts from second host group, we delete a host from first host
       * we create a group that contains one host of each poller, we remove first host group, we remove one host from the last created group
       * we expect that lua cache will be synchronized with all that modifications
-367. **LUA_CACHE_SAVE_SERVICE_GROUP**: 
+368. **LUA_CACHE_SAVE_SERVICE_GROUP**: 
       * Given two engines configured, 
       * we create a first service group of two services of poller1, then we create a second service group that only contains one service of poller1
       * then we delete all services from second service group, we delete a service from first service
       * we create a group that contains one service of each poller, we remove first service group, we remove one service from the last created group
       * we expect that lua cache will be synchronized with all that modifications
-368. **LUA_FAILURE**: 
+369. **LUA_FAILURE**: 
       * Given a engine broker configured with a SC, we check write intervals in case of lua write returns nothing
-369. **MOVE_HOST_OF_HOSTGROUP_TO_ANOTHER_POLLER**: Scenario: Moving hosts between pollers without losing hostgroup tag
+370. **MOVE_HOST_OF_HOSTGROUP_TO_ANOTHER_POLLER**: Scenario: Moving hosts between pollers without losing hostgroup tag
       * Given two pollers each with two hosts
       * And all hosts belong to the same hostgroup
       * When I move two hosts from one poller to the other
       * Then the hostgroup tag of the moved hosts is not erased
-370. **NON_TLS_CONNECTION_WARNING**: 
+371. **NON_TLS_CONNECTION_WARNING**: 
       * Given an agent starts a non-TLS connection,
       * we expect to get a warning message.
-371. **NON_TLS_CONNECTION_WARNING_ENCRYPTED**: 
+372. **NON_TLS_CONNECTION_WARNING_ENCRYPTED**: 
       * Given agent with encrypted connection, we expect no warning message.
-372. **NON_TLS_CONNECTION_WARNING_FULL**: 
+373. **NON_TLS_CONNECTION_WARNING_FULL**: 
       * Given an agent starts a non-TLS connection,
       * we expect to get a warning message.
       * After 1 hour, we expect to get a warning message about the connection time expired
       * and the connection killed.
-373. **NON_TLS_CONNECTION_WARNING_FULL_REVERSED**: 
+374. **NON_TLS_CONNECTION_WARNING_FULL_REVERSED**: 
       * Given an agent starts a non-TLS connection reverse,
       * we expect to get a warning message.
       * After 1 hour, we expect to get a warning message about the connection time expired
       * and the connection killed.
-374. **NON_TLS_CONNECTION_WARNING_REVERSED**: 
+375. **NON_TLS_CONNECTION_WARNING_REVERSED**: 
       * Given an agent starts a non-TLS connection reversed,
       * we expect to get a warning message.
-375. **NON_TLS_CONNECTION_WARNING_REVERSED_ENCRYPTED**: 
+376. **NON_TLS_CONNECTION_WARNING_REVERSED_ENCRYPTED**: 
       * Given agent with encrypted reversed connection, we expect no warning message.
-376. **NO_ENGINE_ENCRYPTION**: 
+377. **NO_ENGINE_ENCRYPTION**: 
       * Given an engine without configured encryption, we give him several macros and we expect to retrieve them in logs.
       * As engine is not ready to receive encrypted macros, is_encryption_ready must be equal to 0 in db
-377. **NO_FILTER_NO_ERROR**: no filter configured => no filter error.
-378. **OTLP_AGENT_HOST_METADATA**: Scenario: CMA host information becomes host and os resource attributes
+378. **NO_FILTER_NO_ERROR**: no filter configured => no filter error.
+379. **OTLP_AGENT_HOST_METADATA**: Scenario: CMA host information becomes host and os resource attributes
       * Given poller 10 owns the host and link-local filtering is left disabled
       * And exports carry no host.id
       * When an AgentHostInfo event is received for the host
@@ -1501,13 +1509,13 @@ Here is the list of the currently implemented tests:
       * And host.ip keeps the IPv4 and IPv6 link-local addresses
       * When a later AgentHostInfo event is empty
       * Then all these attributes are removed
-379. **OTLP_AGENT_HOST_METADATA_PERSISTENCE**: Scenario: Broker restores CMA host information from the OTLP output cache after a crash
+380. **OTLP_AGENT_HOST_METADATA_PERSISTENCE**: Scenario: Broker restores CMA host information from the OTLP output cache after a crash
       * Given poller 10 owns the host
       * And an AgentHostInfo event gave it host.id robot-machine
       * And Broker saved it in the OTLP output cache
       * When Broker is killed and restarted, and the test peer sends the host again but no AgentHostInfo
       * Then exports still carry host.id robot-machine
-380. **OTLP_BBDO2_MACRO_CONVERSION**: Scenario: Broker converts BBDO2 custom variable payloads
+381. **OTLP_BBDO2_MACRO_CONVERSION**: Scenario: Broker converts BBDO2 custom variable payloads
       * Given poller 10 owns the host
       * When BBDO2 configuration events set name "legacy" and namespace "initial"
       * Then exports carry legacy/initial
@@ -1515,34 +1523,34 @@ Here is the list of the currently implemented tests:
       * Then exports carry legacy/runtime
       * When a disabled BBDO2 configuration event removes the name
       * Then exports carry centreon-broker/runtime
-381. **OTLP_BROKER_RESTART**: Scenario: A runtime identity survives a Broker restart
+382. **OTLP_BROKER_RESTART**: Scenario: A runtime identity survives a Broker restart
       * Given host_1 is configured with name "configured"
       * When the name is changed to "runtime" at runtime
       * Then exports carry runtime/centreon
       * When Broker is restarted while Engine keeps running
       * Then exports still carry runtime/centreon
-382. **OTLP_CACHE_PERSISTENCE**: Scenario: Broker restores both macros from its persisted cache
+383. **OTLP_CACHE_PERSISTENCE**: Scenario: Broker restores both macros from its persisted cache
       * Given poller 10 owns the host
       * And it sends name "persisted" as configuration and namespace "runtime" as status
       * And exports carry persisted/runtime
       * When Broker is restarted and the test peer reconnects without replaying any event
       * Then exports still carry persisted/runtime
-383. **OTLP_DEFAULT_IDENTITY**: Scenario: Without OTel macros, the service identity names Broker
+384. **OTLP_DEFAULT_IDENTITY**: Scenario: Without OTel macros, the service identity names Broker
       * Given host_1 defines neither _OTEL_SERVICE_NAME nor _OTEL_SERVICE_NAMESPACE
       * When a passive check result of service_1 is exported
       * Then its resource carries service.name centreon-broker and service.namespace centreon
       * And its resource carries a non-empty service.version
       * And centreon.service.description stays on the datapoint, not on the resource
-384. **OTLP_ENGINE_RESTART_REMOVAL**: Scenario: Macros removed while Engine is stopped do not survive its restart
+385. **OTLP_ENGINE_RESTART_REMOVAL**: Scenario: Macros removed while Engine is stopped do not survive its restart
       * Given host_1 is configured with name and namespace "removed"
       * And exports carry removed/removed
       * When Engine is stopped, both macros are removed from its configuration and Engine is started
       * Then its startup dump restores centreon-broker/centreon
-385. **OTLP_EXCLUDE_LINK_LOCAL**: Scenario: The opt-in filter removes link-local addresses from host.ip
+386. **OTLP_EXCLUDE_LINK_LOCAL**: Scenario: The opt-in filter removes link-local addresses from host.ip
       * Given host_ip_exclude_link_local is enabled on the OTLP output
       * When an AgentHostInfo event lists link-local and other IPv4 and IPv6 addresses
       * Then host.ip only keeps 192.0.2.10 and 2001:db8::1
-386. **OTLP_HOST_AND_INSTANCE_CLEANUP**: Scenario: Owner poller startup and host deletion clear the host identity
+387. **OTLP_HOST_AND_INSTANCE_CLEANUP**: Scenario: Owner poller startup and host deletion clear the host identity
       * Given poller 10 owns the host and sends name "configured"
       * When poller 20 starts
       * Then exports still carry configured/centreon
@@ -1553,7 +1561,7 @@ Here is the list of the currently implemented tests:
       * When poller 10 deletes the host
       * And a status update arrives before the host is created again
       * Then exports carry centreon-broker/centreon
-387. **OTLP_HOST_MACROS**: Scenario: Host macros override the service identity of each host independently
+388. **OTLP_HOST_MACROS**: Scenario: Host macros override the service identity of each host independently
       * Given host_1 defines _OTEL_SERVICE_NAME, _OTEL_SERVICE_NAMESPACE and a _SECRET macro
       * And host_2 only defines _OTEL_SERVICE_NAMESPACE
       * And service_1 defines its own _OTEL_SERVICE_NAME
@@ -1563,7 +1571,7 @@ Here is the list of the currently implemented tests:
       * And no resource carries the secret macro
       * When the service_1 macro is changed at runtime
       * Then host_1 still carries payments/shop
-388. **OTLP_MAPPING_RELOAD**: Scenario: The JSON metric mapping is applied and reloaded live
+389. **OTLP_MAPPING_RELOAD**: Scenario: The JSON metric mapping is applied and reloaded live
       * Given a mapping file renames robot_cpu to system.cpu.utilization with a 0.01 scale
       * When a check result with robot_cpu=25% is received
       * Then the exported point is system.cpu.utilization=0.25 with unit 1 and cpu.mode user
@@ -1571,7 +1579,7 @@ Here is the list of the currently implemented tests:
       * Then Broker reloads it and the next point is robot.cpu.percent=26 with unit %
       * When the mapping file is replaced by invalid JSON
       * Then Broker keeps the previous mapping and the next point is robot.cpu.percent=27
-389. **OTLP_MIGRATION_WITHOUT_MACROS**: Scenario: Moving a host to a poller without macros clears its old identity
+390. **OTLP_MIGRATION_WITHOUT_MACROS**: Scenario: Moving a host to a poller without macros clears its old identity
       * Given host_1 is monitored by poller 0 with name and namespace "old"
       * When host_1 moves to poller 1 without OTel macros and poller 1 is reloaded
       * Then exports through poller 1 carry centreon-broker/centreon
@@ -1579,12 +1587,12 @@ Here is the list of the currently implemented tests:
       * Then exports through poller 0 still carry centreon-broker/centreon
       * When poller 0 is reloaded
       * Then exports through poller 1 still carry centreon-broker/centreon
-390. **OTLP_OLDER_PROTOBUF_SENDERS**: Scenario: Macro events without instance_id from older senders are still accepted
+391. **OTLP_OLDER_PROTOBUF_SENDERS**: Scenario: Macro events without instance_id from older senders are still accepted
       * Given a BBDO test peer whose transport source_id is not a poller ID
       * And the host moved from poller 10 to poller 20
       * When lowercase macro events without instance_id are received
       * Then exports carry legacy/compatibility
-391. **OTLP_POLLER_MIGRATION**: Scenario: Delayed updates from the old poller cannot overwrite a moved host identity
+392. **OTLP_POLLER_MIGRATION**: Scenario: Delayed updates from the old poller cannot overwrite a moved host identity
       * Given host_1 is monitored by poller 0 with name and namespace "old"
       * When host_1 moves to poller 1 with name and namespace "new" and poller 1 is reloaded
       * Then exports through poller 1 carry new/new
@@ -1592,7 +1600,7 @@ Here is the list of the currently implemented tests:
       * Then exports through poller 0 still carry new/new
       * When poller 0 is reloaded
       * Then exports through poller 1 still carry new/new
-392. **OTLP_RELOAD_AND_REMOVAL**: Scenario: Configuration reloads update and then remove host macros
+393. **OTLP_RELOAD_AND_REMOVAL**: Scenario: Configuration reloads update and then remove host macros
       * Given host_1 is configured with name "initial" and namespace "shop"
       * When the name is changed in the configuration and Engine is reloaded
       * Then the next export carries changed/shop
@@ -1601,7 +1609,7 @@ Here is the list of the currently implemented tests:
       * And service.name falls back to centreon-broker
       * When the namespace is removed too and Engine is reloaded
       * Then the identity falls back to centreon-broker/centreon
-393. **OTLP_RUNTIME_MACROS**: Scenario: Runtime host macro updates apply to the next exports
+394. **OTLP_RUNTIME_MACROS**: Scenario: Runtime host macro updates apply to the next exports
       * Given host_1 is configured with name and namespace "initial"
       * When both macros are changed at runtime with surrounding spaces
       * Then the next export carries the trimmed values payments/shop
@@ -1609,7 +1617,7 @@ Here is the list of the currently implemented tests:
       * Then service.name falls back to centreon-broker and the namespace is kept
       * When the namespace is changed to an empty value
       * Then the identity falls back to centreon-broker/centreon
-394. **OTLP_STALE_CONFIGURATION_EVENTS**: Scenario: Macro events are only accepted from the poller owning the host
+395. **OTLP_STALE_CONFIGURATION_EVENTS**: Scenario: Macro events are only accepted from the poller owning the host
       * Given a BBDO test peer replaces the pollers on the Broker input
       * When macros arrive before their host, or from a poller not owning it
       * Then they are ignored and the identity stays centreon-broker/centreon
@@ -1622,61 +1630,61 @@ Here is the list of the currently implemented tests:
       * Then exports still carry new/new
       * When poller 20 removes both macros
       * Then the identity falls back to centreon-broker/centreon
-395. **OTLP_TLS_EXPORT**: Scenario: The OTLP output reads its CA certificate from the path in its configuration
+396. **OTLP_TLS_EXPORT**: Scenario: The OTLP output reads its CA certificate from the path in its configuration
       * Given the collector only accepts TLS, with a self-signed certificate for 127.0.0.1
       * And the OTLP output has encryption on and ca_certificate set to the path of that certificate
       * When a check result is received
       * Then it is exported to the collector over TLS
-396. **OTLP_TLS_MISSING_FILE**: Scenario: A TLS file that cannot be read is reported with the parameter that names it
+397. **OTLP_TLS_MISSING_FILE**: Scenario: A TLS file that cannot be read is reported with the parameter that names it
       * Given the OTLP output has encryption on and ca_certificate set to a path that does not exist
       * When Broker starts
       * Then Broker stops with an error
       * And it logs that it cannot read ca_certificate for the robot-otlp endpoint
-397. **RENAME_PARENT**: 
+398. **RENAME_PARENT**: 
       * Given an host with a parent host. We rename the parent host and check if the child host is still linked to the parent.
       * Engine mustn't crash and log an error on reload.
-398. **RLCode**: Test if reloading LUA code in a stream connector applies the changes
-399. **RRD1**: RRD metric rebuild asked with gRPC API. Three non existing indexes IDs are selected then an error message is sent. This is done with unified_sql output.
-400. **SDER**: The check attempts and the max check attempts of (host_1,service_1) are changed to 280 thanks to the retention.dat file. Then Engine and Broker are started and Broker should write these values in the services and resources tables. We only test the services table because we need a resources table that allows bigger numbers for these two attributes. But we see that Broker doesn't crash anymore.
-401. **SEVERAL_FILTERS_ON_LUA_EVENT**: Two stream connectors with different filters are configured.
-402. **STORAGE_ON_LUA**: The category 'storage' is applied on the stream connector. Only events of this category should be sent to this stream.
-403. **STUPID_FILTER**: Unified SQL is configured with only the bbdo category as filter. Broker should run correctly.
-404. **Service_increased_huge_check_interval**: New services with huge check interval at creation time. Given Engine and Broker are configured with 1 poller and 10 hosts When Engine is started Then host_1 should be pending When a check result with metrics is processed for service_1 Then metrics should be created and sent to rrd broker When service_1 metrics are analyzed Then metrics should have minimal heartbeat of 3000 and pdp_per_row of 300 When a new service is created with a check interval of 90 And Engine is reloaded Then the new service should be pending When a check result with metrics is processed for the new service Then metrics should be created and sent to rrd Broker When new service metrics are analyzed Then metrics should have minimal heartbeat of 54000 and pdp_per_row of 5400
-405. **Services_and_bulks_${id}**: One service is configured with one metric with a name of 150 to 1021 characters.
-406. **Start_Stop_Broker_Engine_${id}**: Start-Stop Broker/Engine - Broker started first - Engine stopped first
-407. **Start_Stop_Engine_Broker_${id}**: Start-Stop Broker/Engine - Broker started first - Broker stopped first
-408. **UNIFIED_SQL_FILTER**: With bbdo version 3.0.1, we watch events written or rejected in unified_sql
-409. **VICT_ONE_CHECK_METRIC**: victoria metrics metric output
-410. **VICT_ONE_CHECK_METRIC_AFTER_FAILURE**: victoria metrics metric output after victoria shutdown
-411. **VICT_ONE_CHECK_STATUS**: 
+399. **RLCode**: Test if reloading LUA code in a stream connector applies the changes
+400. **RRD1**: RRD metric rebuild asked with gRPC API. Three non existing indexes IDs are selected then an error message is sent. This is done with unified_sql output.
+401. **SDER**: The check attempts and the max check attempts of (host_1,service_1) are changed to 280 thanks to the retention.dat file. Then Engine and Broker are started and Broker should write these values in the services and resources tables. We only test the services table because we need a resources table that allows bigger numbers for these two attributes. But we see that Broker doesn't crash anymore.
+402. **SEVERAL_FILTERS_ON_LUA_EVENT**: Two stream connectors with different filters are configured.
+403. **STORAGE_ON_LUA**: The category 'storage' is applied on the stream connector. Only events of this category should be sent to this stream.
+404. **STUPID_FILTER**: Unified SQL is configured with only the bbdo category as filter. Broker should run correctly.
+405. **Service_increased_huge_check_interval**: New services with huge check interval at creation time. Given Engine and Broker are configured with 1 poller and 10 hosts When Engine is started Then host_1 should be pending When a check result with metrics is processed for service_1 Then metrics should be created and sent to rrd broker When service_1 metrics are analyzed Then metrics should have minimal heartbeat of 3000 and pdp_per_row of 300 When a new service is created with a check interval of 90 And Engine is reloaded Then the new service should be pending When a check result with metrics is processed for the new service Then metrics should be created and sent to rrd Broker When new service metrics are analyzed Then metrics should have minimal heartbeat of 54000 and pdp_per_row of 5400
+406. **Services_and_bulks_${id}**: One service is configured with one metric with a name of 150 to 1021 characters.
+407. **Start_Stop_Broker_Engine_${id}**: Start-Stop Broker/Engine - Broker started first - Engine stopped first
+408. **Start_Stop_Engine_Broker_${id}**: Start-Stop Broker/Engine - Broker started first - Broker stopped first
+409. **UNIFIED_SQL_FILTER**: With bbdo version 3.0.1, we watch events written or rejected in unified_sql
+410. **VICT_ONE_CHECK_METRIC**: victoria metrics metric output
+411. **VICT_ONE_CHECK_METRIC_AFTER_FAILURE**: victoria metrics metric output after victoria shutdown
+412. **VICT_ONE_CHECK_STATUS**: 
       * Given a Victoria Metrics setup with Centreon Broker
       * When a service check result is processed
       * Then the service status transitions through OK, WARNING, and CRITICAL states
       * And the corresponding status updates are sent to Victoria Metrics
-412. **Whitelist_Directory_NotReadable**: 
+413. **Whitelist_Directory_NotReadable**: 
       * Given a centengine started by centreon-engine user, whitelist directories are not readable and centengine must log an error
-413. **Whitelist_Directory_Rights**: log if /etc/centreon-engine-whitelist has not mandatory rights or owner
-414. **Whitelist_Empty_Directory**: log if /etc/centreon-engine-whitelist is empty
-415. **Whitelist_Host**: Test on allowed and forbidden commands for hosts
-416. **Whitelist_No_Whitelist_Directory**: log if /etc/centreon-engine-whitelist doesn't exist
-417. **Whitelist_NotReadable**: 
+414. **Whitelist_Directory_Rights**: log if /etc/centreon-engine-whitelist has not mandatory rights or owner
+415. **Whitelist_Empty_Directory**: log if /etc/centreon-engine-whitelist is empty
+416. **Whitelist_Host**: Test on allowed and forbidden commands for hosts
+417. **Whitelist_No_Whitelist_Directory**: log if /etc/centreon-engine-whitelist doesn't exist
+418. **Whitelist_NotReadable**: 
       * Given a centengine started by centreon-engine user, whitelist files are not readable and centengine must log an error
-418. **Whitelist_Perl_Connector**: test allowed and forbidden commands for services
-419. **Whitelist_Service**: test allowed and forbidden commands for services
-420. **Whitelist_Service_EH**: test allowed and forbidden event handler for services
-421. **metric_mapping**: Check if metric name exists using a stream connector
-422. **not1**: This test case configures a single service and verifies that a notification is sent when the service is in a non-OK HARD state.
-423. **not10**: This test case involves scheduling downtime on a down host that already had a critical notification. When The Host return to UP state we should receive a recovery notification.
-424. **not11**: This test case involves configuring one service and checking that three alerts are sent for it.
-425. **not12**: Escalations
-426. **not13**: notification for a dependencies host
-427. **not14**: notification for a Service dependency
-428. **not15**: several notification commands for the same user.
-429. **not16**: notification for dependencies services group
-430. **not17**: notification for a dependensies host group
-431. **not18**: notification delay where first notification delay equal retry check
-432. **not19**: notification delay where first notification delay greater than retry check 
-433. **not1_2**: Scenario: Service notification command expands contact macros
+419. **Whitelist_Perl_Connector**: test allowed and forbidden commands for services
+420. **Whitelist_Service**: test allowed and forbidden commands for services
+421. **Whitelist_Service_EH**: test allowed and forbidden event handler for services
+422. **metric_mapping**: Check if metric name exists using a stream connector
+423. **not1**: This test case configures a single service and verifies that a notification is sent when the service is in a non-OK HARD state.
+424. **not10**: This test case involves scheduling downtime on a down host that already had a critical notification. When The Host return to UP state we should receive a recovery notification.
+425. **not11**: This test case involves configuring one service and checking that three alerts are sent for it.
+426. **not12**: Escalations
+427. **not13**: notification for a dependencies host
+428. **not14**: notification for a Service dependency
+429. **not15**: several notification commands for the same user.
+430. **not16**: notification for dependencies services group
+431. **not17**: notification for a dependensies host group
+432. **not18**: notification delay where first notification delay equal retry check
+433. **not19**: notification delay where first notification delay greater than retry check 
+434. **not1_2**: Scenario: Service notification command expands contact macros
       * Given a single service 'service_1' is assigned to contact 'John_Doe' with notifications enabled, options (w,c,r), and period 24x7
       * And 'service_1' has check/retry intervals of 1 and max check attempts of 1
       * And contact 'John_Doe' uses notification command 'command_with_macro' with macros
@@ -1684,22 +1692,22 @@ Here is the list of the currently implemented tests:
       * Then the service reaches HARD CRITICAL
       * And a service notification is logged for 'service_1' in CRITICAL state using 'command_with_macro'
       * And the processed notification command in logs is "/bin/echo pager address5 " showing macros are expanded
-434. **not1_WL_KO**: This test case configures a single service. When it is in non-OK HARD state a notification should be sent but it is not allowed by the whitelist
-435. **not1_WL_OK**: This test case configures a single service. When it is in non-OK HARD state a notification is sent because it is allowed by the whitelist
-436. **not1_reload**: This test case configures a single service and set the service in a non-OK HARD state so engine sends a notification. Then the service is removed from the configuration and Engine is reloaded. And Engine doesn't crash.
-437. **not2**: This test case configures a single service and verifies that a recovery notification is sent
-438. **not20**: notification delay where first notification delay smaller than retry check
-439. **not21**: No notifications should be sent for UNKNOWN services when host goes DOWN. When a host transitions to DOWN (soft or hard), services become UNKNOWN due to host unreachability. These services should not trigger notifications.
-440. **not3**: This test case configures a single service and verifies the notification system's behavior during and after downtime
-441. **not4**: This test case configures a single service and verifies the notification system's behavior during and after acknowledgement
-442. **not5**: This test case configures two services with two different users being notified when the services transition to a critical state.
-443. **not6**: This test case validate the behavior when the notification time period is set to null.
-444. **not7**: This test case simulates a host alert scenario.
-445. **not8**: This test validates the critical host notification.
-446. **not9**: This test case configures a single host and verifies that a recovery notification is sent after the host recovers from a non-OK state.
-447. **not_in_timeperiod_with_send_recovery_notifications_anyways**: This test case configures a single service and verifies that a notification is sent when the service is in a non-OK state and OK is sent outside timeperiod when _send_recovery_notifications_anyways is set
-448. **not_in_timeperiod_without_send_recovery_notifications_anyways**: This test case configures a single service and verifies that a notification is sent when the service is in a non-OK state and OK is not sent outside timeperiod when _send_recovery_notifications_anyways is not set
-449. **not_remove_host_and_service_in_downtime**: 
+435. **not1_WL_KO**: This test case configures a single service. When it is in non-OK HARD state a notification should be sent but it is not allowed by the whitelist
+436. **not1_WL_OK**: This test case configures a single service. When it is in non-OK HARD state a notification is sent because it is allowed by the whitelist
+437. **not1_reload**: This test case configures a single service and set the service in a non-OK HARD state so engine sends a notification. Then the service is removed from the configuration and Engine is reloaded. And Engine doesn't crash.
+438. **not2**: This test case configures a single service and verifies that a recovery notification is sent
+439. **not20**: notification delay where first notification delay smaller than retry check
+440. **not21**: No notifications should be sent for UNKNOWN services when host goes DOWN. When a host transitions to DOWN (soft or hard), services become UNKNOWN due to host unreachability. These services should not trigger notifications.
+441. **not3**: This test case configures a single service and verifies the notification system's behavior during and after downtime
+442. **not4**: This test case configures a single service and verifies the notification system's behavior during and after acknowledgement
+443. **not5**: This test case configures two services with two different users being notified when the services transition to a critical state.
+444. **not6**: This test case validate the behavior when the notification time period is set to null.
+445. **not7**: This test case simulates a host alert scenario.
+446. **not8**: This test validates the critical host notification.
+447. **not9**: This test case configures a single host and verifies that a recovery notification is sent after the host recovers from a non-OK state.
+448. **not_in_timeperiod_with_send_recovery_notifications_anyways**: This test case configures a single service and verifies that a notification is sent when the service is in a non-OK state and OK is sent outside timeperiod when _send_recovery_notifications_anyways is set
+449. **not_in_timeperiod_without_send_recovery_notifications_anyways**: This test case configures a single service and verifies that a notification is sent when the service is in a non-OK state and OK is not sent outside timeperiod when _send_recovery_notifications_anyways is not set
+450. **not_remove_host_and_service_in_downtime**: 
       * Given a service in a fixed downtime whose notification options contain 's'
       * When the service and its host are removed from the configuration and engine is reloaded
       * Then the host is removed before the service, so the service downtime is cancelled
@@ -1929,4 +1937,4 @@ Here is the list of the currently implemented tests:
 11. **BWVC6**: Broker is tuned with strange keys APP_SECRET and salt that are not base64 encoded.
 
 
-750 tests currently implemented.
+751 tests currently implemented.
