@@ -19,6 +19,7 @@ BESE_POLLERS_OK
     ...    Then centreon.pollers reports 2 pollers ok
     ...    And each poller is exported connected, running, with its Engine version and a heartbeat
     ...    And Broker exports its own uptime
+    ...    And the input of the pollers is exported connected
     Ctn Start Stats Exporter Stack
     ${result}    Ctn Wait For Otlp Metric    centreon.pollers    2    ${{ {"state": "ok"} }}    60
     Should Be True    ${result}    Both pollers should be exported ok.
@@ -35,6 +36,9 @@ BESE_POLLERS_OK
     END
     ${result}    Ctn Wait For Otlp Metric    process.uptime    timeout=30
     Should Be True    ${result}    Broker should export its uptime.
+    ${input}    Create Dictionary    centreon.broker.endpoint=central-broker-master-input
+    ${result}    Ctn Wait For Otlp Metric    centreon.broker.endpoint.connected    1    ${input}    30
+    Should Be True    ${result}    The input of the pollers should be exported connected.
 
 BESE_POLLER_STOPPED
     [Documentation]    Scenario: A poller stopped cleanly is a graceful disconnection

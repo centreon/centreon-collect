@@ -76,6 +76,7 @@ class feeder : public stat_visitable,
 
   void _start_read_from_stream_timer();
   void _read_from_stream_timer_handler(const boost::system::error_code& err);
+  void _publish(std::deque<std::shared_ptr<io::data>>& events);
 
   void _stop_no_lock();
 

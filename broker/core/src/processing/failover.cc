@@ -189,6 +189,7 @@ void failover::_run() {
   };
 
   auto on_exception_handler = [&]() {
+    count_error();
     if (_stream) {
       int32_t ack_events = 0;
       try {
@@ -346,7 +347,7 @@ void failover::_run() {
                 _name);
             _update_status("writing event to multiplexing engine");
             _muxer->write(d);
-            tick();
+            count_read(1);
             _update_status("");
             continue;  // Stream read bias.
           }
@@ -392,8 +393,10 @@ void failover::_run() {
                 we = _stream->write(d);
               }
               if (we < 0) {  // stream write failure
+                count_error();
                 increase_retry_delay_and_wait();
               } else {
+                count_written(1);
                 // no exception, no error => reset error_retry_delay
                 error_retry_delay = 0;
               }
@@ -406,7 +409,6 @@ void failover::_run() {
               muxer_can_read = false;
             }
             _muxer->ack_events(we);
-            tick();
             for (std::vector<std::shared_ptr<io::stream> >::iterator
                      it(secondaries.begin()),
                  end(secondaries.end());

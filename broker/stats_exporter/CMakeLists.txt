@@ -79,6 +79,7 @@ if(WITH_TESTING)
   set(
     TESTS_SOURCES
     ${TESTS_SOURCES}
+    ${TEST_DIR}/broker_source_test.cc
     ${TEST_DIR}/factory_test.cc
     ${TEST_DIR}/metrics_builder_test.cc
     ${TEST_DIR}/poller_registry_test.cc

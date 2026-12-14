@@ -132,6 +132,7 @@ bool stream::export_now() {
     s.identity = _source->identity();
     s.pool_size = _source->pool_size();
     _source->stats(&s.processing, &s.sql);
+    s.endpoints = _source->endpoints();
     /* Another Broker of this server (central and central-rrd) is not a
      * poller: it never sends heartbeats, so it would show as a stale one. */
     auto same_server = [&s](const std::string& type, uint64_t poller_id) {

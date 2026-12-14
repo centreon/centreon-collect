@@ -177,17 +177,21 @@ uint32_t feeder::on_events(
     SPDLOG_LOGGER_INFO(_logger, "from muxer feeder '{}' shutdown", _name);
   } catch (const exceptions::connection_closed&) {
     set_last_error("");
+    count_error();
     SPDLOG_LOGGER_INFO(_logger, "feeder '{}' connection closed", _name);
   } catch (const std::exception& e) {
     set_last_error(e.what());
+    count_error();
     SPDLOG_LOGGER_ERROR(_logger, "from muxer feeder '{}' error:{} ", _name,
                         e.what());
   } catch (...) {
+    count_error();
     SPDLOG_LOGGER_ERROR(_logger,
                         "from muxer feeder: unknown error occured while "
                         "processing client '{}'",
                         _name);
   }
+  count_written(written);
   return written;
 }
 
@@ -315,6 +319,16 @@ void feeder::_start_read_from_stream_timer() {
 }
 
 /**
+ * @brief Count the events read from the client and publish them.
+ *
+ * @param events events read from the client
+ */
+void feeder::_publish(std::deque<std::shared_ptr<io::data>>& events) {
+  count_read(events.size());
+  _muxer->write(events);
+}
+
+/**
  * @brief read events from _client and write to _muxer
  *
  * @param err
@@ -353,32 +367,35 @@ void feeder::_read_from_stream_timer_handler(
   } catch (exceptions::shutdown const&) {
     // Normal termination.
     SPDLOG_LOGGER_INFO(_logger, "from client feeder '{}' shutdown", _name);
-    _muxer->write(events_to_publish);
+    _publish(events_to_publish);
     // _client->read shutdown => we stop read and don't restart the read from
     // stream timer
     return;
   } catch (const exceptions::connection_closed&) {
     set_last_error("");
+    count_error();
     SPDLOG_LOGGER_INFO(_logger, "feeder '{}', connection closed", _name);
-    _muxer->write(events_to_publish);
+    _publish(events_to_publish);
     stop();
     return;
   } catch (const std::exception& e) {
     set_last_error(e.what());
+    count_error();
     SPDLOG_LOGGER_ERROR(_logger, "from client feeder '{}' error:{} ", _name,
                         e.what());
-    _muxer->write(events_to_publish);
+    _publish(events_to_publish);
     stop();
     return;
   } catch (...) {
+    count_error();
     SPDLOG_LOGGER_ERROR(_logger,
                         "from client feeder: unknown error occured while "
                         "processing client '{}'",
                         _name);
-    _muxer->write(events_to_publish);
+    _publish(events_to_publish);
     stop();
     return;
   }
-  _muxer->write(events_to_publish);
+  _publish(events_to_publish);
   _start_read_from_stream_timer();
 }

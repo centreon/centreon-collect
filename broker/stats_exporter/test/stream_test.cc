@@ -62,6 +62,13 @@ class fake_source : public broker_source {
   void stats(ProcessingStats* processing, SqlManagerStats*) const override {
     (*processing->mutable_muxers())["central-sql"].set_total_events(7);
   }
+  std::vector<endpoint_view> endpoints() const override {
+    endpoint_view rrd;
+    rrd.name = "central-rrd";
+    rrd.connected = true;
+    rrd.last_event = 1700000000;
+    return {rrd};
+  }
   size_t pool_size() const override { return 3; }
   broker_identity identity() const override {
     return {"central-broker-master", 1, "Central", "26.10.0"};
@@ -133,6 +140,12 @@ TEST_F(stats_exporter_stream_test, instance_events_feed_the_export) {
   EXPECT_GT(value(r, "centreon.poller.heartbeat.last_received"), 0);
   EXPECT_EQ(value(r, "centreon.broker.muxer.queued_events"), 7);
   EXPECT_EQ(value(r, "centreon.broker.thread_pool.size"), 3);
+  EXPECT_EQ(value(r, "centreon.broker.endpoint.connected",
+                  "centreon.broker.endpoint", "central-rrd"),
+            1);
+  EXPECT_EQ(value(r, "centreon.broker.endpoint.last_event",
+                  "centreon.broker.endpoint", "central-rrd"),
+            1700000000);
 }
 
 TEST_F(stats_exporter_stream_test, peers_are_read_at_each_export) {
