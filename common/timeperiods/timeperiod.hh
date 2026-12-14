@@ -24,6 +24,7 @@
 #include "absl/time/time.h"
 #include "common/engine_conf/timeperiod_helper.hh"
 #include "common/timeperiods/daterange.hh"
+#include "common/timeperiods/timezone.hh"
 
 namespace spdlog {
 class logger;
@@ -69,29 +70,28 @@ class timeperiod {
   timeperiodexclusion& get_exclusions() { return _exclusions; };
   bool check_time_against_period(
       time_t test_time,
-      const absl::TimeZone& tz = absl::LocalTimeZone()) const;
+      const absl::TimeZone& tz = local_timezone()) const;
   bool check_time_against_period_for_notif(
       time_t test_time,
-      const absl::TimeZone& tz = absl::LocalTimeZone()) const;
-  time_t get_next_valid_time(
-      time_t preferred_time,
-      const absl::TimeZone& tz = absl::LocalTimeZone()) const;
+      const absl::TimeZone& tz = local_timezone()) const;
+  time_t get_next_valid_time(time_t preferred_time,
+                             const absl::TimeZone& tz = local_timezone()) const;
 
   time_t get_next_valid_time(
       time_t preferred_time,
       bool notif_timeperiod,
-      const absl::TimeZone& tz = absl::LocalTimeZone(),
+      const absl::TimeZone& tz = local_timezone(),
       absl::flat_hash_set<const timeperiod*>* chain = nullptr) const;
 
   time_t get_next_invalid_time(
       time_t preferred_time,
       bool notif_timeperiod,
-      const absl::TimeZone& tz = absl::LocalTimeZone(),
+      const absl::TimeZone& tz = local_timezone(),
       absl::flat_hash_set<const timeperiod*>* chain = nullptr) const;
   uint32_t duration_intersect(
       time_t start_time,
       time_t end_time,
-      const absl::TimeZone& tz = absl::LocalTimeZone()) const;
+      const absl::TimeZone& tz = local_timezone()) const;
 
   void resolve(const timeperiod_map& all, uint32_t& w, uint32_t& e);
 
@@ -102,10 +102,9 @@ class timeperiod {
   exception_array exceptions;
 };
 
-time_t add_round_days_to_midnight(
-    time_t midnight,
-    int days,
-    const absl::TimeZone& tz = absl::LocalTimeZone());
+time_t add_round_days_to_midnight(time_t midnight,
+                                  int days,
+                                  const absl::TimeZone& tz = local_timezone());
 
 }  // namespace com::centreon::common::timeperiods
 

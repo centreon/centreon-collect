@@ -25,6 +25,7 @@
 
 namespace com::centreon::common::timeperiods {
 
+const absl::TimeZone& local_timezone();
 absl::TimeZone string_to_timezone(const std::string& name);
 
 }  // namespace com::centreon::common::timeperiods
