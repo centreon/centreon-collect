@@ -193,31 +193,36 @@ TEST_F(stats_exporter_metrics_builder_test, acceptor_counts_per_client) {
   input.name = "central-broker-master-input";
   input.acceptor = true;
   client_view poller;
-  poller.name = "central-broker-master-input-1";
+  poller.name = "central-module-master2";
+  poller.poller_id = 2;
+  poller.poller_name = "poller-2";
   poller.connected = true;
   poller.events = {k_now - 60, 1200, 3, 0};
   client_view map;
-  map.name = "central-broker-master-input-2";
+  map.name = "central-broker-master-input-1";
   map.connected = true;
   map.events = {k_now - 30, 0, 800, 1};
   input.clients = {poller, map};
   snapshot.endpoints = {input};
   build();
 
-  auto read = points("centreon.broker.endpoint.events",
-                     {{"centreon.peer.name", "central-broker-master-input-1"},
-                      {"direction", "read"}});
-  ASSERT_EQ(read.size(), 1u);
-  EXPECT_EQ(read[0]->as_int(), 1200);
-  EXPECT_EQ(read[0]->start_time_unix_nano(), (k_now - 60) * 1000000000ull)
+  auto received =
+      points("centreon.poller.events.received", {{"centreon.poller.id", "2"}});
+  ASSERT_EQ(received.size(), 1u);
+  EXPECT_EQ(received[0]->as_int(), 1200);
+  EXPECT_EQ(received[0]->start_time_unix_nano(), (k_now - 60) * 1000000000ull)
       << "counted since the connection";
+  EXPECT_EQ(attributes(received[0]->attributes())["centreon.peer.name"],
+            "central-module-master2");
+  EXPECT_EQ(points("centreon.poller.events.received").size(), 1u)
+      << "a client without poller is no poller";
   EXPECT_EQ(int_value("centreon.broker.endpoint.events",
-                      {{"centreon.peer.name", "central-broker-master-input-2"},
+                      {{"centreon.peer.name", "central-broker-master-input-1"},
                        {"direction", "written"}}),
             800);
   EXPECT_EQ(
       int_value("centreon.broker.endpoint.errors",
-                {{"centreon.peer.name", "central-broker-master-input-2"}}),
+                {{"centreon.peer.name", "central-broker-master-input-1"}}),
       1);
 }
 

@@ -324,7 +324,7 @@ class Otlp(metrics_service_pb2_grpc.MetricsServiceServicer):
     @keyword
     def ctn_wait_for_otlp_metric(self, metric: str, value=None,
                                  attributes: dict = None,
-                                 timeout: float = 30):
+                                 timeout: float = 30, at_least=None):
         """Wait for a point of a metric, any resource.
 
         Args:
@@ -333,6 +333,7 @@ class Otlp(metrics_service_pb2_grpc.MetricsServiceServicer):
             attributes: attributes the point must carry; values are compared
                 as strings, so that ids can be given as text.
             timeout: seconds to wait.
+            at_least: if set, the smallest value accepted, instead of value.
 
         Returns:
             True when such a point is received, False after timeout.
@@ -340,11 +341,15 @@ class Otlp(metrics_service_pb2_grpc.MetricsServiceServicer):
         attributes = attributes or {}
         if value is not None:
             value = float(value)
+        if at_least is not None:
+            at_least = float(at_least)
         deadline = time.monotonic() + float(timeout)
         with self._condition:
             while True:
                 for point in reversed(self._points):
-                    if self._matches(point, metric, value, attributes):
+                    if self._matches(point, metric, value, attributes) and (
+                            at_least is None or
+                            (point["value"] or 0) >= at_least):
                         logger.info(f"OTLP point received: {point}")
                         return True
                 remaining = deadline - time.monotonic()

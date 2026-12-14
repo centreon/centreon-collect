@@ -57,6 +57,7 @@ class fake_exporter : public otlp::exporter_base {
 class fake_source : public broker_source {
  public:
   std::vector<peer_view> connected;
+  std::vector<client_view> clients;
 
   std::vector<peer_view> peers() const override { return connected; }
   void stats(ProcessingStats* processing, SqlManagerStats*) const override {
@@ -67,7 +68,11 @@ class fake_source : public broker_source {
     rrd.name = "central-rrd";
     rrd.connected = true;
     rrd.last_event = 1700000000;
-    return {rrd};
+    endpoint_view input;
+    input.name = "central-broker-master-input";
+    input.acceptor = true;
+    input.clients = clients;
+    return {rrd, input};
   }
   size_t pool_size() const override { return 3; }
   broker_identity identity() const override {
@@ -180,6 +185,31 @@ TEST_F(stats_exporter_stream_test, broker_of_the_same_server_is_no_poller) {
       1)
       << "a remote server is a poller";
   EXPECT_EQ(registry->size(), 1u);
+}
+
+TEST_F(stats_exporter_stream_test, events_of_a_broker_of_the_same_server) {
+  client_view rrd;
+  rrd.name = "central-rrd";
+  rrd.poller_id = 1;
+  rrd.type = "broker";
+  client_view poller;
+  poller.name = "module2";
+  poller.poller_id = 2;
+  poller.type = "engine";
+  source->clients = {rrd, poller};
+  ASSERT_TRUE(s->export_now());
+  const auto& r = exporter->calls[0].request;
+  EXPECT_EQ(value(r, "centreon.poller.events.received", "centreon.peer.name",
+                  "central-rrd"),
+            -1)
+      << "not a poller";
+  EXPECT_EQ(value(r, "centreon.poller.events.received", "centreon.peer.name",
+                  "module2"),
+            0);
+  EXPECT_EQ(value(r, "centreon.broker.endpoint.errors", "centreon.peer.name",
+                  "central-rrd"),
+            0)
+      << "still a client of the input";
 }
 
 TEST_F(stats_exporter_stream_test, one_export_in_flight) {
