@@ -153,6 +153,22 @@ TEST_F(stats_exporter_stream_test, peers_are_read_at_each_export) {
             1);
 }
 
+TEST_F(stats_exporter_stream_test, broker_of_the_same_server_is_no_poller) {
+  /* central-rrd connected to the central Broker: same poller id. */
+  source->connected = {{1, "Central", "central-rrd", "broker", 100},
+                       {2, "poller-2", "remote-2", "broker", 100}};
+  ASSERT_TRUE(s->export_now());
+  const auto& r = exporter->calls[0].request;
+  EXPECT_EQ(value(r, "centreon.poller.connected", "centreon.peer.name",
+                  "central-rrd"),
+            -1);
+  EXPECT_EQ(
+      value(r, "centreon.poller.connected", "centreon.peer.name", "remote-2"),
+      1)
+      << "a remote server is a poller";
+  EXPECT_EQ(registry->size(), 1u);
+}
+
 TEST_F(stats_exporter_stream_test, one_export_in_flight) {
   exporter->auto_complete = false;
   ASSERT_TRUE(s->export_now());
