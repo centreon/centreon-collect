@@ -77,6 +77,11 @@ class stats {
     double sum() const noexcept { return _sum; }
   };
 
+  /* Errors returned by the database, by kind. */
+  enum error_type { connection_lost, deadlock, timeout, other, error_types };
+  static error_type error_type_of(unsigned code) noexcept;
+  static const char* error_type_name(error_type type) noexcept;
+
   class query_span {
     stats* const _parent;
     const std::chrono::system_clock::time_point _start_time;
@@ -241,6 +246,7 @@ class stats {
   /* Every query and statement since the start of the connection object. */
   duration_histogram _query_histogram;
   duration_histogram _stmt_histogram;
+  std::array<uint64_t, error_types> _errors{};
 
  public:
   stats() : _query_duration(20), _stmt_duration(20), _loop(20) {}
@@ -251,6 +257,8 @@ class stats {
   loop average_loop() const;
   const duration_histogram& query_histogram() const { return _query_histogram; }
   const duration_histogram& stmt_histogram() const { return _stmt_histogram; }
+  void count_error(unsigned code) noexcept;
+  const std::array<uint64_t, error_types>& errors() const { return _errors; }
 };
 
 }  // namespace sql

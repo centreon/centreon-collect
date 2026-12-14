@@ -144,6 +144,21 @@ TEST_F(stats_exporter_metrics_builder_test, muxer_endpoint_is_an_attribute) {
       << "no retention file, no progress";
 }
 
+TEST_F(stats_exporter_metrics_builder_test, sql_errors_by_type) {
+  auto* c = snapshot.sql.add_connections();
+  (*c->mutable_errors())["deadlock"] = 3;
+  (*c->mutable_errors())["connection_lost"] = 1;
+  build();
+
+  EXPECT_EQ(int_value("centreon.broker.sql.errors",
+                      {{"centreon.sql.connection.id", "0"},
+                       {"error.type", "deadlock"}}),
+            3);
+  EXPECT_EQ(int_value("centreon.broker.sql.errors",
+                      {{"error.type", "connection_lost"}}),
+            1);
+}
+
 TEST_F(stats_exporter_metrics_builder_test, sql_connection_is_an_attribute) {
   auto* c = snapshot.sql.add_connections();
   c->set_waiting_tasks(5);
