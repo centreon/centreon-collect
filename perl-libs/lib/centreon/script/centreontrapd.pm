@@ -401,11 +401,7 @@ sub create_logdb_child {
         my $centreon_db_centstorage;
         if ($self->{centreontrapd_config}->{mode} == 0) { 
             $centreon_db_centstorage = centreon::common::db->new(
-                db => $self->{centreon_config}->{centstorage_db},
-                host => $self->{centreon_config}->{db_host},
-                port => $self->{centreon_config}->{db_port},
-                user => $self->{centreon_config}->{db_user},
-                password => $self->{centreon_config}->{db_passwd},
+                $self->db_options('centstorage'),
                 force => 1,
                 logger => $self->{logger}
             );
@@ -1186,12 +1182,8 @@ sub run {
     if ($self->{centreontrapd_config}->{mode} == 0) {
         $self->{logger}->writeLogInfo('Mode: central server');
         $self->{cdb} = centreon::common::db->new(
-            db => $self->{centreon_config}->{centreon_db},
+            $self->db_options('centreon'),
             type => $self->{centreon_config}->{db_type},
-            host => $self->{centreon_config}->{db_host},
-            port => $self->{centreon_config}->{db_port},
-            user => $self->{centreon_config}->{db_user},
-            password => $self->{centreon_config}->{db_passwd},
             force => 0,
             logger => $self->{logger}
         );
@@ -1199,11 +1191,7 @@ sub run {
         $self->{cmdFile} = $self->{centreon_config}->{VarLib} . "/centcore.cmd";
         $self->{cmdDir} = $self->{centreon_config}->{VarLib} . "/centcore";
         $self->{csdb} = centreon::common::db->new(
-            db => $self->{centreon_config}->{centstorage_db},
-            host => $self->{centreon_config}->{db_host},
-            port => $self->{centreon_config}->{db_port},
-            user => $self->{centreon_config}->{db_user},
-            password => $self->{centreon_config}->{db_passwd},
+            $self->db_options('centstorage'),
             force => 0,
             logger => $self->{logger}
         );

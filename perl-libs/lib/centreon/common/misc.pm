@@ -37,11 +37,17 @@ use strict;
 use warnings;
 use vars qw($centreon_config);
 use POSIX ":sys_wait_h";
+use centreon::common::dbconfig;
 
 my $read_size = 1*1024*1024*10; # 10Mo
 
+# Read again the database configuration, and update the connections ($cdb: 'centreon' database, $csdb: 'centstorage'
+# database) if it has changed. The configuration is the one of the file shared with Gorgone
+# (/etc/centreon/config.d/10-database.yaml, or the file given in database_config_file), and the one of the
+# legacy configuration file (conf.pm) where there is no such file.
+# Returns -1, or (0, 1 if $cdb has changed, 1 if $csdb has changed).
 sub reload_db_config {
-    my ($logger, $config_file, $cdb, $csdb) = @_;
+    my ($logger, $config_file, $cdb, $csdb, %options) = @_;
     my ($cdb_mod, $csdb_mod) = (0, 0);
     
     unless (my $return = do $config_file) {
@@ -49,6 +55,31 @@ sub reload_db_config {
         $logger->writeLogError("couldn't do $config_file: $!") unless defined $return;
         $logger->writeLogError("couldn't run $config_file") unless $return;
         return -1;
+    }
+
+    my ($status, $database_config) = centreon::common::dbconfig::load(file => $options{database_config_file}, logger => $logger);
+    if ($status == -1) {
+        $logger->writeLogError($database_config);
+        return -1;
+    }
+    if (defined($database_config)) {
+        foreach my $database (['centreon', $cdb, \$cdb_mod], ['centstorage', $csdb, \$csdb_mod]) {
+            my ($name, $db, $modified) = @$database;
+            next if (!defined($db));
+
+            my %db_options = centreon::common::dbconfig::db_options(config => $database_config, database => $name);
+            my $current_dsn = $db->dsn();
+            if (!defined($current_dsn) || $db_options{dsn} ne $current_dsn ||
+                $db_options{user} ne $db->user() ||
+                (defined($db_options{password}) ? $db_options{password} : '') ne (defined($db->password()) ? $db->password() : '')) {
+                $logger->writeLogInfo("Database $name config had been modified");
+                $db->dsn($db_options{dsn});
+                $db->user($db_options{user});
+                $db->password($db_options{password});
+                ${$modified} = 1;
+            }
+        }
+        return (0, $cdb_mod, $csdb_mod);
     }
     
     if (defined($cdb)) {

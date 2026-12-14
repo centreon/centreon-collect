@@ -54,11 +54,7 @@ sub run {
     my $self = shift;
 
     $self->SUPER::run();
-    my $cdb = centreon::common::db->new(db => $self->{centreon_config}->{centreon_db},
-                                        host => $self->{centreon_config}->{db_host},
-                                        port => $self->{centreon_config}->{db_port},
-                                        user => $self->{centreon_config}->{db_user},
-                                        password => $self->{centreon_config}->{db_passwd},
+    my $cdb = centreon::common::db->new($self->db_options('centreon'),
                                         force => 0,
                                         logger => $self->{logger});
     my ($status, $sth) = $cdb->query("SELECT nagios_server.id, nagios_server.ns_ip_address, nagios_server.ssh_port, cfg_nagios.log_file FROM nagios_server, cfg_nagios

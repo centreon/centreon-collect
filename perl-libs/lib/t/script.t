@@ -131,11 +131,53 @@ sub test_run_exits_when_config_missing {
     is($? >> 8, 0, "run() exits 0 before init() when a required config is missing");
 }
 
+# The tools connect to the databases with the file shared with Gorgone (10-database.yaml, DSN with TLS options
+# included), and with the legacy configuration file (conf.pm) where there is no such file.
+sub test_db_options {
+    my $conf = { centreon_db => 'centreon', centstorage_db => 'centreon_storage', db_host => 'db', db_port => 3307, db_user => 'u', db_passwd => 'p' };
+    my ($fh, $yaml_file) = tempfile(SUFFIX => '.yaml', UNLINK => 1);
+    print $fh <<'YAML';
+database:
+  db_configuration:
+    dsn: "mysql:host=127.0.0.1;dbname=centreon;mysql_ssl=1"
+    username: "yaml_user"
+    password: "yaml_pass"
+  db_realtime:
+    dsn: "mysql:host=127.0.0.1;dbname=centreon_storage;mysql_ssl=1"
+    username: "yaml_user"
+    password: "yaml_pass"
+YAML
+    close($fh);
+
+    my $self = centreon::script->new("test", database_config_file => $yaml_file);
+    $self->{centreon_config} = $conf;
+    is({ $self->db_options('centreon') }, { dsn => 'mysql:host=127.0.0.1;dbname=centreon;mysql_ssl=1', user => 'yaml_user', password => 'yaml_pass' },
+        "the configuration database comes from the database configuration file");
+    is({ $self->db_options('centstorage') }, { dsn => 'mysql:host=127.0.0.1;dbname=centreon_storage;mysql_ssl=1', user => 'yaml_user', password => 'yaml_pass' },
+        "the real-time database comes from the database configuration file");
+
+    $self = centreon::script->new("test", database_config_file => $missing_config);
+    $self->{centreon_config} = $conf;
+    is({ $self->db_options('centstorage') }, { db => 'centreon_storage', host => 'db', port => 3307, user => 'u', password => 'p' },
+        "conf.pm is used where there is no database configuration file");
+
+    ($fh, my $invalid_file) = tempfile(SUFFIX => '.yaml', UNLINK => 1);
+    print $fh "database: [\n";
+    close($fh);
+    $self = centreon::script->new("test", database_config_file => $invalid_file);
+    $self->{centreon_config} = $conf;
+    my $lived;
+    my $output = capture_stdout(sub { $lived = lives { $self->db_options('centreon') }; });
+    ok(!$lived, "an invalid database configuration file is not replaced by conf.pm");
+    like($output, qr/cannot read the database configuration file/, "the reason is logged");
+}
+
 test_requireconfig_missing();
 test_requireconfig_empty();
 test_noconfig_default();
 test_noconfig_overrides_requireconfig();
 test_requireconfig_present();
 test_run_exits_when_config_missing();
+test_db_options();
 
 done_testing();
