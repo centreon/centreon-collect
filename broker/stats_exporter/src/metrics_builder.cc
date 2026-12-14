@@ -163,13 +163,6 @@ void add_poller_metrics(scope_writer& w, const broker_snapshot& s) {
                   "s");
       set_poller_attributes(p, poller.id, poller.name);
       p->set_as_int(poller.last_heartbeat);
-
-      p = w.gauge("centreon.poller.heartbeat.age",
-                  "Seconds since Broker received the last heartbeat of the "
-                  "poller",
-                  "s");
-      set_poller_attributes(p, poller.id, poller.name);
-      p->set_as_int(s.now - poller.last_heartbeat);
     }
 
     if (!poller.version.empty()) {
