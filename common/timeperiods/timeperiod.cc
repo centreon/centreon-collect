@@ -61,27 +61,9 @@ inline void tm_from_time(time_t when,
 }
 
 /**
- *  Stateless replacement for mktime: interpret the broken-down fields of @p t
- *  in @p tz and return the matching time_t. Like mktime, @p t is normalised in
- *  place (out-of-range fields wrap, tm_wday / tm_yday / tm_isdst are filled),
- *  and tm_isdst is honoured the same way (-1 lets the zone decide, which maps
- *  to absl::FromTM's pre-transition instant).
- *
- *  @param[in,out] t   Broken-down time to convert and normalise.
- *  @param[in]     tz  Timezone the fields are expressed in.
- *
- *  @return The matching time_t.
- */
-inline time_t time_from_tm(struct tm* t, const absl::TimeZone& tz) {
-  absl::Time when = absl::FromTM(*t, tz);
-  *t = absl::ToTM(when, tz);
-  return absl::ToTimeT(when);
-}
-
-/**
  *  Midnight (00:00:00) of a civil day, expressed in @p tz, as a time_t. A
  *  nonexistent midnight (timezones whose DST transition falls on 00:00) is
- *  resolved to the pre-transition instant, matching time_from_tm / mktime with
+ *  resolved to the pre-transition instant, matching mktime with
  *  tm_isdst = -1.
  */
 inline time_t civil_midnight(absl::CivilDay d, const absl::TimeZone& tz) {
@@ -357,6 +339,28 @@ struct time_info {
   tm preftime;
   time_t midnight;
 };
+
+/**
+ *  Fill the day of ti.preferred_time in ti from one civil conversion: the date
+ *  fields of preftime (year, month, day, week day, year day; time fields at 0)
+ *  and the instant of its midnight.
+ *
+ *  @param[in,out] ti  Time information whose preferred_time is set.
+ *  @param[in]     tz  Timezone the day is expressed in.
+ */
+static void _set_day(time_info& ti, const absl::TimeZone& tz) {
+  const absl::CivilDay day =
+      absl::ToCivilDay(absl::FromTimeT(ti.preferred_time), tz);
+  ti.preftime = tm{};
+  ti.preftime.tm_year = static_cast<int>(day.year() - 1900);
+  ti.preftime.tm_mon = day.month() - 1;
+  ti.preftime.tm_mday = day.day();
+  // absl::Weekday counts from monday, tm_wday from sunday.
+  ti.preftime.tm_wday = (static_cast<int>(absl::GetWeekday(day)) + 1) % 7;
+  ti.preftime.tm_yday = absl::GetYearDay(day) - 1;
+  ti.preftime.tm_isdst = -1;
+  ti.midnight = civil_midnight(day, tz);
+}
 
 /**
  *  Calculate start time and end time for date range calendar date.
@@ -846,12 +850,7 @@ time_t timeperiod::get_next_invalid_time(
   // Compute time information for preferred_time.
   time_info ti;
   ti.preferred_time = preferred_time;
-  tm_from_time(preferred_time, tz, &ti.preftime);
-  ti.preftime.tm_sec = 0;
-  ti.preftime.tm_min = 0;
-  ti.preftime.tm_hour = 0;
-  ti.preftime.tm_isdst = -1;
-  ti.midnight = time_from_tm(&ti.preftime, tz);
+  _set_day(ti, tz);
 
   time_t earliest_time = (time_t)-1;
 
@@ -942,20 +941,16 @@ time_t timeperiod::get_next_invalid_time(
  *
  *  @param[in] preferred_time  Preferred time.
  *  @param[in] timeranges      Time ranges.
+ *  @param[in] midnight        Day of preferred_time (date fields only).
  *
  *  @return The next valid time found within the day.
  */
 static time_t _get_next_valid_time_in_timeranges(
     time_t preferred_time,
     const timerange_list& timeranges,
+    const struct tm& midnight,
     const absl::TimeZone& tz) {
   time_t earliest_time = (time_t)-1;
-  struct tm midnight;
-  tm_from_time(preferred_time, tz, &midnight);
-  midnight.tm_hour = 0;
-  midnight.tm_min = 0;
-  midnight.tm_sec = 0;
-  midnight.tm_isdst = -1;
   for (auto& tr : timeranges) {
     time_t range_start = (time_t)-1;
     time_t range_end = (time_t)-1;
@@ -1023,12 +1018,7 @@ time_t timeperiod::get_next_valid_time(
   for (time_t in_one_year = ti.preferred_time + 366 * 24 * 60 * 60;
        (earliest_time == (time_t)-1) && (ti.preferred_time < in_one_year);) {
     // Compute time information.
-    tm_from_time(ti.preferred_time, tz, &ti.preftime);
-    ti.preftime.tm_sec = 0;
-    ti.preftime.tm_min = 0;
-    ti.preftime.tm_hour = 0;
-    ti.preftime.tm_isdst = -1;
-    ti.midnight = time_from_tm(&ti.preftime, tz);
+    _set_day(ti, tz);
 
     // Browse all date range types in precedence order.
     bool skip_this_day = false;
@@ -1067,7 +1057,7 @@ time_t timeperiod::get_next_valid_time(
           // been skipped because it was not valid on the current day
           // but could be valid tomorrow.
           time_t potential_time = _get_next_valid_time_in_timeranges(
-              ti.preferred_time, dr.get_timerange(), tz);
+              ti.preferred_time, dr.get_timerange(), ti.preftime, tz);
 
           // Potential time found.
           if (potential_time != (time_t)-1) {
@@ -1103,7 +1093,8 @@ time_t timeperiod::get_next_valid_time(
       // exceptions for this day.
       if (earliest_time == (time_t)-1) {
         time_t potential_time = _get_next_valid_time_in_timeranges(
-            ti.preferred_time, this->days[ti.preftime.tm_wday], tz);
+            ti.preferred_time, this->days[ti.preftime.tm_wday], ti.preftime,
+            tz);
         if ((potential_time != (time_t)-1) &&
             ((earliest_time == (time_t)-1) || (potential_time < earliest_time)))
           earliest_time = potential_time;
