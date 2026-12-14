@@ -235,6 +235,36 @@ void add_event_counters(scope_writer& w,
 }
 
 /**
+ * @brief Metrics of the stream of an RRD or Lua output, counted since the
+ * stream was opened.
+ */
+void add_module_metrics(scope_writer& w, const endpoint_view& e) {
+  auto counter = [&](const std::optional<uint64_t>& value,
+                     std::string_view name, std::string_view description,
+                     std::string_view unit) {
+    if (!value)
+      return;
+    auto* p = w.counter(name, description, unit, e.stream_since);
+    set_attribute(p->add_attributes(), "centreon.broker.endpoint", e.name);
+    p->set_as_int(static_cast<int64_t>(*value));
+  };
+  counter(e.rrd_updates, "centreon.broker.rrd.updates",
+          "Values written to RRD files", "{value}");
+  if (e.rrd_rebuilds_pending) {
+    auto* p = w.gauge("centreon.broker.rrd.rebuilds.pending",
+                      "RRD files being rebuilt", "{file}");
+    set_attribute(p->add_attributes(), "centreon.broker.endpoint", e.name);
+    p->set_as_int(static_cast<int64_t>(*e.rrd_rebuilds_pending));
+  }
+  counter(e.lua_events, "centreon.broker.lua.events",
+          "Events given to the Lua script", "{event}");
+  counter(e.lua_errors, "centreon.broker.lua.errors",
+          "Failures of the filter(), write() or flush() function of the Lua "
+          "script",
+          "{error}");
+}
+
+/**
  * @brief Copy a duration histogram of a SQL connection.
  */
 void set_histogram(HistogramDataPoint* p,
@@ -293,6 +323,7 @@ void add_broker_metrics(scope_writer& w, const broker_snapshot& s) {
     } else {
       add_event_counters(w, e.name, nullptr, e.events);
     }
+    add_module_metrics(w, e);
   }
 
   /* The datapoints of a metric are told apart by their attributes, not by

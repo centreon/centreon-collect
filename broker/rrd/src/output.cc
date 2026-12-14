@@ -253,6 +253,7 @@ int output<T>::write(std::shared_ptr<io::data> const& d) {
               break;
           }
           _backend.update(m.time(), v);
+          ++_updates;
         } else
           // Cache value.
           it->second.push_back(d);
@@ -317,6 +318,7 @@ int output<T>::write(std::shared_ptr<io::data> const& d) {
               break;
           }
           _backend.update(e->time, v);
+          ++_updates;
         } else
           // Cache value.
           it->second.push_back(d);
@@ -363,6 +365,7 @@ int output<T>::write(std::shared_ptr<io::data> const& d) {
               break;
           }
 	  _backend.update(s.time(), value);
+          ++_updates;
         } else
           // Cache value.
           it->second.push_back(d);
@@ -408,6 +411,7 @@ int output<T>::write(std::shared_ptr<io::data> const& d) {
               break;
           }
 	  _backend.update(e->time, value);
+          ++_updates;
         } else
           // Cache value.
           it->second.push_back(d);
@@ -542,6 +546,21 @@ int output<T>::write(std::shared_ptr<io::data> const& d) {
 }
 
 /**
+ * @brief Values written and files being rebuilt, read by the stats_exporter
+ * output. The failover calls it under the lock it holds to write, so it does
+ * not run with write(). Update errors are not counted here: write() throws
+ * them and the failover counts them as errors of the endpoint.
+ *
+ * @param tree the statistics of the endpoint
+ */
+template <typename T>
+void output<T>::statistics(nlohmann::json& tree) const {
+  tree["rrd_updates"] = _updates;
+  tree["rrd_rebuilds_pending"] =
+      static_cast<uint64_t>(_metrics_rebuild.size() + _status_rebuild.size());
+}
+
+/**
  * @brief Internal function called to read the protobuf RebuildMessage
  * when timeseries are received. It is here that RRD files are rebuilt.
  *
@@ -652,6 +671,7 @@ void output<T>::_rebuild_data(const RebuildMessage& rm) {
       SPDLOG_LOGGER_TRACE(_logger, "{} points added to file '{}'", query.size(),
                           path);
       _backend.update(query);
+      _updates += query.size();
 
     } else
       SPDLOG_LOGGER_TRACE(_logger, "Nothing to rebuild in '{}'", path);
@@ -693,5 +713,6 @@ void output<T>::_rebuild_data(const RebuildMessage& rm) {
     }
 
     _backend.update(status_query);
+    _updates += status_query.size();
   }
 }

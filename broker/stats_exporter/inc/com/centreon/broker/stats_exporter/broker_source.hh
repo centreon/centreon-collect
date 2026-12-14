@@ -83,6 +83,15 @@ struct endpoint_view {
   event_counters events;
   /* An acceptor only. */
   std::vector<client_view> clients;
+  /* Time the current stream of a connector was opened: the counters of the
+   * stream below start then. */
+  time_t stream_since = 0;
+  /* RRD output: values written, and files being rebuilt. */
+  std::optional<uint64_t> rrd_updates;
+  std::optional<uint64_t> rrd_rebuilds_pending;
+  /* Lua output: events given to the script, and failures of the script. */
+  std::optional<uint64_t> lua_events;
+  std::optional<uint64_t> lua_errors;
 };
 
 std::vector<endpoint_view> endpoints_from_stats(

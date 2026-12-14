@@ -117,6 +117,47 @@ BESE_TLS_EXPORT
     ${result}    Ctn Wait For Otlp Metric    process.uptime    timeout=30
     Should Be True    ${result}    Broker should export its uptime over TLS.
 
+BESE_RRD_BROKER
+    [Documentation]    Scenario: The stats_exporter output on central-rrd
+    ...    Given the central Broker sends its events to central-rrd, and both have a stats_exporter output
+    ...    When the stack is started
+    ...    Then the central Broker exports its RRD output connected, with the events it wrote
+    ...    And central-rrd exports its input from the central Broker connected, with the values written to RRD files
+    ...    And neither Broker counts the other as a poller
+    [Teardown]    Ctn Stop Stats Exporter Stack    only_central=${False}
+    Ctn Config Broker    rrd
+    Ctn Broker Config Add Item    rrd    bbdo_version    3.0.1
+    # The same transport whatever the variant of the run.
+    Ctn Config Broker Bbdo Output    central    bbdo_client    5670    tcp    localhost
+    Ctn Config Broker Bbdo Input    rrd    bbdo_server    5670    tcp
+    ${stats_output}    Catenate
+    ...    {"name": "robot-stats-rrd", "type": "stats_exporter", "endpoint": "${COLLECTOR}", "export_interval": "1"}
+    Ctn Broker Config Add Output    rrd    ${stats_output}
+    ${start}    Get Current Date
+    Ctn Start Broker
+    Ctn Start Engine
+    Ctn Wait For Engine To Be Ready    ${start}    ${2}
+    ${central_rrd}    Create Dictionary    centreon.broker.endpoint=centreon-broker-master-rrd
+    ${result}    Ctn Wait For Otlp Metric    centreon.broker.endpoint.connected    1    ${central_rrd}    60
+    Should Be True    ${result}    The RRD output of the central Broker should be exported connected.
+    ${written}    Create Dictionary    centreon.broker.endpoint=centreon-broker-master-rrd    direction=written
+    ${result}    Ctn Wait For Otlp Metric    centreon.broker.endpoint.events    ${None}    ${written}    30
+    ...    at_least=1
+    Should Be True    ${result}    The events written to central-rrd should be exported.
+    ${rrd_input}    Create Dictionary    centreon.broker.endpoint=central-rrd-master-input
+    ${result}    Ctn Wait For Otlp Metric    centreon.broker.endpoint.connected    1    ${rrd_input}    30
+    Should Be True    ${result}    central-rrd should export its input connected.
+    ${rrd_updates}    Create Dictionary    centreon.broker.endpoint=central-rrd-master-output
+    ${result}    Ctn Wait For Otlp Metric    centreon.broker.rrd.updates    ${None}    ${rrd_updates}    30
+    Should Be True    ${result}    central-rrd should export the values written to RRD files.
+    FOR    ${broker}    IN    central-broker-master    central-rrd-master
+        ${peer}    Create Dictionary    centreon.peer.name=${broker}
+        ${result}    Ctn Wait For Otlp Metric    centreon.poller.connected    ${None}    ${peer}    1
+        Should Not Be True    ${result}    ${broker} is a Broker of the same server, not a poller.
+        ${result}    Ctn Wait For Otlp Metric    centreon.poller.events.received    ${None}    ${peer}    1
+        Should Not Be True    ${result}    The events of ${broker} are not those of a poller.
+    END
+
 
 *** Keywords ***
 Ctn Config Stats Exporter Stack
@@ -132,6 +173,7 @@ Ctn Config Stats Exporter Stack
     Ctn Config BBDO3    ${2}    only_engine=${True}
     Ctn Broker Config Add Item    central    bbdo_version    3.0.1
     ${collector}    Ctn Start Otlp Collector    ${BROKER_LOG}/stats_exporter.jsonl
+    Set Test Variable    ${COLLECTOR}    ${collector}
     ${output}    Create Dictionary    name=robot-stats    type=stats_exporter    endpoint=${collector}
     ...    export_interval=1
     ${outputs}    Create List    ${output}
@@ -150,10 +192,11 @@ Ctn Start Stats Exporter Stack
     Ctn Wait For Engine To Be Ready    ${start}    ${2}
 
 Ctn Stop Stats Exporter Stack
+    [Arguments]    ${only_central}=${True}
     TRY
         ${engine_started}    Run Keyword And Return Status    Get Process Object    e0
         IF    ${engine_started}
-            Ctn Stop Engine Broker And Save Logs    only_central=${True}
+            Ctn Stop Engine Broker And Save Logs    only_central=${only_central}
         ELSE
             Ctn Save Logs If Failed
         END

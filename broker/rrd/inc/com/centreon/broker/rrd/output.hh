@@ -51,6 +51,8 @@ class output : public io::stream {
   const bool _write_metrics;
   const bool _write_status;
   T _backend;
+  /* Values written to RRD files since the creation of the stream. */
+  uint64_t _updates = 0;
 
   /* Loggers */
   std::shared_ptr<spdlog::logger> _logger;
@@ -85,6 +87,7 @@ class output : public io::stream {
   void update() override;
   int32_t write(std::shared_ptr<io::data> const& d) override;
   int32_t stop() override { return 0; }
+  void statistics(nlohmann::json& tree) const override;
 };
 
 }  // namespace rrd

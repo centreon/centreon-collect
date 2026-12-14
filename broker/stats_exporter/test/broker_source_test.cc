@@ -69,19 +69,32 @@ TEST(stats_exporter_endpoints_test, tree_without_name_is_ignored) {
   EXPECT_TRUE(endpoints_from_stats(stats).empty());
 }
 
-TEST(stats_exporter_endpoints_test, connector_counters) {
+TEST(stats_exporter_endpoints_test, connector_counters_and_module_stats) {
   std::vector<nlohmann::json> stats{{{"name", "central-rrd"},
                                      {"state", "connected"},
                                      {"created_at", 1000.0},
+                                     {"last_connection_success", 1100.0},
                                      {"events_read", 0},
                                      {"events_written", 4000},
-                                     {"errors", 2}}};
+                                     {"errors", 2},
+                                     {"rrd_updates", 3900},
+                                     {"rrd_rebuilds_pending", 1}},
+                                    {{"name", "notifications"},
+                                     {"state", "connected"},
+                                     {"lua_events", 90},
+                                     {"lua_errors", 4}}};
   auto e = endpoints_from_stats(stats);
-  ASSERT_EQ(e.size(), 1u);
+  ASSERT_EQ(e.size(), 2u);
   EXPECT_EQ(e[0].events.since, 1000);
-  EXPECT_EQ(e[0].events.read, 0u);
   EXPECT_EQ(e[0].events.written, 4000u);
   EXPECT_EQ(e[0].events.errors, 2u);
+  EXPECT_EQ(e[0].stream_since, 1100);
+  EXPECT_EQ(e[0].rrd_updates, 3900u);
+  EXPECT_EQ(e[0].rrd_rebuilds_pending, 1u);
+  EXPECT_FALSE(e[0].lua_events.has_value());
+  EXPECT_EQ(e[1].lua_events, 90u);
+  EXPECT_EQ(e[1].lua_errors, 4u);
+  EXPECT_FALSE(e[1].rrd_updates.has_value());
 }
 
 TEST(stats_exporter_endpoints_test, acceptor_clients_and_their_peer) {
