@@ -25,6 +25,21 @@
 namespace com::centreon::common::timeperiods {
 
 /**
+ * @brief The daemon's local timezone, resolved once.
+ *
+ * absl::LocalTimeZone() looks the TZ variable up and loads the zone on every
+ * call (about 50 ns), and it is the default of every timeperiod computation.
+ * Neither Engine nor Broker changes TZ while running (Engine refuses to change
+ * use_timezone on reload), so the first answer stays right.
+ *
+ * @return The local timezone.
+ */
+const absl::TimeZone& local_timezone() {
+  static const absl::TimeZone local = absl::LocalTimeZone();
+  return local;
+}
+
+/**
  * @brief Convert an engine timezone directive into an immutable absl::TimeZone.
  *
  * The returned zone is meant to be passed as the per-call timezone parameter of
@@ -40,7 +55,7 @@ namespace com::centreon::common::timeperiods {
  */
 absl::TimeZone string_to_timezone(const std::string& name) {
   if (name.empty())
-    return absl::LocalTimeZone();
+    return local_timezone();
 
   std::string_view bare = name;
   if (bare.front() == ':')
@@ -48,7 +63,7 @@ absl::TimeZone string_to_timezone(const std::string& name) {
   absl::TimeZone tz;
   if (absl::LoadTimeZone(bare, &tz))
     return tz;
-  return absl::LocalTimeZone();
+  return local_timezone();
 }
 
 }  // namespace com::centreon::common::timeperiods
