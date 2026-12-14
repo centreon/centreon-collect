@@ -20,6 +20,7 @@
 
 #include <fmt/chrono.h>
 
+#include "com/centreon/engine/bam_virtual_host.hh"
 #include "com/centreon/engine/broker.hh"
 #include "com/centreon/engine/checks/checker.hh"
 #include "com/centreon/engine/commands/forward.hh"
@@ -1175,8 +1176,8 @@ bool engine::host_exists(uint64_t host_id) noexcept {
  *  @return  The host id or 0.
  */
 uint64_t engine::get_host_id(const std::string& name) {
-  host_map::const_iterator found{host::hosts.find(name)};
-  return found != host::hosts.end() ? found->second->host_id() : 0u;
+  const std::shared_ptr<host> hst = host::find_host(name);
+  return hst ? hst->host_id() : 0u;
 }
 
 /**
@@ -3988,8 +3989,9 @@ void host::resolve(uint32_t& w, uint32_t& e) {
   } else {
     for (service_map_unsafe::iterator it{services.begin()}, end{services.end()};
          it != end; ++it) {
-      service_map::const_iterator found{service::services.find(it->first)};
-      if (found == service::services.end() || !found->second) {
+      std::shared_ptr<service> serv =
+          service::find_service(it->first.first, it->first.second);
+      if (!serv) {
         engine_logger(log_verification_error, basic)
             << "Error: Host '" << name() << "' has a service '"
             << it->first.second << "' that does not exist!";
@@ -3998,7 +4000,7 @@ void host::resolve(uint32_t& w, uint32_t& e) {
             it->first.second);
         ++errors;
       } else {
-        it->second = found->second.get();
+        it->second = serv.get();
       }
     }
   }
@@ -4147,13 +4149,9 @@ void host::_switch_all_services_to_unknown() {
 }
 
 /**
- * @brief Find a host by name.
- *
- * The BAM virtual host is named '_Module_BAM_<poller id>'. The Broker 'uid'
- * key overrides 'poller_id', so BAM may build its external commands with the
- * uid while the Engine configuration still names the host after 'poller_id',
- * or the reverse. When the exact name is not found, the BAM virtual host is
- * looked up again with the other id.
+ * @brief Find a host by name. When the exact name is not found and it is the
+ * BAM virtual host named with the other Broker id (see
+ * bam_virtual_host::other_name()), the host is looked up again with it.
  *
  * @param name Host name.
  *
@@ -4161,20 +4159,10 @@ void host::_switch_all_services_to_unknown() {
  */
 std::shared_ptr<host> host::find_host(const std::string_view& name) {
   auto search = hosts.find(name);
-  if (search != hosts.end()) {
-    return search->second;
-  }
-  if (!name.compare(0, 12, "_Module_BAM_")) {
-    uint64_t host_poller_id;
-    if (absl::SimpleAtoi(name.substr(12), &host_poller_id) && cbm &&
-        cbm->poller_id() != cbm->original_poller_id()) {
-      if (host_poller_id == cbm->poller_id()) {
-        search = hosts.find(
-            fmt::format("_Module_BAM_{}", cbm->original_poller_id()));
-      } else if (host_poller_id == cbm->original_poller_id()) {
-        search = hosts.find(fmt::format("_Module_BAM_{}", cbm->poller_id()));
-      }
-    }
+  if (search == hosts.end()) {
+    auto other = bam_virtual_host::other_name(name);
+    if (other)
+      search = hosts.find(other->get());
   }
   return search != hosts.end() ? search->second : std::shared_ptr<host>();
 }

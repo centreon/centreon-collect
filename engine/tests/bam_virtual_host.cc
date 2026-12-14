@@ -18,13 +18,18 @@
 
 #include <gtest/gtest.h>
 
-#include "cbmod_test.hh"
+#include "com/centreon/broker/neb/cbmod.hh"
+#include "com/centreon/engine/bam_virtual_host.hh"
+#include "com/centreon/engine/comment.hh"
 #include "com/centreon/engine/configuration/applier/command.hh"
 #include "com/centreon/engine/configuration/applier/host.hh"
 #include "com/centreon/engine/configuration/applier/service.hh"
 #include "com/centreon/engine/downtimes/downtime_manager.hh"
+#include "com/centreon/engine/downtimes/service_downtime.hh"
 #include "com/centreon/engine/events/loop.hh"
 #include "com/centreon/engine/host.hh"
+#include "com/centreon/engine/retention/applier/comment.hh"
+#include "com/centreon/engine/retention/applier/downtime.hh"
 #include "com/centreon/engine/service.hh"
 #include "common/engine_conf/command_helper.hh"
 #include "common/engine_conf/host_helper.hh"
@@ -33,29 +38,21 @@
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
-using com::centreon::broker::neb::cbmod_test;
+using com::centreon::broker::neb::cbmod;
 
 /* host::find_host() and service::find_service() resolve the BAM virtual host
- * '_Module_BAM_<id>' with either the Broker uid (cbm->poller_id()) or the
- * 'poller_id' key (cbm->original_poller_id()). */
+ * '_Module_BAM_<id>' with either the 'poller_id' key (1 here) or the Broker
+ * uid (1001 here). */
 class bam_virtual_host_test : public ::testing::Test {
- protected:
-  cbmod_test* _cbm = nullptr;
-
  public:
   void SetUp() override {
     init_config_state();
-    _cbm = dynamic_cast<cbmod_test*>(cbm.get());
-    ASSERT_NE(_cbm, nullptr);
-    _cbm->poller_id_value = 1001;
-    _cbm->original_poller_id_value = 1;
+    bam_virtual_host::set_poller_ids(1, 1001);
   }
 
   void TearDown() override {
-    if (_cbm) {
-      _cbm->poller_id_value = 1;
-      _cbm->original_poller_id_value = 1;
-    }
+    bam_virtual_host::set_poller_ids(0, 0);
+    comment::comments.clear();
     downtimes::downtime_manager::instance().clear_scheduled_downtimes();
     deinit_config_state();
     events::loop::instance().clear();
@@ -146,17 +143,225 @@ TEST_F(bam_virtual_host_test, other_names_are_not_resolved) {
   ASSERT_FALSE(service::find_service("_Module_BAM_1001", "ba_2"));
 }
 
-TEST_F(bam_virtual_host_test, no_cbmod_no_fallback) {
+TEST_F(bam_virtual_host_test, equal_ids_no_fallback) {
+  create_bam_host("_Module_BAM_1");
+  bam_virtual_host::set_poller_ids(1, 1);
+  ASSERT_FALSE(host::find_host("_Module_BAM_1001"));
+  ASSERT_FALSE(service::find_service("_Module_BAM_1001", "ba_1"));
+  ASSERT_TRUE(host::find_host("_Module_BAM_1"));
+}
+
+TEST_F(bam_virtual_host_test, fallback_without_cbmod) {
   create_bam_host("_Module_BAM_1");
   auto saved = std::move(cbm);
-  std::shared_ptr<host> hst = host::find_host("_Module_BAM_1001");
-  std::shared_ptr<service> svc =
-      service::find_service("_Module_BAM_1001", "ba_1");
-  bool exact_found = static_cast<bool>(host::find_host("_Module_BAM_1"));
+  bool host_found = static_cast<bool>(host::find_host("_Module_BAM_1001"));
+  bool service_found =
+      static_cast<bool>(service::find_service("_Module_BAM_1001", "ba_1"));
   cbm = std::move(saved);
-  ASSERT_FALSE(hst);
-  ASSERT_FALSE(svc);
-  ASSERT_TRUE(exact_found);
+  ASSERT_TRUE(host_found);
+  ASSERT_TRUE(service_found);
+}
+
+TEST_F(bam_virtual_host_test, get_host_id_uid_name) {
+  create_bam_host("_Module_BAM_1");
+  ASSERT_EQ(get_host_id("_Module_BAM_1"), 12u);
+  ASSERT_EQ(get_host_id("_Module_BAM_1001"), 12u);
+  ASSERT_EQ(get_host_id("_Module_BAM_7"), 0u);
+}
+
+TEST_F(bam_virtual_host_test, get_host_and_service_id_found) {
+  create_bam_host("_Module_BAM_1");
+  std::pair<uint64_t, uint64_t> expected{12, 25};
+  ASSERT_EQ(get_host_and_service_id("_Module_BAM_1", "ba_1"), expected);
+  ASSERT_EQ(get_host_and_service_id("_Module_BAM_1001", "ba_1"), expected);
+  ASSERT_EQ(get_service_id("_Module_BAM_1001", "ba_1"), 25u);
+}
+
+TEST_F(bam_virtual_host_test, get_host_and_service_id_unknown) {
+  create_bam_host("_Module_BAM_1");
+  std::pair<uint64_t, uint64_t> expected{0, 0};
+  ASSERT_EQ(get_host_and_service_id("_Module_BAM_7", "ba_1"), expected);
+  ASSERT_EQ(get_host_and_service_id("_Module_BAM_1", "ba_2"), expected);
+  ASSERT_EQ(get_service_id("unknown_host", "unknown_svc"), 0u);
+}
+
+/* The retention file names the BAM virtual host with the other id than the
+ * Engine configuration. */
+TEST_F(bam_virtual_host_test, retention_comments_uid_name) {
+  create_bam_host("_Module_BAM_1");
+  retention::list_comment lst;
+  for (auto type : {retention::comment::host, retention::comment::service}) {
+    auto obj = std::make_shared<retention::comment>(type);
+    obj->set("host_name", "_Module_BAM_1001");
+    if (type == retention::comment::service)
+      obj->set("service_description", "ba_1");
+    obj->set("author", "admin");
+    obj->set("comment_data", "bam");
+    obj->set("comment_id", type == retention::comment::host ? "1" : "2");
+    obj->set("entry_type", "1");
+    obj->set("persistent", "1");
+    lst.push_back(obj);
+  }
+  retention::applier::comment().apply(lst);
+
+  ASSERT_EQ(comment::comments.size(), 2u);
+  ASSERT_EQ(comment::comments[1]->get_host_id(), 12u);
+  ASSERT_EQ(comment::comments[1]->get_service_id(), 0u);
+  ASSERT_EQ(comment::comments[2]->get_host_id(), 12u);
+  ASSERT_EQ(comment::comments[2]->get_service_id(), 25u);
+}
+
+TEST_F(bam_virtual_host_test, retention_comment_unknown_host_ignored) {
+  create_bam_host("_Module_BAM_1");
+  auto obj = std::make_shared<retention::comment>(retention::comment::service);
+  obj->set("host_name", "_Module_BAM_7");
+  obj->set("service_description", "ba_1");
+  obj->set("comment_id", "1");
+  obj->set("entry_type", "1");
+  obj->set("persistent", "1");
+  retention::applier::comment().apply({obj});
+  ASSERT_TRUE(comment::comments.empty());
+}
+
+TEST_F(bam_virtual_host_test, retention_downtimes_poller_id_name) {
+  create_bam_host("_Module_BAM_1001");
+  time_t now = time(nullptr);
+  std::string start = std::to_string(now + 3600);
+  std::string end = std::to_string(now + 7200);
+  retention::list_downtime lst;
+  for (auto type : {retention::downtime::host, retention::downtime::service}) {
+    auto obj = std::make_shared<retention::downtime>(type);
+    obj->set("host_name", "_Module_BAM_1");
+    if (type == retention::downtime::service)
+      obj->set("service_description", "ba_1");
+    obj->set("author", "admin");
+    obj->set("comment", "bam");
+    obj->set("downtime_id", type == retention::downtime::host ? "1" : "2");
+    obj->set("start_time", start.c_str());
+    obj->set("end_time", end.c_str());
+    obj->set("duration", "3600");
+    obj->set("fixed", "1");
+    lst.push_back(obj);
+  }
+  retention::applier::downtime::apply(lst);
+
+  const auto& downtimes =
+      downtimes::downtime_manager::instance().get_scheduled_downtimes();
+  ASSERT_EQ(downtimes.size(), 2u);
+  for (const auto& [start_time, dt] : downtimes) {
+    ASSERT_EQ(dt->host_id(), 12u);
+    if (dt->get_type() == downtimes::downtime::service_downtime) {
+      ASSERT_EQ(std::static_pointer_cast<downtimes::service_downtime>(dt)
+                    ->service_id(),
+                25u);
+    }
+  }
+}
+
+TEST_F(bam_virtual_host_test, retention_downtime_unknown_service_ignored) {
+  create_bam_host("_Module_BAM_1");
+  time_t now = time(nullptr);
+  auto obj =
+      std::make_shared<retention::downtime>(retention::downtime::service);
+  obj->set("host_name", "_Module_BAM_1001");
+  obj->set("service_description", "ba_2");
+  obj->set("downtime_id", "1");
+  obj->set("start_time", std::to_string(now + 3600).c_str());
+  obj->set("end_time", std::to_string(now + 7200).c_str());
+  obj->set("duration", "3600");
+  obj->set("fixed", "1");
+  retention::applier::downtime::apply({obj});
+  ASSERT_TRUE(downtimes::downtime_manager::instance()
+                  .get_scheduled_downtimes()
+                  .empty());
+}
+
+/* Tests of bam_virtual_host and cbmod::read_poller_ids() alone: the ids are
+ * reset and the Broker configuration file removed even when a test fails. */
+class bam_virtual_host_ids_test : public ::testing::Test {
+ protected:
+  std::filesystem::path _broker_config;
+
+ public:
+  void SetUp() override {
+    _broker_config =
+        std::filesystem::temp_directory_path() /
+        fmt::format(
+            "bam_virtual_host_{}_{}.json",
+            ::testing::UnitTest::GetInstance()->current_test_info()->name(),
+            getpid());
+  }
+
+  void TearDown() override {
+    bam_virtual_host::set_poller_ids(0, 0);
+    std::filesystem::remove(_broker_config);
+  }
+
+  void write_broker_config(const std::string& ids) {
+    std::ofstream f(_broker_config);
+    f << R"({"centreonBroker": {"broker_id": 1, "broker_name": "test", )" << ids
+      << R"(, "poller_name": "test"}})";
+  }
+};
+
+TEST_F(bam_virtual_host_ids_test, other_name) {
+  bam_virtual_host::set_poller_ids(1, 1001);
+  auto from_poller_id = bam_virtual_host::other_name("_Module_BAM_1");
+  ASSERT_TRUE(from_poller_id);
+  ASSERT_EQ(from_poller_id->get(), "_Module_BAM_1001");
+  auto from_uid = bam_virtual_host::other_name("_Module_BAM_1001");
+  ASSERT_TRUE(from_uid);
+  ASSERT_EQ(from_uid->get(), "_Module_BAM_1");
+  ASSERT_FALSE(bam_virtual_host::other_name("_Module_BAM_7"));
+  ASSERT_FALSE(bam_virtual_host::other_name("_Module_BAM_"));
+  ASSERT_FALSE(bam_virtual_host::other_name("_Module_BAM_1x"));
+  ASSERT_FALSE(bam_virtual_host::other_name("host_1001"));
+}
+
+TEST_F(bam_virtual_host_ids_test, no_uid_no_fallback) {
+  bam_virtual_host::set_poller_ids(1, 0);
+  ASSERT_FALSE(bam_virtual_host::other_name("_Module_BAM_1"));
+  ASSERT_FALSE(bam_virtual_host::other_name("_Module_BAM_0"));
+}
+
+TEST_F(bam_virtual_host_ids_test, no_poller_id_no_fallback) {
+  bam_virtual_host::set_poller_ids(0, 1001);
+  ASSERT_FALSE(bam_virtual_host::other_name("_Module_BAM_1001"));
+  ASSERT_FALSE(bam_virtual_host::other_name("_Module_BAM_0"));
+}
+
+TEST_F(bam_virtual_host_ids_test, reset_removes_fallback) {
+  bam_virtual_host::set_poller_ids(1, 1001);
+  ASSERT_TRUE(bam_virtual_host::other_name("_Module_BAM_1"));
+  bam_virtual_host::set_poller_ids(1, 0);
+  ASSERT_FALSE(bam_virtual_host::other_name("_Module_BAM_1"));
+  ASSERT_FALSE(bam_virtual_host::other_name("_Module_BAM_1001"));
+}
+
+TEST_F(bam_virtual_host_ids_test, read_poller_ids_with_uid) {
+  write_broker_config(R"("poller_id": 2, "uid": 123456789012345678)");
+  std::pair<uint64_t, uint64_t> ids =
+      cbmod::read_poller_ids(_broker_config.string());
+  ASSERT_EQ(ids.first, 2u);
+  ASSERT_EQ(ids.second, 123456789012345678u);
+}
+
+TEST_F(bam_virtual_host_ids_test, read_poller_ids_without_uid) {
+  write_broker_config(R"("poller_id": 2)");
+  std::pair<uint64_t, uint64_t> ids =
+      cbmod::read_poller_ids(_broker_config.string());
+  ASSERT_EQ(ids.first, 2u);
+  ASSERT_EQ(ids.second, 0u);
+}
+
+TEST_F(bam_virtual_host_ids_test, read_poller_ids_invalid_file) {
+  {
+    std::ofstream f(_broker_config);
+    f << "{ not json";
+  }
+  ASSERT_THROW(cbmod::read_poller_ids(_broker_config.string()), std::exception);
+  ASSERT_THROW(cbmod::read_poller_ids(_broker_config.string() + ".missing"),
+               std::exception);
 }
 
 TEST_F(bam_virtual_host_test, delete_service_downtime_by_uid_name) {

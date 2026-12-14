@@ -396,8 +396,9 @@ TEST_F(RequestBuilderTest, absent_thresholds_emit_nothing) {
   /* No warn/crit in the perfdata: nothing to annotate. */
   ASSERT_TRUE(b.add_service_status(make_status("rta=250ms")));
   const auto* t = find_metric(b.peek(), "centreon.icmp.rtt.threshold");
-  if (t)
+  if (t) {
     EXPECT_EQ(t->gauge().data_points_size(), 0);
+  }
 }
 
 TEST_F(RequestBuilderTest, state_is_emitted_by_default) {
@@ -620,18 +621,17 @@ TEST_F(RequestBuilderTest, link_local_detection_parses_the_address) {
   auto store = std::make_shared<host_metadata_store>();
   AgentHostInfo info = make_host_info("m1");
   info.clear_ips();
-  for (const char* ip :
-       {"10.0.0.1", "fe8::1", "fec0::1", "169.2.0.1", "2001:db8::1",
-        "FE80::1", "febf::1", "fe80::1%eth0", "::ffff:169.254.1.1",
-        "169.254.0.1", "not-an-ip"})
+  for (const char* ip : {"10.0.0.1", "fe8::1", "fec0::1", "169.2.0.1",
+                         "2001:db8::1", "FE80::1", "febf::1", "fe80::1%eth0",
+                         "::ffff:169.254.1.1", "169.254.0.1", "not-an-ip"})
     info.add_ips(ip);
   store->set(info);
   request_builder b(conf, enricher, mapping, logger, store);
   ASSERT_TRUE(b.add_service_status(make_status("rta=1ms")));
-  EXPECT_EQ(resource_array_attr(b.peek().resource_metrics(0), "host.ip"),
-            (std::vector<std::string>{"10.0.0.1", "fe8::1", "fec0::1",
-                                      "169.2.0.1", "2001:db8::1",
-                                      "not-an-ip"}));
+  EXPECT_EQ(
+      resource_array_attr(b.peek().resource_metrics(0), "host.ip"),
+      (std::vector<std::string>{"10.0.0.1", "fe8::1", "fec0::1", "169.2.0.1",
+                                "2001:db8::1", "not-an-ip"}));
 }
 
 /* An older agent sends no machine id nor arch: nothing is emitted rather than

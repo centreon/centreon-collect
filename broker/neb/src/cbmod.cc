@@ -89,6 +89,21 @@ cbmod::cbmod()
   com::centreon::broker::config::applier::state::instance().apply(s, false);
 }
 
+/**
+ * @brief Read the poller ids from a Broker configuration file without
+ * applying it, so that Engine knows them before cbmod is created.
+ *
+ * @param config_file Broker configuration file.
+ *
+ * @return The pair {original_poller_id(), uid()}
+ */
+std::pair<uint64_t, uint64_t> cbmod::read_poller_ids(
+    const std::string& config_file) {
+  config::parser p;
+  config::state s{p.parse(config_file, true)};
+  return {s.original_poller_id(), s.uid()};
+}
+
 cbmod::~cbmod() noexcept {
   _neb_logger->debug("cbmod: destruction...");
   while (!_downtimes.empty()) {
