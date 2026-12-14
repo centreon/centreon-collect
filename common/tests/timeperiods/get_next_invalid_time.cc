@@ -158,3 +158,37 @@ TEST(GetNextInvalidTime, InsideCalendarDateExceptionReturnsRangeEnd) {
   EXPECT_EQ(next_invalid(tp, at(2024, 6, 24, 12, 0, 0)),
             at(2024, 6, 24, 17, 0, 0));
 }
+
+// An exception covering the day replaces the weekly schedule, as in
+// get_next_valid_time(): outside its timeranges the period is invalid, even if
+// the weekly range of that day contains preferred_time.
+TEST(GetNextInvalidTime, ExceptionOverridesWeeklyRange) {
+  timeperiod_creator creator;
+  timeperiod* tp = creator.new_timeperiod();
+  creator.new_timerange(0, 0, 24, 0, kMonday);
+  daterange* dr = creator.new_calendar_date(2024, 5, 24, 2024, 5, 24);
+  creator.new_timerange(8, 0, 10, 0, dr);
+  const time_t pref = at(2024, 6, 24, 12, 0, 0);
+  EXPECT_FALSE(tp->check_time_against_period(pref, utc()));
+  EXPECT_EQ(next_invalid(tp, pref), pref);
+  EXPECT_EQ(next_invalid(tp, at(2024, 6, 24, 9, 0, 0)),
+            at(2024, 6, 24, 10, 0, 0));
+}
+
+// The same period excluded from a 24x7 one: the 24x7 period is valid again
+// once the exception's range is over.
+TEST(GetNextInvalidTime, ExclusionWithExceptionEndsWithTheException) {
+  timeperiod_creator creator;
+  timeperiod* main = creator.new_timeperiod();
+  for (int day = 0; day < 7; ++day)
+    creator.new_timerange(0, 0, 24, 0, day);
+  creator.new_timeperiod();
+  creator.new_timerange(0, 0, 24, 0, kMonday);
+  daterange* dr = creator.new_calendar_date(2024, 5, 24, 2024, 5, 24);
+  creator.new_timerange(8, 0, 10, 0, dr);
+  creator.new_exclusion(creator.get_timeperiods_shared(), main);
+  EXPECT_EQ(main->get_next_valid_time(at(2024, 6, 24, 9, 0, 0), false, utc()),
+            at(2024, 6, 24, 10, 0, 0));
+  EXPECT_TRUE(
+      main->check_time_against_period(at(2024, 6, 24, 12, 0, 0), utc()));
+}

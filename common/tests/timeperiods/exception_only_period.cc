@@ -91,3 +91,46 @@ TEST(exception_only_period_test, skip_interval_wrapping_over_month_end) {
   EXPECT_EQ(every_two.get_next_valid_time(utc(2026, 1, 5, 12), true, tz),
             utc(2026, 1, 25, 0));
 }
+
+/* "february 29 - march 5" has no occurrence in 2026 nor 2027. It is not
+ * valid in January 2026 (none within a year: -1), and from March 2027 the next
+ * occurrence starts on February 29th 2028. */
+TEST(exception_only_period_test, start_day_missing_this_year) {
+  const timeperiod tp = make_period({{"february", "29 - march 5 00:00-24:00"}});
+  const absl::TimeZone tz = absl::UTCTimeZone();
+
+  EXPECT_EQ(tp.get_next_valid_time(utc(2026, 1, 15, 12), true, tz), (time_t)-1);
+  EXPECT_EQ(tp.get_next_valid_time(utc(2027, 3, 10, 12), true, tz),
+            utc(2028, 2, 29, 0));
+  EXPECT_EQ(tp.get_next_valid_time(utc(2028, 3, 2, 12), true, tz),
+            utc(2028, 3, 2, 12));
+}
+
+/* "day -1 - 2" goes from the last day of a month to the 2nd of the next one. */
+TEST(exception_only_period_test, last_day_to_day_of_next_month) {
+  const timeperiod tp = make_period({{"day", "-1 - 2 00:00-24:00"}});
+  const absl::TimeZone tz = absl::UTCTimeZone();
+
+  EXPECT_EQ(tp.get_next_valid_time(utc(2026, 1, 10, 12), true, tz),
+            utc(2026, 1, 31, 0));
+  EXPECT_EQ(tp.get_next_valid_time(utc(2026, 2, 2, 12), true, tz),
+            utc(2026, 2, 2, 12));
+  EXPECT_EQ(tp.get_next_valid_time(utc(2026, 2, 3, 12), true, tz),
+            utc(2026, 2, 28, 0));
+}
+
+/* "day -1" is the last day of the month only, and "day -3 - -1" the last three
+ * days. */
+TEST(exception_only_period_test, days_counted_from_the_end_of_the_month) {
+  const absl::TimeZone tz = absl::UTCTimeZone();
+
+  const timeperiod last = make_period({{"day", "-1 22:00-24:00"}});
+  EXPECT_EQ(last.get_next_valid_time(utc(2026, 1, 21, 3), true, tz),
+            utc(2026, 1, 31, 22));
+
+  const timeperiod last_three = make_period({{"day", "-3 - -1 09:00-10:00"}});
+  EXPECT_EQ(last_three.get_next_valid_time(utc(2026, 1, 20, 13), true, tz),
+            utc(2026, 1, 29, 9));
+  EXPECT_EQ(last_three.get_next_valid_time(utc(2026, 1, 30, 13), true, tz),
+            utc(2026, 1, 31, 9));
+}

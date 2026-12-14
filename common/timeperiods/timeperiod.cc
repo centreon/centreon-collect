@@ -426,14 +426,16 @@ static bool _daterange_month_date_to_time_t(daterange const& r,
         calculate_time_from_day_of_month(year, r.get_smon(), r.get_smday(), tz);
     end = calculate_time_from_day_of_month(year + (end_before_start ? 1 : 0),
                                            r.get_emon(), r.get_emday(), tz);
-    if (end != (time_t)-1) {
-      end = add_round_days_to_midnight(end, 1, tz);
-      if (ti.preferred_time < end)
-        found = true;
-    }
+    // A day that does not exist this year (february 29) is no occurrence:
+    // try the next year.
+    if (start == (time_t)-1 || end == (time_t)-1)
+      continue;
+    end = add_round_days_to_midnight(end, 1, tz);
+    if (ti.preferred_time < end)
+      found = true;
   }
 
-  return start < end;
+  return found && start < end;
 }
 
 /**
@@ -451,7 +453,10 @@ static bool _daterange_month_day_to_time_t(daterange const& r,
                                            time_t& start,
                                            time_t& end,
                                            const absl::TimeZone& tz) {
-  // Check if there is a month decay between start and end.
+  // Check if there is a month decay between start and end. A negative day
+  // counts from the end of the month: compare both days in the current month,
+  // so that "day -1 - 2" goes from the last day of a month to the 2nd of the
+  // next one and "day -1" stays the last day.
   bool decay;
   if (r.get_smday() >= 0) {
     if (r.get_emday() >= 0)
@@ -459,10 +464,15 @@ static bool _daterange_month_day_to_time_t(daterange const& r,
     else
       decay = false;
   } else {
-    if (r.get_emday() >= 0)
-      decay = (r.get_smday() > r.get_emday());
-    else
-      decay = true;
+    const int y = ti.preftime.tm_year + 1900;
+    const int m = ti.preftime.tm_mon + 1;
+    const int last_day = (absl::CivilDay(y, m + 1, 1) - 1).day();
+    auto day_in_month = [last_day](int monthday) {
+      if (monthday >= 0)
+        return monthday;
+      return (-monthday >= last_day) ? 1 : last_day + monthday + 1;
+    };
+    decay = day_in_month(r.get_smday()) > day_in_month(r.get_emday());
   }
 
   // To get an interval covering the preferred time, we need two check
@@ -855,43 +865,46 @@ time_t timeperiod::get_next_invalid_time(
   time_t earliest_time = (time_t)-1;
 
   // Browse date range exceptions: the end of the timerange covering
-  // preferred_time is when the period stops being valid.
+  // preferred_time is when the period stops being valid. As in
+  // get_next_valid_time(), the first type with an exception covering the day
+  // replaces the lower types and the weekly schedule for that day.
+  bool day_overridden = false;
   for (uint32_t daterange_type = 0;
-       (daterange_type < DATERANGE_TYPES) && ((time_t)-1 == earliest_time);
+       daterange_type < DATERANGE_TYPES && earliest_time == (time_t)-1 &&
+       !day_overridden;
        ++daterange_type) {
     for (auto& dr : exceptions[daterange_type]) {
-      if (earliest_time != (time_t)-1)
-        break;
       time_t daterange_start_time = (time_t)-1;
       time_t daterange_end_time = (time_t)-1;
-      if (_daterange_to_time_t(dr, daterange_type, &ti, daterange_start_time,
-                               daterange_end_time, tz) &&
-          ((preferred_time < daterange_end_time) ||
-           ((time_t)-1 == daterange_end_time))) {
-        time_t earliest_midnight = _earliest_midnight_in_daterange(
-            preferred_time, dr, daterange_start_time, daterange_end_time, tz);
-        if (earliest_midnight != (time_t)-1) {
-          struct tm midnight;
-          tm_from_time(earliest_midnight, tz, &midnight);
-          for (const auto& tr : dr.get_timerange()) {
-            time_t range_start = (time_t)-1;
-            time_t range_end = (time_t)-1;
-            if (_timerange_to_time_t(tr, &midnight, range_start, range_end,
-                                     tz) &&
-                (preferred_time >= range_start) &&
-                (preferred_time < range_end)) {
-              earliest_time = range_end;
-              break;
-            }
-          }
+      if (!_daterange_to_time_t(dr, daterange_type, &ti, daterange_start_time,
+                                daterange_end_time, tz) ||
+          (daterange_end_time != (time_t)-1 &&
+           preferred_time >= daterange_end_time))
+        continue;
+      // Only an exception active on the day of preferred_time matters.
+      if (_earliest_midnight_in_daterange(
+              preferred_time, dr, daterange_start_time, daterange_end_time,
+              tz) != ti.midnight)
+        continue;
+      day_overridden = true;
+      for (const auto& tr : dr.get_timerange()) {
+        time_t range_start = (time_t)-1;
+        time_t range_end = (time_t)-1;
+        if (_timerange_to_time_t(tr, &ti.preftime, range_start, range_end,
+                                 tz) &&
+            (preferred_time >= range_start) && (preferred_time < range_end)) {
+          earliest_time = range_end;
+          break;
         }
       }
+      if (earliest_time != (time_t)-1)
+        break;
     }
   }
 
   // Normal weekly schedule: only the day containing preferred_time can match a
   // fixed instant. ti.preftime is already that day's midnight.
-  if (earliest_time == (time_t)-1) {
+  if (earliest_time == (time_t)-1 && !day_overridden) {
     for (auto& tr : days[ti.preftime.tm_wday]) {
       time_t range_start = (time_t)-1;
       time_t range_end = (time_t)-1;
@@ -902,6 +915,11 @@ time_t timeperiod::get_next_invalid_time(
       }
     }
   }
+
+  // Not valid at preferred_time: it is the next invalid time, whatever the
+  // exclusions say.
+  if (earliest_time == (time_t)-1)
+    return preferred_time;
 
   // An exclusion that becomes valid within the current day and before the end
   // of the current window cuts it short. Mark this period in the chain while we
@@ -929,11 +947,9 @@ time_t timeperiod::get_next_invalid_time(
 
   if ((next_exclusion != (time_t)-1) &&
       (next_exclusion < add_round_days_to_midnight(ti.midnight, 1, tz)) &&
-      (((time_t)-1 == earliest_time) || (next_exclusion <= earliest_time)))
+      (next_exclusion <= earliest_time))
     return next_exclusion;
-  if (earliest_time != (time_t)-1)
-    return earliest_time;
-  return preferred_time;
+  return earliest_time;
 }
 
 /**
@@ -1243,6 +1259,8 @@ void timeperiod::resolve(const timeperiod_map& all,
           "not defined anywhere!",
           name, _name);
       errors++;
+      // Do not keep a pointer to a period a reload may have destroyed.
+      excluded = nullptr;
     } else {
       // Save the timeperiod pointer for later.
       excluded = found->second.get();
