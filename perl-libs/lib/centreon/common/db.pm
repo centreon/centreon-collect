@@ -36,6 +36,7 @@ package centreon::common::db;
 use strict;
 use warnings;
 use DBI;
+use centreon::common::mysqltls;
 
 sub new {
     my ($class, %options) = @_;
@@ -43,6 +44,7 @@ sub new {
       (
        logger => undef,
        db => undef,
+       dsn => undef,
        host => "localhost",
        user => undef,
        password => undef,
@@ -75,6 +77,17 @@ sub db {
         $self->{db} = shift;
     }
     return $self->{db};
+}
+
+# Getter/Setter DB DSN of DBD::mysql, without the "DBI:" prefix (mysql:host=...;dbname=...;mysql_ssl=1).
+# When it is set, it is used instead of the db, host and port.
+sub dsn {
+    my $self = shift;
+    if (@_) {
+        $self->{dsn} = shift;
+        $self->{tls_option_file} = undef;
+    }
+    return $self->{dsn};
 }
 
 # Getter/Setter DB host
@@ -185,7 +198,24 @@ sub connect {
     $connect_options = $options{connect_options} if (defined($options{connect_options}) && ref($options{connect_options}) eq "HASH");
     while (1) {
         $self->{port} = 3306 if (!defined($self->{port}) && $self->{type} eq 'mysql');
-        if ($self->{type} =~ /SQLite/i) {
+        my $error;
+        if (defined($self->{dsn})) {
+            # TLS without certificate verification may need another DSN, see centreon::common::mysqltls
+            my ($tls_status, $dsn, $option_file) = centreon::common::mysqltls::tls_dsn(dsn => $self->{dsn});
+            if ($tls_status == -1) {
+                $self->{instance} = undef;
+                $error = $dsn;
+            } else {
+                # the option file must stay while the connection is used: DBD::mysql reads it again if it reconnects
+                $self->{tls_option_file} = $option_file if (defined($option_file));
+                $self->{instance} = DBI->connect(
+                    "DBI:".$dsn,
+                    $self->{user},
+                    $self->{password},
+                    { "RaiseError" => 0, "PrintError" => 0, "AutoCommit" => 1, %{$connect_options} }
+                );
+            }
+        } elsif ($self->{type} =~ /SQLite/i) {
             $self->{instance} = DBI->connect(
                 "DBI:".$self->{type} 
                     .":".$self->{db},
@@ -209,7 +239,8 @@ sub connect {
         }
 
         my ($package, $filename, $line) = caller;
-        $logger->writeLogError("MySQL error : cannot connect to database " . $self->{db} . ": " . $DBI::errstr . " (caller: $package:$filename:$line)");
+        $error = $DBI::errstr if (!defined($error));
+        $logger->writeLogError("MySQL error : cannot connect to database " . (defined($self->{db}) ? $self->{db} : $self->{dsn}) . ": " . $error . " (caller: $package:$filename:$line)");
         if ($self->{force} == 0) {
             $status = -1;
             last;
