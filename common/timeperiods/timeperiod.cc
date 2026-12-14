@@ -1027,6 +1027,16 @@ time_t timeperiod::get_next_valid_time(
       break;
     }
 
+  // Without weekly schedule nor exception ("none"), no time is ever valid:
+  // skip the one-year scan.
+  if (!has_weekly &&
+      std::all_of(std::begin(exceptions), std::end(exceptions),
+                  [](const auto& list) { return list.empty(); })) {
+    time_t valid_time = notif_timeperiod ? (time_t)-1 : original_preferred_time;
+    _logger->trace("get_next_valid_time {} valid_time={}", _name, valid_time);
+    return valid_time;
+  }
+
   // Loop through the upcoming year a day at a time.
   time_t earliest_time = (time_t)-1;
   time_info ti;
