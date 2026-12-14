@@ -34,8 +34,6 @@ class timeperiod_helper : public message_helper {
   bool hook(std::string_view key, std::string_view value) override;
 };
 
-std::string daterange_to_str(const Daterange& dr);
-
 bool parse_timeranges(std::string_view text,
                       google::protobuf::RepeatedPtrField<Timerange>* out);
 
