@@ -478,6 +478,17 @@ class Runner:
         self.failed = 0
         self.tests_total = 0
         self.tests_failed = 0
+        # For each directory shown (by id), the played files under it, and for
+        # each finished file (by id), its outcome and its robot stats.
+        self.dir_files = {}
+        self.dir_nodes = {}
+        for n in nodes:
+            d = n.parent
+            while d is not None:
+                self.dir_files.setdefault(id(d), []).append(n)
+                self.dir_nodes[id(d)] = d
+                d = d.parent
+        self.outcomes = {}
 
     def ui(self, func, *args):
         GLib.idle_add(lambda: (func(*args), False)[1])
@@ -491,7 +502,54 @@ class Runner:
             for t in self._played_tests(n):
                 self.set_status(t, "pending", "st-pending")
             self.jobs.put(n)
+        for d in self.dir_nodes.values():
+            self._show_dir_summary(d)
         threading.Thread(target=self._main, daemon=True).start()
+
+    def _file_finished(self, node, outcome, stats):
+        """Records the outcome of a file ("ok", "fail", "error", "stopped" or
+        "cancelled") and updates the summaries of its directories."""
+        with self.lock:
+            self.outcomes[id(node)] = (outcome, stats)
+        d = node.parent
+        while d is not None:
+            self._show_dir_summary(d)
+            d = d.parent
+
+    def _show_dir_summary(self, d):
+        """The status of a directory: how many of its played files are done
+        and failed, then the result once they are all finished."""
+        files = self.dir_files[id(d)]
+        with self.lock:
+            finished = [self.outcomes[id(f)] for f in files if id(f) in self.outcomes]
+        total = len(files)
+        bad = sum(1 for o, _ in finished if o in ("fail", "error"))
+        stopped = sum(1 for o, _ in finished if o in ("stopped", "cancelled"))
+        stats = [s for _, s in finished if s]
+        tests = sum(sum(s) for s in stats)
+        tests_failed = sum(s[1] for s in stats)
+        files_word = "file" if total == 1 else "files"
+        if len(finished) < total:
+            text = f"{len(finished)}/{total} {files_word} done"
+            if bad:
+                text += f", {bad} failed"
+            css = "st-running"
+        elif stopped:
+            text = f"stopped: {total - stopped}/{total} {files_word} done, {bad} failed"
+            css = "st-fail" if bad else "st-pending"
+        elif bad:
+            text = f"{bad} failed / {total} {files_word}"
+            css = "st-fail"
+        else:
+            text = f"{total} {files_word} passed"
+            css = "st-ok"
+        if tests:
+            text += f" — {tests_failed} failed / {tests} tests" if tests_failed else f" — {tests} tests"
+        self.set_status(d, text, css)
+
+    def _dirs_not_started(self):
+        for d in self.dir_nodes.values():
+            self.set_status(d, "not started", "st-pending")
 
     def _run_logged(self, cmd, log_path, on_tick=None):
         """Runs cmd with its output in log_path and returns its exit code.
@@ -559,6 +617,7 @@ class Runner:
             return True
         for n in self.nodes:
             self.set_status(n, "not started", "st-pending")
+        self._dirs_not_started()
         self.ui(self.win.set_info, "init-proto.sh interrupted." if self.cancelled
                 else f"init-proto.sh failed, see {log}")
         return False
@@ -579,6 +638,7 @@ class Runner:
             return True
         for n in self.nodes:
             self.set_status(n, "not started", "st-pending")
+        self._dirs_not_started()
         if self.cancelled:
             self.ui(self.win.set_info, "Compilation interrupted.")
         else:
@@ -666,8 +726,10 @@ class Runner:
         for t in played:
             t.result_file = node.result_file
         self._show_test_results(node, robot_test_results(out_dir / "output.xml"))
+        stats = None
         if self.cancelled and rc != 0:
             self.set_status(node, "stopped", "st-error")
+            outcome = "stopped"
         else:
             # The exit code alone is ambiguous (127: 127 failed tests or
             # "command not found"?): output.xml tells whether robot ran.
@@ -675,12 +737,16 @@ class Runner:
             fails = stats[1] if stats else None
             if fails is None:
                 self.set_status(node, f"error: {describe_exit_code(rc)} ({rc})", "st-error")
+                outcome = "error"
             elif fails == 0 and rc == 0:
                 self.set_status(node, describe_stats(*stats), "st-ok")
+                outcome = "ok"
             elif fails == 0:
                 self.set_status(node, f"error: {describe_exit_code(rc)} ({rc})", "st-error")
+                outcome = "error"
             else:
                 self.set_status(node, describe_stats(*stats), "st-fail")
+                outcome = "fail"
             if stats:
                 with self.lock:
                     self.tests_total += sum(stats)
@@ -689,6 +755,7 @@ class Runner:
             self.done += 1
             if rc != 0:
                 self.failed += 1
+        self._file_finished(node, outcome, stats)
         self._progress()
 
     def cancel(self):
@@ -701,6 +768,7 @@ class Runner:
             self.set_status(n, "cancelled", "st-pending")
             for t in self._played_tests(n):
                 self.set_status(t, "cancelled", "st-pending")
+            self._file_finished(n, "cancelled", None)
         with self.lock:
             procs = list(self.procs.values())
         # run-robot.sh removes its containers on SIGTERM.
@@ -926,6 +994,11 @@ class LauncherWindow(Gtk.ApplicationWindow):
         for f in self.root.files():
             for n in (f, *f.kids):
                 n.status, n.status_class, n.result_file = "", "", None
+        dirs = [self.root]
+        while dirs:
+            d = dirs.pop()
+            d.status, d.status_class = "", ""
+            dirs.extend(k for k in d.kids if k.is_dir)
         db = "mariadb" if self.db_check.get_active() else "mysql"
         stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         compile_jobs = (int(self.compile_jobs.get_value())

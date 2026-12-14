@@ -29,7 +29,9 @@
 #include "com/centreon/broker/bam/service_book.hh"
 #include "com/centreon/broker/bbdo2_to_bbdo3.hh"
 #include "com/centreon/broker/config/applier/init.hh"
+#include "com/centreon/broker/config/applier/state.hh"
 #include "com/centreon/broker/neb/downtime.hh"
+#include "com/centreon/broker/neb/internal.hh"
 #include "com/centreon/broker/neb/service_status.hh"
 #include "common/log_v2/log_v2.hh"
 #include "test-visitor.hh"
@@ -277,15 +279,18 @@ class BamDowntimesReload : public ::testing::Test {
     config::applier::deinit();
   }
 
-  /* A worst BA inheriting the downtimes of one service KPI. `kpi_status`,
-   * and `kpi_downtimed` stand for the current state the reader finds in the
-   * database. */
-  std::unique_ptr<bam::configuration::state> make_state(short kpi_status,
-                                                        bool kpi_downtimed) {
+  /* A worst BA with one service KPI, inheriting its downtimes unless told
+   * otherwise. `kpi_status`, and `kpi_downtimed` stand for the current state
+   * the reader finds in the database. */
+  std::unique_ptr<bam::configuration::state> make_state(
+      short kpi_status,
+      bool kpi_downtimed,
+      bam::configuration::ba::downtime_behaviour dt_behaviour =
+          bam::configuration::ba::dt_inherit) {
     auto s = std::make_unique<bam::configuration::state>(_logger);
     bam::configuration::ba ba_cfg(1, "ba_1", "_Module_BAM_1",
                                   bam::configuration::ba::state_source_worst, 0,
-                                  0, bam::configuration::ba::dt_inherit);
+                                  0, dt_behaviour);
     ba_cfg.set_host_id(ba_host);
     ba_cfg.set_service_id(ba_service);
     s->get_bas().insert({1, ba_cfg});
@@ -294,6 +299,67 @@ class BamDowntimesReload : public ::testing::Test {
                                     false, 50, 100, 0, "service 1");
     s->get_kpis().insert({1, kpi_cfg});
     return s;
+  }
+
+  /* Two chained BAs: BA 1 ('worst', parent) has BA 2 as its only KPI, BA 2
+   * has the service as its only KPI, which removes 50 points when critical
+   * (useful when BA 2 is of type 'impact'). */
+  std::unique_ptr<bam::configuration::state> make_chain(
+      bam::configuration::ba::downtime_behaviour parent_dt,
+      bam::configuration::ba::state_source child_source,
+      bam::configuration::ba::downtime_behaviour child_dt,
+      double child_warning = 0,
+      double child_critical = 0) {
+    auto s = std::make_unique<bam::configuration::state>(_logger);
+    bam::configuration::ba parent(1, "ba_1", "_Module_BAM_1",
+                                  bam::configuration::ba::state_source_worst, 0,
+                                  0, parent_dt);
+    parent.set_host_id(ba_host);
+    parent.set_service_id(ba_service);
+    s->get_bas().insert({1, parent});
+    bam::configuration::ba child(2, "ba_2", "_Module_BAM_1", child_source,
+                                 child_warning, child_critical, child_dt);
+    child.set_host_id(ba_host);
+    child.set_service_id(ba_service + 1);
+    s->get_bas().insert({2, child});
+    s->get_kpis().insert(
+        {1, bam::configuration::kpi(1, 1, svc_host, svc_service, 2, 0, 0, 0, 0,
+                                    false, false, false, false, 0, 50, 0,
+                                    "service 1")});
+    s->get_kpis().insert(
+        {2, bam::configuration::kpi(2, 1, 0, 0, 1, 2, 0, 0, 0, false, false,
+                                    false, false, 0, 100, 0, "ba 2")});
+    return s;
+  }
+
+  /* An 'impact' BA with one service KPI removing 30 points when critical:
+   * OK at 100, WARNING at 70, CRITICAL at 40 (levels 80 and 60). */
+  std::unique_ptr<bam::configuration::state> make_impact(
+      bam::configuration::ba::downtime_behaviour dt_behaviour) {
+    auto s = std::make_unique<bam::configuration::state>(_logger);
+    bam::configuration::ba ba_cfg(1, "ba_1", "_Module_BAM_1",
+                                  bam::configuration::ba::state_source_impact,
+                                  80, 60, dt_behaviour);
+    ba_cfg.set_host_id(ba_host);
+    ba_cfg.set_service_id(ba_service);
+    s->get_bas().insert({1, ba_cfg});
+    s->get_kpis().insert(
+        {1, bam::configuration::kpi(1, 1, svc_host, svc_service, 1, 0, 0, 0, 0,
+                                    false, false, false, false, 0, 30, 0,
+                                    "service 1")});
+    return s;
+  }
+
+  /* The inherited downtime commands for `ba_id` written to the visitor since
+   * the event `from`: true to set it, false to remove it. */
+  std::vector<bool> idt_commands(uint32_t ba_id, size_t from) const {
+    std::vector<bool> retval;
+    const auto& events = _visitor->queue();
+    for (size_t i = from; i < events.size(); ++i)
+      if (events[i].typ == test_visitor::test_event::idt &&
+          events[i].ba_id == ba_id)
+        retval.push_back(events[i].in_downtime);
+    return retval;
   }
 };
 
@@ -321,4 +387,359 @@ TEST_F(BamDowntimesReload, ReloadKeepsKpiDowntimes) {
                  !events[i].in_downtime)
         << "the reload recreated the KPI and lost its long downtime";
   EXPECT_TRUE(_applier->find_ba(1)->in_downtime());
+}
+
+/* A reload keeps the BAs: a BA set to inherit the downtimes of its KPIs takes
+ * the new behaviour at once, without a restart of Broker (e2e "Inherit downtime
+ * with two chained BA"). Before, it kept ignoring downtimes. */
+TEST_F(BamDowntimesReload, ReloadStartsInheritingDowntimes) {
+  time_t now = time(nullptr);
+  _applier->apply(*make_state(0, false, bam::configuration::ba::dt_ignore));
+  auto& book = _applier->book_service();
+  book.update(status(svc_host, svc_service, 2, now - 100), _visitor.get());
+  ASSERT_FALSE(_applier->find_ba(1)->in_downtime()) << "precondition";
+
+  /* Reload, as monitoring_stream::update() does it (with a visitor for the
+   * modified BAs), then a downtime on the KPI. */
+  _applier->reload(*make_state(2, false), *_visitor);
+  size_t before_downtime = _visitor->queue().size();
+  book.update(pb_dt(1, svc_host, svc_service, now - 10), _visitor.get());
+
+  EXPECT_TRUE(_applier->find_ba(1)->in_downtime())
+      << "the BA should inherit the downtime of its KPI after the reload";
+  const auto& events = _visitor->queue();
+  bool command = false;
+  for (size_t i = before_downtime; i < events.size(); ++i)
+    command = command || (events[i].typ == test_visitor::test_event::idt &&
+                          events[i].in_downtime);
+  EXPECT_TRUE(command)
+      << "Engine should be asked to set the inherited downtime";
+}
+
+/* A BA set to inherit downtimes while its KPI is already in downtime inherits
+ * the downtime at the reload, not at the next change of the KPI. */
+TEST_F(BamDowntimesReload, ReloadInheritsARunningDowntime) {
+  time_t now = time(nullptr);
+  _applier->apply(*make_state(0, false, bam::configuration::ba::dt_ignore));
+  auto& book = _applier->book_service();
+  book.update(status(svc_host, svc_service, 2, now - 100), _visitor.get());
+  book.update(pb_dt(1, svc_host, svc_service, now - 90), _visitor.get());
+  ASSERT_FALSE(_applier->find_ba(1)->in_downtime()) << "precondition";
+
+  size_t before_reload = _visitor->queue().size();
+  _applier->reload(*make_state(2, true), *_visitor);
+
+  EXPECT_TRUE(_applier->find_ba(1)->in_downtime());
+  const auto& events = _visitor->queue();
+  bool command = false;
+  for (size_t i = before_reload; i < events.size(); ++i)
+    command = command || (events[i].typ == test_visitor::test_event::idt &&
+                          events[i].in_downtime);
+  EXPECT_TRUE(command)
+      << "Engine should be asked to set the inherited downtime";
+}
+
+/* A BA no longer inheriting downtimes loses its inherited downtime at the
+ * reload, and Engine is asked to remove it. */
+TEST_F(BamDowntimesReload, ReloadStopsInheritingDowntimes) {
+  time_t now = time(nullptr);
+  _applier->apply(*make_state(0, false));
+  auto& book = _applier->book_service();
+  book.update(status(svc_host, svc_service, 2, now - 100), _visitor.get());
+  book.update(pb_dt(1, svc_host, svc_service, now - 90), _visitor.get());
+  ASSERT_TRUE(_applier->find_ba(1)->in_downtime()) << "precondition";
+
+  size_t before_reload = _visitor->queue().size();
+  _applier->reload(*make_state(2, true, bam::configuration::ba::dt_ignore),
+                   *_visitor);
+
+  EXPECT_FALSE(_applier->find_ba(1)->in_downtime())
+      << "the BA should lose its inherited downtime after the reload";
+  const auto& events = _visitor->queue();
+  bool command = false;
+  for (size_t i = before_reload; i < events.size(); ++i)
+    command = command || (events[i].typ == test_visitor::test_event::idt &&
+                          !events[i].in_downtime);
+  EXPECT_TRUE(command)
+      << "Engine should be asked to remove the inherited downtime";
+}
+
+/* A change of levels makes a running BA change state: its parent publishes
+ * its new state at the reload, not at the next change of a KPI, in an event
+ * that starts at the reload. */
+TEST_F(BamDowntimesReload, ReloadOfLevelsUpdatesTheParentBa) {
+  time_t now = time(nullptr);
+  /* Level 50 of BA 2 is below its critical level 70. */
+  _applier->apply(*make_chain(bam::configuration::ba::dt_ignore,
+                              bam::configuration::ba::state_source_impact,
+                              bam::configuration::ba::dt_ignore, 80, 70));
+  auto& book = _applier->book_service();
+  book.update(status(svc_host, svc_service, 2, now - 100), _visitor.get());
+  ASSERT_EQ(_applier->find_ba(2)->get_state_hard(), bam::state_critical)
+      << "precondition";
+  ASSERT_EQ(_applier->find_ba(1)->get_state_hard(), bam::state_critical)
+      << "precondition";
+
+  /* Reload: level 50 is now above the warning level 40. */
+  size_t before_reload = _visitor->queue().size();
+  _applier->reload(*make_chain(bam::configuration::ba::dt_ignore,
+                               bam::configuration::ba::state_source_impact,
+                               bam::configuration::ba::dt_ignore, 40, 30),
+                   *_visitor);
+
+  EXPECT_EQ(_applier->find_ba(2)->get_state_hard(), bam::state_ok);
+  EXPECT_EQ(_applier->find_ba(1)->get_state_hard(), bam::state_ok)
+      << "the parent BA should follow the new state of its KPI BA";
+  bool parent_ok_event = false;
+  const auto& events = _visitor->queue();
+  for (size_t i = before_reload; i < events.size(); ++i)
+    if (events[i].typ == test_visitor::test_event::ba && events[i].ba_id == 1 &&
+        events[i].status == 0 && events[i].end_time == -1) {
+      parent_ok_event = true;
+      EXPECT_GE(events[i].start_time, now)
+          << "the new event of the parent BA should start at the reload";
+    }
+  EXPECT_TRUE(parent_ok_event)
+      << "the parent BA should publish its new state at the reload";
+}
+
+/* Scenario A of the review of MON-219701: BA 2 is in inherited downtime, its
+ * parent BA 1 starts inheriting at the reload. The KPIs attached again during
+ * the reload already compute BA 1 in downtime, silently: Engine must still be
+ * asked to set its downtime, once. */
+TEST_F(BamDowntimesReload, ReloadParentInheritsTheDowntimeOfItsChildBa) {
+  time_t now = time(nullptr);
+  _applier->apply(*make_chain(bam::configuration::ba::dt_ignore,
+                              bam::configuration::ba::state_source_worst,
+                              bam::configuration::ba::dt_inherit));
+  auto& book = _applier->book_service();
+  book.update(status(svc_host, svc_service, 2, now - 100), _visitor.get());
+  book.update(pb_dt(1, svc_host, svc_service, now - 90), _visitor.get());
+  ASSERT_TRUE(_applier->find_ba(2)->in_downtime()) << "precondition";
+  ASSERT_FALSE(_applier->find_ba(1)->in_downtime()) << "precondition";
+
+  size_t before_reload = _visitor->queue().size();
+  _applier->reload(*make_chain(bam::configuration::ba::dt_inherit,
+                               bam::configuration::ba::state_source_worst,
+                               bam::configuration::ba::dt_inherit),
+                   *_visitor);
+
+  EXPECT_TRUE(_applier->find_ba(1)->in_downtime());
+  EXPECT_EQ(idt_commands(1, before_reload), std::vector<bool>{true})
+      << "Engine should be asked once to set the inherited downtime of BA 1";
+  EXPECT_TRUE(idt_commands(2, before_reload).empty())
+      << "BA 2 keeps its inherited downtime, Engine already has it";
+}
+
+/* Scenario B of the review of MON-219701: BA 1 inherits the downtime of BA 2,
+ * critical and in inherited downtime; new levels make BA 2 OK at the reload.
+ * Both BAs lose their inherited downtime, and Engine is asked to remove them:
+ * the KPIs attached again during the reload removed them silently. */
+TEST_F(BamDowntimesReload, ReloadRemovesTheInheritedDowntimeOfTheParentBa) {
+  time_t now = time(nullptr);
+  _applier->apply(*make_chain(bam::configuration::ba::dt_inherit,
+                              bam::configuration::ba::state_source_impact,
+                              bam::configuration::ba::dt_inherit, 80, 70));
+  auto& book = _applier->book_service();
+  book.update(status(svc_host, svc_service, 2, now - 100), _visitor.get());
+  book.update(pb_dt(1, svc_host, svc_service, now - 90), _visitor.get());
+  ASSERT_TRUE(_applier->find_ba(2)->in_downtime()) << "precondition";
+  ASSERT_TRUE(_applier->find_ba(1)->in_downtime()) << "precondition";
+
+  size_t before_reload = _visitor->queue().size();
+  _applier->reload(*make_chain(bam::configuration::ba::dt_inherit,
+                               bam::configuration::ba::state_source_impact,
+                               bam::configuration::ba::dt_inherit, 40, 30),
+                   *_visitor);
+
+  EXPECT_FALSE(_applier->find_ba(2)->in_downtime());
+  EXPECT_FALSE(_applier->find_ba(1)->in_downtime());
+  EXPECT_EQ(idt_commands(1, before_reload), std::vector<bool>{false})
+      << "Engine should be asked to remove the inherited downtime of BA 1";
+  EXPECT_EQ(idt_commands(2, before_reload), std::vector<bool>{false})
+      << "Engine should be asked to remove the inherited downtime of BA 2";
+}
+
+/* A 'worst' BA ignoring the KPIs in downtime is OK with its only KPI critical
+ * and in downtime. Set to inherit downtimes, it is critical at once, and
+ * inherits the downtime: its computed state is not the one of the old
+ * behaviour. */
+TEST_F(BamDowntimesReload, ReloadFromIgnoreKpiComputesTheWorstBaAgain) {
+  time_t now = time(nullptr);
+  _applier->apply(*make_state(0, false, bam::configuration::ba::dt_ignore_kpi));
+  auto& book = _applier->book_service();
+  book.update(status(svc_host, svc_service, 2, now - 100), _visitor.get());
+  book.update(pb_dt(1, svc_host, svc_service, now - 90), _visitor.get());
+  ASSERT_EQ(_applier->find_ba(1)->get_state_hard(), bam::state_ok)
+      << "precondition";
+
+  size_t before_reload = _visitor->queue().size();
+  _applier->reload(*make_state(2, true), *_visitor);
+
+  EXPECT_EQ(_applier->find_ba(1)->get_state_hard(), bam::state_critical);
+  EXPECT_TRUE(_applier->find_ba(1)->in_downtime());
+  EXPECT_EQ(idt_commands(1, before_reload), std::vector<bool>{true});
+}
+
+/* An 'impact' BA computes its level by differences. Its KPI, critical and in
+ * downtime, was applied while the BA ignored the KPIs in downtime: the
+ * reload must apply it again with the new behaviour, or the end of the
+ * downtime would remove its points twice (level 40, CRITICAL). */
+TEST_F(BamDowntimesReload, ReloadToIgnoreKpiComputesTheImpactBaAgain) {
+  time_t now = time(nullptr);
+  _applier->apply(*make_impact(bam::configuration::ba::dt_ignore));
+  auto& book = _applier->book_service();
+  book.update(status(svc_host, svc_service, 2, now - 100), _visitor.get());
+  book.update(pb_dt(1, svc_host, svc_service, now - 90), _visitor.get());
+  ASSERT_EQ(_applier->find_ba(1)->get_state_hard(), bam::state_warning)
+      << "precondition: level 70";
+
+  _applier->reload(*make_impact(bam::configuration::ba::dt_ignore_kpi),
+                   *_visitor);
+  EXPECT_EQ(_applier->find_ba(1)->get_state_hard(), bam::state_ok)
+      << "the KPI in downtime is now ignored: level 100";
+
+  book.update(pb_dt(1, svc_host, svc_service, now - 90, now - 10),
+              _visitor.get());
+  EXPECT_EQ(_applier->find_ba(1)->get_state_hard(), bam::state_warning)
+      << "the end of the downtime removes the 30 points once: level 70";
+}
+
+/* The other way: the KPI was ignored, its points were never removed. */
+TEST_F(BamDowntimesReload, ReloadFromIgnoreKpiComputesTheImpactBaAgain) {
+  time_t now = time(nullptr);
+  _applier->apply(*make_impact(bam::configuration::ba::dt_ignore_kpi));
+  auto& book = _applier->book_service();
+  book.update(status(svc_host, svc_service, 2, now - 100), _visitor.get());
+  book.update(pb_dt(1, svc_host, svc_service, now - 90), _visitor.get());
+  ASSERT_EQ(_applier->find_ba(1)->get_state_hard(), bam::state_ok)
+      << "precondition: level 100";
+
+  _applier->reload(*make_impact(bam::configuration::ba::dt_ignore), *_visitor);
+  EXPECT_EQ(_applier->find_ba(1)->get_state_hard(), bam::state_warning)
+      << "the KPI in downtime is no longer ignored: level 70";
+
+  book.update(pb_dt(1, svc_host, svc_service, now - 90, now - 10),
+              _visitor.get());
+  EXPECT_EQ(_applier->find_ba(1)->get_state_hard(), bam::state_warning)
+      << "level 70 after the end of the downtime";
+}
+
+/* A BA whose type changes is created again, with the same id, from its last
+ * event in mod_bam: in downtime. Engine already has its inherited downtime, it
+ * must not be asked to set a second one. And the downtime of the event, that
+ * came from the inheritance, must not be taken as set on the BA: the BA leaves
+ * downtime with its KPI. */
+TEST_F(BamDowntimesReload, ReloadOfTheTypeOfABaSetsNoSecondDowntime) {
+  time_t now = time(nullptr);
+  _applier->apply(*make_state(0, false));
+  auto& book = _applier->book_service();
+  book.update(status(svc_host, svc_service, 2, now - 100), _visitor.get());
+  book.update(pb_dt(1, svc_host, svc_service, now - 90), _visitor.get());
+  ASSERT_TRUE(_applier->find_ba(1)->in_downtime()) << "precondition";
+
+  /* The new configuration, with the event the reader finds in mod_bam. */
+  auto s = make_state(2, true);
+  bam::configuration::ba best(1, "ba_1", "_Module_BAM_1",
+                              bam::configuration::ba::state_source_best, 0, 0,
+                              bam::configuration::ba::dt_inherit);
+  best.set_host_id(ba_host);
+  best.set_service_id(ba_service);
+  bam::pb_ba_event opened;
+  opened.mut_obj().set_ba_id(1);
+  opened.mut_obj().set_start_time(now - 90);
+  opened.mut_obj().set_status(com::centreon::broker::State::CRITICAL);
+  opened.mut_obj().set_in_downtime(true);
+  best.set_opened_event(opened);
+  s->get_bas()[1] = best;
+  size_t before_reload = _visitor->queue().size();
+  _applier->reload(*s, *_visitor);
+
+  EXPECT_EQ(_applier->find_ba(1)->get_state_source(),
+            bam::configuration::ba::state_source_best)
+      << "the BA should be created again";
+  EXPECT_TRUE(_applier->find_ba(1)->in_downtime());
+  EXPECT_TRUE(idt_commands(1, before_reload).empty())
+      << "Engine already has the inherited downtime of the BA";
+
+  /* The downtime of the KPI ends. */
+  size_t before_end = _visitor->queue().size();
+  book.update(pb_dt(1, svc_host, svc_service, now - 90, now - 10),
+              _visitor.get());
+  EXPECT_FALSE(_applier->find_ba(1)->in_downtime())
+      << "the BA should leave downtime with its KPI";
+  EXPECT_EQ(idt_commands(1, before_end), std::vector<bool>{false});
+}
+
+/* The same BA created again, while a downtime set by a user on its virtual
+ * service runs: the BA stays in downtime after the end of the downtime of its
+ * KPI. */
+TEST_F(BamDowntimesReload, ReloadOfTheTypeOfABaKeepsItsOwnDowntime) {
+  time_t now = time(nullptr);
+  _applier->apply(*make_state(0, false));
+  auto& book = _applier->book_service();
+  book.update(status(svc_host, svc_service, 2, now - 100), _visitor.get());
+  book.update(pb_dt(1, svc_host, svc_service, now - 90), _visitor.get());
+  book.update(pb_dt(2, ba_host, ba_service, now - 80), _visitor.get());
+  ASSERT_TRUE(_applier->find_ba(1)->in_downtime()) << "precondition";
+
+  auto s = make_state(2, true);
+  bam::configuration::ba best(1, "ba_1", "_Module_BAM_1",
+                              bam::configuration::ba::state_source_best, 0, 0,
+                              bam::configuration::ba::dt_inherit);
+  best.set_host_id(ba_host);
+  best.set_service_id(ba_service);
+  bam::pb_ba_event opened;
+  opened.mut_obj().set_ba_id(1);
+  opened.mut_obj().set_start_time(now - 90);
+  opened.mut_obj().set_status(com::centreon::broker::State::CRITICAL);
+  opened.mut_obj().set_in_downtime(true);
+  best.set_opened_event(opened);
+  s->get_bas()[1] = best;
+  _applier->reload(*s, *_visitor);
+
+  book.update(pb_dt(1, svc_host, svc_service, now - 90, now - 10),
+              _visitor.get());
+  EXPECT_TRUE(_applier->find_ba(1)->in_downtime())
+      << "the downtime set on the BA still runs";
+}
+
+/* The central Engine is stopped: the inherited downtime commands are
+ * suspended until it announces its downtimes again. A BA created by a reload
+ * meanwhile is suspended too. */
+TEST_F(BamDowntimesReload, ReloadWhileEngineIsStoppedSendsNoCommand) {
+  time_t now = time(nullptr);
+  _applier->apply(*make_state(0, false));
+  auto& book = _applier->book_service();
+  book.update(status(svc_host, svc_service, 2, now - 100), _visitor.get());
+  book.update(pb_dt(1, svc_host, svc_service, now - 90), _visitor.get());
+  ASSERT_TRUE(_applier->find_ba(1)->in_downtime()) << "precondition";
+
+  auto stopped = std::make_shared<neb::pb_instance>();
+  stopped->mut_obj().set_instance_id(
+      config::applier::state::instance().poller_id());
+  stopped->mut_obj().set_running(false);
+  book.update(stopped, _visitor.get());
+
+  /* Reload: a new BA 2, inheriting the downtimes of another service. */
+  auto s = make_state(2, true);
+  bam::configuration::ba other(2, "ba_2", "_Module_BAM_1",
+                               bam::configuration::ba::state_source_worst, 0, 0,
+                               bam::configuration::ba::dt_inherit);
+  other.set_host_id(ba_host);
+  other.set_service_id(ba_service + 1);
+  s->get_bas().insert({2, other});
+  s->get_kpis().insert(
+      {2, bam::configuration::kpi(2, 1, svc_host, svc_service + 1, 2, 0, 0, 0,
+                                  0, false, false, false, false, 50, 100, 0,
+                                  "service 2")});
+  size_t before_reload = _visitor->queue().size();
+  _applier->reload(*s, *_visitor);
+  /* Its service becomes critical and enters downtime. */
+  book.update(status(svc_host, svc_service + 1, 2, now - 5), _visitor.get());
+  book.update(pb_dt(3, svc_host, svc_service + 1, now - 4), _visitor.get());
+
+  EXPECT_TRUE(_applier->find_ba(2)->in_downtime());
+  EXPECT_TRUE(idt_commands(2, before_reload).empty())
+      << "no command while the central Engine is stopped";
 }

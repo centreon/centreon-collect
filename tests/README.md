@@ -138,24 +138,33 @@ Here is the list of the currently implemented tests:
       * Then the parent BA should be "critical"
       * When both child BAs are not impacting
       * Then the parent BA should be "ok"
-21. **BA_RATIO_NUMBER_BA_4_SERVICE**: With bbdo version 3.0.1, a BA of type 'ratio number' with 4 serv
-22. **BA_RATIO_NUMBER_BA_SERVICE**: With bbdo version 3.0.1, a BA of type 'ratio number' with 2 services and one ba with 1 service
-23. **BA_RATIO_PERCENT_BA_4_SERVICE**: With bbdo version 3.0.1, a BA of type 'ratio number' with 4 serv
-24. **BA_RATIO_PERCENT_BA_SERVICE**: With bbdo version 3.0.1, a BA of type 'ratio percent' with 2 serv an 1 ba with one service
-25. **BA_SERVICE_PNAME_AFTER_RELOAD**: Scenario: Verify that the parent_name of a BA service is not erased after a broker reload
+21. **BA_KPI_SERVICE_CHANGED**: Scenario: A service KPI is moved to another service, then Broker is reloaded
+      * Given a BA of type worst with one KPI on service_302
+      * And service_302 is CRITICAL, so the BA is CRITICAL
+      * When the KPI is modified to point to service_303, keeping its id
+      * And Broker is reloaded
+      * Then the BAM endpoint is kept and BAM reads its configuration again
+      * And the KPI of the BA is on service_303
+      * And the BA follows the states of service_303
+      * And service_302 no longer impacts the BA
+22. **BA_RATIO_NUMBER_BA_4_SERVICE**: With bbdo version 3.0.1, a BA of type 'ratio number' with 4 serv
+23. **BA_RATIO_NUMBER_BA_SERVICE**: With bbdo version 3.0.1, a BA of type 'ratio number' with 2 services and one ba with 1 service
+24. **BA_RATIO_PERCENT_BA_4_SERVICE**: With bbdo version 3.0.1, a BA of type 'ratio number' with 4 serv
+25. **BA_RATIO_PERCENT_BA_SERVICE**: With bbdo version 3.0.1, a BA of type 'ratio percent' with 2 serv an 1 ba with one service
+26. **BA_SERVICE_PNAME_AFTER_RELOAD**: Scenario: Verify that the parent_name of a BA service is not erased after a broker reload
       * Given a BA "test" of type "worst" with its service "host_16:service_302"
       * When I start broker and engine
       * Then the BA service "test" should have a status of 0 within 30 seconds
       * When I reload the broker
       * Then the database should still contain a BA service with name "test" and parent_name "_Module_BAM_1"
-26. **BEBAMDTOVL1**: Scenario: a short downtime ending inside a long one on a BA
+27. **BEBAMDTOVL1**: Scenario: a short downtime ending inside a long one on a BA
       * Given BBDO version 3.0.1 is running
       * And a BA of type 'worst' with one service is in critical state due to its service
       * And a fixed downtime of one hour is set on the BA
       * When a fixed downtime of 30 seconds is also set on the BA and ends
       * And the service of the BA becomes warning
       * Then the BA is still in downtime, in mod_bam and in its current reporting event
-27. **BEBAMDTOVL10**: Scenario: a BA stops inheriting downtimes while Engine is stopped
+28. **BEBAMDTOVL10**: Scenario: a BA stops inheriting downtimes while Engine is stopped
       * Given BBDO version 3.0.1 is running
       * And a BA of type 'worst' inheriting the downtime of its critical service
       * And a fixed downtime of one hour is set on the service
@@ -165,7 +174,7 @@ Here is the list of the currently implemented tests:
       * And Broker is restarted, then Engine is started again
       * Then BAM removes the inherited downtime that Engine kept
       * And the BA is not in downtime, in mod_bam and in its current reporting event
-28. **BEBAMDTOVL11**: Scenario: an Engine reload does not duplicate the inherited downtime of a BA
+29. **BEBAMDTOVL11**: Scenario: an Engine reload does not duplicate the inherited downtime of a BA
       * Given BBDO version 3.0.1 is running
       * And a BA of type 'worst' inheriting the downtime of its critical service
       * And a fixed downtime of one hour is set on the service
@@ -174,7 +183,7 @@ Here is the list of the currently implemented tests:
       * And the service of the BA becomes warning
       * Then the BA still has exactly one inherited downtime
       * And the BA is still in downtime, in mod_bam and in its reporting events
-29. **BEBAMDTOVL12**: Scenario: Engine crashes while a downtime of a service of a BA that inherits downtimes ends
+30. **BEBAMDTOVL12**: Scenario: Engine crashes while a downtime of a service of a BA that inherits downtimes ends
       * Given BBDO version 3.0.1 is running
       * And a BA of type 'worst' inheriting the downtimes of its two critical services
       * And a fixed downtime of one hour is set on one service
@@ -186,7 +195,7 @@ Here is the list of the currently implemented tests:
       * And the services of the BA become warning
       * Then the one hour downtime is still running
       * And the BA is not in downtime, in mod_bam and in its current reporting event
-30. **BEBAMDTOVL14**: Scenario: Broker is killed while a downtime of a service of a BA that inherits downtimes is removed
+31. **BEBAMDTOVL14**: Scenario: Broker is killed while a downtime of a service of a BA that inherits downtimes is removed
       * Given BBDO version 3.0.1 is running
       * And a BA of type 'worst' inheriting the downtimes of its two critical services
       * And a fixed downtime of one hour is set on both services
@@ -198,7 +207,7 @@ Here is the list of the currently implemented tests:
       * And the services of the BA become warning
       * Then the inherited downtime of the BA is not deleted
       * And the BA is still in downtime, in mod_bam and in its reporting events
-31. **BEBAMDTOVL16**: Scenario: Broker restarts while Engine is stopped, and a downtime of a service of a BA that inherits downtimes ends meanwhile
+32. **BEBAMDTOVL16**: Scenario: Broker restarts while Engine is stopped, and a downtime of a service of a BA that inherits downtimes ends meanwhile
       * Given BBDO version 3.0.1 is running
       * And a BA of type 'worst' inheriting the downtimes of its critical service
       * And a fixed downtime of 60 seconds is set on the service
@@ -209,7 +218,7 @@ Here is the list of the currently implemented tests:
       * And Engine is started again
       * Then BAM deletes the inherited downtime of the BA
       * And the BA is out of downtime, in mod_bam and in its current reporting event
-32. **BEBAMDTOVL2**: Scenario: a short downtime ending inside a long one on a service of a BA that inherits downtimes
+33. **BEBAMDTOVL2**: Scenario: a short downtime ending inside a long one on a service of a BA that inherits downtimes
       * Given BBDO version 3.0.1 is running
       * And a BA of type 'worst' inheriting the downtimes of its two critical services
       * And a fixed downtime of one hour is set on both services
@@ -218,7 +227,7 @@ Here is the list of the currently implemented tests:
       * And the services of the BA become warning
       * Then the inherited downtime of the BA is not deleted
       * And the BA is still in downtime, in mod_bam and in its current reporting event
-33. **BEBAMDTOVL3**: Scenario: Broker restarts during overlapping downtimes on a service of a BA that inherits downtimes
+34. **BEBAMDTOVL3**: Scenario: Broker restarts during overlapping downtimes on a service of a BA that inherits downtimes
       * Given BBDO version 3.0.1 is running
       * And a BA of type 'worst' inheriting the downtimes of its two critical services
       * And a fixed downtime of one hour is set on both services
@@ -229,7 +238,7 @@ Here is the list of the currently implemented tests:
       * And the services of the BA become warning
       * Then the inherited downtime of the BA is not deleted
       * And the BA is still in downtime, in mod_bam and in its current reporting event
-34. **BEBAMDTOVL4**: Scenario: the inherited downtime of a BA ends while a downtime set on the BA runs
+35. **BEBAMDTOVL4**: Scenario: the inherited downtime of a BA ends while a downtime set on the BA runs
       * Given BBDO version 3.0.1 is running
       * And a BA of type 'worst' inheriting the downtimes of its critical service
       * And a fixed downtime of one hour is set on the service
@@ -238,7 +247,7 @@ Here is the list of the currently implemented tests:
       * When the service becomes OK
       * Then BAM deletes the inherited downtime of the BA, and only this one
       * And the BA is still in downtime, in mod_bam and in its current reporting event
-35. **BEBAMDTOVL5**: Scenario: Broker restarts during overlapping downtimes on a BA
+36. **BEBAMDTOVL5**: Scenario: Broker restarts during overlapping downtimes on a BA
       * Given BBDO version 3.0.1 is running
       * And a BA of type 'worst' with one service is in critical state due to its service
       * And a fixed downtime of one hour is set on the BA
@@ -247,7 +256,7 @@ Here is the list of the currently implemented tests:
       * And the short downtime ends
       * And the service of the BA becomes warning
       * Then the BA is still in downtime, in mod_bam and in its current reporting event
-36. **BEBAMDTOVL6**: Scenario: Engine restarts, then Broker is reloaded, during overlapping downtimes on a service of a BA that inherits downtimes
+37. **BEBAMDTOVL6**: Scenario: Engine restarts, then Broker is reloaded, during overlapping downtimes on a service of a BA that inherits downtimes
       * Given BBDO version 3.0.1 is running
       * And a BA of type 'worst' inheriting the downtimes of its two critical services
       * And a fixed downtime of one hour is set on both services
@@ -259,7 +268,7 @@ Here is the list of the currently implemented tests:
       * And the services of the BA become warning
       * Then the BA still has one inherited downtime, not deleted nor duplicated
       * And the BA is still in downtime, in mod_bam and in its current reporting event
-37. **BEBAMDTOVL7**: Scenario: Broker is reloaded, then Engine restarts, during overlapping downtimes on a service of a BA that inherits downtimes
+38. **BEBAMDTOVL7**: Scenario: Broker is reloaded, then Engine restarts, during overlapping downtimes on a service of a BA that inherits downtimes
       * Given BBDO version 3.0.1 is running
       * And a BA of type 'worst' inheriting the downtimes of its two critical services
       * And a fixed downtime of one hour is set on both services
@@ -271,7 +280,7 @@ Here is the list of the currently implemented tests:
       * And the services of the BA become warning
       * Then the BA still has one inherited downtime, not deleted nor duplicated
       * And the BA is still in downtime, in mod_bam and in its current reporting event
-38. **BEBAMDTOVL8**: Scenario: a downtime of a service of a BA that inherits downtimes ends while Engine is stopped
+39. **BEBAMDTOVL8**: Scenario: a downtime of a service of a BA that inherits downtimes ends while Engine is stopped
       * Given BBDO version 3.0.1 is running
       * And a BA of type 'worst' inheriting the downtimes of its two critical services
       * And a fixed downtime of one hour is set on one service
@@ -282,7 +291,7 @@ Here is the list of the currently implemented tests:
       * And the services of the BA become warning
       * Then the BA has no downtime
       * And the BA is not in downtime, in mod_bam and in its current reporting event
-39. **BEBAMDTOVL9**: Scenario: a downtime set by a user on a BA survives an Engine restart
+40. **BEBAMDTOVL9**: Scenario: a downtime set by a user on a BA survives an Engine restart
       * Given BBDO version 3.0.1 is running
       * And a BA of type 'worst' with one service is in critical state due to its service
       * And a fixed downtime of one hour is set by a user on the BA
@@ -290,7 +299,7 @@ Here is the list of the currently implemented tests:
       * And the service of the BA becomes warning
       * Then the BA still has its downtime
       * And the BA is still in downtime, in mod_bam and in its reporting events
-40. **BEBAMDTOVLB2**: Scenario: a short downtime ending inside a long one on a service of a BA that inherits downtimes
+41. **BEBAMDTOVLB2**: Scenario: a short downtime ending inside a long one on a service of a BA that inherits downtimes
       * Given BBDO version 2 is running
       * And a BA of type 'worst' inheriting the downtimes of its two critical services
       * And a fixed downtime of one hour is set on both services
@@ -299,7 +308,7 @@ Here is the list of the currently implemented tests:
       * And the services of the BA become warning
       * Then the inherited downtime of the BA is not deleted
       * And the BA is still in downtime, in mod_bam and in its current reporting event
-41. **BEBAMDTOVLB6**: Scenario: Engine restarts, then Broker is reloaded, during overlapping downtimes on a service of a BA that inherits downtimes
+42. **BEBAMDTOVLB6**: Scenario: Engine restarts, then Broker is reloaded, during overlapping downtimes on a service of a BA that inherits downtimes
       * Given BBDO version 2 is running
       * And a BA of type 'worst' inheriting the downtimes of its two critical services
       * And a fixed downtime of one hour is set on both services
@@ -311,7 +320,7 @@ Here is the list of the currently implemented tests:
       * And the services of the BA become warning
       * Then the BA still has one inherited downtime, not deleted nor duplicated
       * And the BA is still in downtime, in mod_bam and in its current reporting event
-42. **BEBAMDTOVLB9**: Scenario: a downtime set by a user on a BA survives an Engine restart
+43. **BEBAMDTOVLB9**: Scenario: a downtime set by a user on a BA survives an Engine restart
       * Given BBDO version 2 is running
       * And a BA of type 'worst' with one service is in critical state due to its service
       * And a fixed downtime of one hour is set by a user on the BA
@@ -319,14 +328,14 @@ Here is the list of the currently implemented tests:
       * And the service of the BA becomes warning
       * Then the BA still has its downtime
       * And the BA is still in downtime, in mod_bam and in its reporting events
-43. **BEBAMIDT1**: 
+44. **BEBAMIDT1**: 
       * Given a BA of type 'worst' with one service is configured
       * And The BA is in critical state due to its service
       * When a downtime is set on this service
       * Then an inherited downtime is set to the BA
       * When the downtime is removed from the service
       * Then the inherited downtime is deleted from the BA
-44. **BEBAMIDT2**: 
+45. **BEBAMIDT2**: 
       * Given a BA of type 'worst' with one service is configured
       * And the BA is in critical state due to its service
       * And a downtime is set on this service
@@ -336,7 +345,36 @@ Here is the list of the currently implemented tests:
       * Then both downtimes are still present with no duplicates
       * When the downtime is removed from the service
       * Then the inherited downtime is deleted
-45. **BEBAMIDTU1**: 
+46. **BEBAMIDTCHAIN1**: Scenario: two existing BAs start inheriting downtimes after Broker reloads, and a downtime on the service is inherited by both BAs
+      * Given BBDO version 3.0.1 is running
+      * And two BAs 'ba-up' and 'ba-down' ignoring downtimes, with no KPI
+      * When service_314 becomes the KPI of 'ba-down', and 'ba-down' the KPI of 'ba-up'
+      * And both BAs are set to inherit the downtimes of their KPIs
+      * And Broker is reloaded several times, as an export of the configuration does
+      * And service_314 becomes critical
+      * Then both BAs become critical
+      * When a downtime is set on service_314
+      * Then service_314 is in downtime in the resources table
+      * And both BAs inherit a downtime
+47. **BEBAMIDTCHAIN2**: Scenario: a BA that starts inheriting downtimes after Broker reloads gets the downtime its KPI already has
+      * Given BBDO version 3.0.1 is running
+      * And service_314 is the KPI of 'ba-down', that inherits the downtimes of its KPIs
+      * And 'ba-down' is the KPI of 'ba-up', that ignores downtimes
+      * And service_314 is critical and in downtime, 'ba-down' has inherited this downtime
+      * When 'ba-up' is set to inherit the downtimes of its KPIs
+      * And Broker is reloaded, as an export of the configuration does
+      * Then 'ba-up' inherits the downtime of 'ba-down' without waiting for a change of its KPIs
+      * And 'ba-down' still has one downtime only
+48. **BEBAMIDTTYPE1**: Scenario: a BA in inherited downtime whose type changes at a reload of Broker leaves downtime with its KPI
+      * Given BBDO version 3.0.1 is running
+      * And service_314 is the KPI of 'ba-down', of type worst, that inherits the downtimes of its KPIs
+      * And service_314 is critical and in downtime, 'ba-down' has inherited this downtime
+      * When the type of 'ba-down' becomes best
+      * And Broker is reloaded, as an export of the configuration does
+      * Then 'ba-down' still has one downtime only
+      * When the downtime of service_314 is removed
+      * Then 'ba-down' is no longer in downtime
+49. **BEBAMIDTU1**: 
       * Given BBDO version 3.0.1 is running
       * And a BA of type 'worst' with one service is configured
       * And The BA is in critical state due to its service
@@ -344,7 +382,7 @@ Here is the list of the currently implemented tests:
       * Then an inherited downtime is set to the BA
       * When the downtime is removed from the service
       * Then the inherited downtime is deleted from the BA
-46. **BEBAMIDTU2**: 
+50. **BEBAMIDTU2**: 
       * Given BBDO version 3.0.1 is in use
       * And a 'worst' type BA with one service is configured
       * And The BA is in critical state due to its service
@@ -355,7 +393,7 @@ Here is the list of the currently implemented tests:
       * Then both downtimes are still present with no duplicates
       * When the downtime is removed from the service
       * Then the inherited downtime is deleted
-47. **BEBAMIDTU3**: 
+51. **BEBAMIDTU3**: 
       * Given BBDO version 3.0.1 is running
       * And the central Broker and the Engine Broker module have the poller_id 1 and the uid 1001
       * And the BAM virtual host of the Engine configuration is named '_Module_BAM_1'
@@ -364,9 +402,18 @@ Here is the list of the currently implemented tests:
       * Then BAM sends the inherited downtime to '_Module_BAM_1001' and Engine sets it on the BA
       * When the downtime is removed from the service
       * Then BAM deletes the inherited downtime on '_Module_BAM_1001' and Engine removes it from the BA
-48. **BEBAMIGNDT1**: A BA of type 'worst' with two services is configured. The downtime policy on this ba is "Ignore the indicator in the calculation". The BA is in critical state, because of the second critical service. Then we apply two downtimes on this last one. The BA state is ok because of the policy on indicators. A first downtime is cancelled, the BA is still OK, but when the second downtime is cancelled, the BA should be CRITICAL.
-49. **BEBAMIGNDT2**: A BA of type 'worst' with two services is configured. The downtime policy on this ba is "Ignore the indicator in the calculation". The BA is in critical state, because of the second critical service. Then we apply two downtimes on this last one. The BA state is ok because of the policy on indicators. The first downtime reaches its end, the BA is still OK, but when the second downtime reaches its end, the BA should be CRITICAL.
-50. **BEBAMIGNDTU1**: 
+52. **BEBAMIDTU4**: 
+      * Given BBDO version 3.0.1 is running
+      * And the Engine Broker module has the poller_id 1 and the uid 1001
+      * And the BAM virtual host of the Engine configuration is named '_Module_BAM_1'
+      * And the BAM virtual host has a downtime and the BA service ba_1 a persistent comment
+      * And Engine is stopped
+      * And the retention file names the BAM virtual host '_Module_BAM_1001'
+      * When Engine starts
+      * Then the downtime and the comment are restored on '_Module_BAM_1'
+53. **BEBAMIGNDT1**: A BA of type 'worst' with two services is configured. The downtime policy on this ba is "Ignore the indicator in the calculation". The BA is in critical state, because of the second critical service. Then we apply two downtimes on this last one. The BA state is ok because of the policy on indicators. A first downtime is cancelled, the BA is still OK, but when the second downtime is cancelled, the BA should be CRITICAL.
+54. **BEBAMIGNDT2**: A BA of type 'worst' with two services is configured. The downtime policy on this ba is "Ignore the indicator in the calculation". The BA is in critical state, because of the second critical service. Then we apply two downtimes on this last one. The BA state is ok because of the policy on indicators. The first downtime reaches its end, the BA is still OK, but when the second downtime reaches its end, the BA should be CRITICAL.
+55. **BEBAMIGNDTU1**: 
       * Given BBDO version 3.0.1 is running
       * And a BA of type 'worst' with two services is configured
       * And the downtime policy on this BA is "Ignore the indicator in the calculation"
@@ -378,7 +425,7 @@ Here is the list of the currently implemented tests:
       * Then the BA is still OK
       * When the second downtime is deleted
       * Then the BA is critical
-51. **BEBAMIGNDTU2**: 
+56. **BEBAMIGNDTU2**: 
       * Given BBDO version 3.0.1 is configured
       * And a BA of type "worst" with two services is set up
       * And the downtime policy on this BA is "Ignore the indicator in the calculation"
@@ -389,15 +436,15 @@ Here is the list of the currently implemented tests:
       * Then the BA state should still be OK
       * When the second downtime reaches its end
       * Then the BA should be in a critical state
-52. **BEPB_BA_DURATION_EVENT**: use of pb_ba_duration_event message.
-53. **BEPB_DIMENSION_BA_BV_RELATION_EVENT**: bbdo_version 3 use pb_dimension_ba_bv_relation_event message.
-54. **BEPB_DIMENSION_BA_EVENT**: bbdo_version 3 use pb_dimension_ba_event message.
-55. **BEPB_DIMENSION_BA_TIMEPERIOD_RELATION**: use of pb_dimension_ba_timeperiod_relation message.
-56. **BEPB_DIMENSION_BV_EVENT**: bbdo_version 3 use pb_dimension_bv_event message.
-57. **BEPB_DIMENSION_KPI_EVENT**: bbdo_version 3 use pb_dimension_kpi_event message.
-58. **BEPB_DIMENSION_TIMEPERIOD**: use of pb_dimension_timeperiod message.
-59. **BEPB_DIMENSION_TRUNCATE_TABLE**: use of pb_dimension_timeperiod message.
-60. **BEPB_KPI_STATUS**: bbdo_version 3 use kpi_status message.
+57. **BEPB_BA_DURATION_EVENT**: use of pb_ba_duration_event message.
+58. **BEPB_DIMENSION_BA_BV_RELATION_EVENT**: bbdo_version 3 use pb_dimension_ba_bv_relation_event message.
+59. **BEPB_DIMENSION_BA_EVENT**: bbdo_version 3 use pb_dimension_ba_event message.
+60. **BEPB_DIMENSION_BA_TIMEPERIOD_RELATION**: use of pb_dimension_ba_timeperiod_relation message.
+61. **BEPB_DIMENSION_BV_EVENT**: bbdo_version 3 use pb_dimension_bv_event message.
+62. **BEPB_DIMENSION_KPI_EVENT**: bbdo_version 3 use pb_dimension_kpi_event message.
+63. **BEPB_DIMENSION_TIMEPERIOD**: use of pb_dimension_timeperiod message.
+64. **BEPB_DIMENSION_TRUNCATE_TABLE**: use of pb_dimension_timeperiod message.
+65. **BEPB_KPI_STATUS**: bbdo_version 3 use kpi_status message.
 
 ### Broker
 1. **BBDO_300_3100**: 
@@ -1857,4 +1904,4 @@ Here is the list of the currently implemented tests:
 11. **BWVC6**: Broker is tuned with strange keys APP_SECRET and salt that are not base64 encoded.
 
 
-740 tests currently implemented.
+745 tests currently implemented.
