@@ -63,3 +63,42 @@ TEST(unresolved_exclusion_test, is_ignored) {
   EXPECT_EQ(tp->duration_intersect(utc(2024, 1, 1, 0), utc(2024, 1, 2, 0), tz),
             8u * 3600u);
 }
+
+/* A reload removes the excluded period: the pointer resolve() saved before
+ * must not survive, the exclusion is ignored. */
+TEST(unresolved_exclusion_test, removed_period_is_forgotten) {
+  cfg::Timeperiod proto;
+  proto.set_timeperiod_name("always");
+  proto.set_alias("always");
+  for (const char* day : {"monday", "tuesday", "wednesday", "thursday",
+                          "friday", "saturday", "sunday"})
+    ASSERT_TRUE(cfg::add_timeperiod_directive(proto, day, "00:00-24:00"));
+  proto.mutable_exclude()->add_data("night");
+  auto tp = std::make_shared<timeperiod>(proto);
+
+  cfg::Timeperiod night_proto;
+  night_proto.set_timeperiod_name("night");
+  night_proto.set_alias("night");
+  ASSERT_TRUE(
+      cfg::add_timeperiod_directive(night_proto, "monday", "00:00-06:00"));
+  auto night = std::make_shared<timeperiod>(night_proto);
+
+  ::timeperiod_map all{{tp->get_name(), tp}, {night->get_name(), night}};
+  uint32_t warnings = 0, errors = 0;
+  tp->resolve(all, warnings, errors);
+  EXPECT_EQ(errors, 0u);
+
+  /* 2024-01-01 is a Monday. */
+  const absl::TimeZone tz = absl::UTCTimeZone();
+  EXPECT_EQ(tp->get_next_valid_time(utc(2024, 1, 1, 1), true, tz),
+            utc(2024, 1, 1, 6));
+
+  all.erase(night->get_name());
+  night.reset();
+  EXPECT_THROW(tp->resolve(all, warnings, errors),
+               com::centreon::exceptions::msg_fmt);
+  ASSERT_EQ(tp->get_exclusions().size(), 1u);
+  EXPECT_EQ(tp->get_exclusions().begin()->second, nullptr);
+  EXPECT_EQ(tp->get_next_valid_time(utc(2024, 1, 1, 1), true, tz),
+            utc(2024, 1, 1, 1));
+}
