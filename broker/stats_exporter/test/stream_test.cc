@@ -130,7 +130,7 @@ TEST_F(stats_exporter_stream_test, instance_events_feed_the_export) {
   ASSERT_EQ(exporter->calls.size(), 1u);
   const auto& r = exporter->calls[0].request;
   EXPECT_EQ(value(r, "centreon.pollers", "state", "ok"), 1);
-  EXPECT_GE(value(r, "centreon.poller.heartbeat.age"), 0);
+  EXPECT_GT(value(r, "centreon.poller.heartbeat.last_received"), 0);
   EXPECT_EQ(value(r, "centreon.broker.muxer.queued_events"), 7);
   EXPECT_EQ(value(r, "centreon.broker.thread_pool.size"), 3);
 }

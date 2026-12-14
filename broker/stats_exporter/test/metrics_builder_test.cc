@@ -198,7 +198,6 @@ TEST_F(stats_exporter_metrics_builder_test, pollers_and_their_summary) {
 
   const absl::flat_hash_map<std::string, std::string> p2{
       {"centreon.poller.id", "2"}};
-  EXPECT_EQ(int_value("centreon.poller.heartbeat.age", p2), 20);
   EXPECT_EQ(int_value("centreon.poller.heartbeat.last_received", p2),
             k_now - 20);
   EXPECT_EQ(int_value("centreon.poller.running", p2), 1);
@@ -206,10 +205,10 @@ TEST_F(stats_exporter_metrics_builder_test, pollers_and_their_summary) {
   ASSERT_EQ(info.size(), 1u);
   EXPECT_EQ(attributes(info[0]->attributes())["centreon.engine.version"],
             "26.10.0");
-  EXPECT_TRUE(
-      points("centreon.poller.heartbeat.age", {{"centreon.poller.id", "3"}})
-          .empty())
-      << "no heartbeat received, no age";
+  EXPECT_TRUE(points("centreon.poller.heartbeat.last_received",
+                     {{"centreon.poller.id", "3"}})
+                  .empty())
+      << "no heartbeat received, no timestamp";
   EXPECT_TRUE(
       points("centreon.poller.info", {{"centreon.poller.id", "3"}}).empty())
       << "version unknown, no info";

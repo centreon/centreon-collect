@@ -30,8 +30,8 @@ BESE_POLLERS_OK
         Should Be True    ${result}    ${name} should be exported running.
         ${result}    Ctn Wait For Otlp Metric    centreon.poller.info    1    ${poller}    30
         Should Be True    ${result}    ${name} should be exported with its Engine version.
-        ${result}    Ctn Wait For Otlp Metric    centreon.poller.heartbeat.age    ${None}    ${poller}    60
-        Should Be True    ${result}    ${name} should be exported with the age of its last heartbeat.
+        ${result}    Ctn Wait For Otlp Metric    centreon.poller.heartbeat.last_received    ${None}    ${poller}    60
+        Should Be True    ${result}    ${name} should be exported with the time of its last heartbeat.
     END
     ${result}    Ctn Wait For Otlp Metric    process.uptime    timeout=30
     Should Be True    ${result}    Broker should export its uptime.
