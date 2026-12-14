@@ -1,6 +1,6 @@
 # Database connection with TLS without certificate verification
 
-Functions of `gorgone::class::db` and `gorgone::class::mysqltls` used to connect to the database when the DSN has
+Functions of `gorgone::class::db` and `centreon::common::mysqltls` used to connect to the database when the DSN has
 `mysql_ssl=1` without `mysql_ssl_verify_server_cert=1` and without `mysql_ssl_optional=1`.
 
 The connection is encrypted but the server certificate is not verified, and it is refused if the database server does
@@ -16,14 +16,14 @@ See [configuration](configuration.md#database) for the DSN options.
 flowchart TD
     A["query() / do()"] -->|"no connection yet"| B["connect()"]
     B --> D["tls_dsn(dsn)"]
-    D --> E["parse_mysql_dsn()"]
+    D --> E["parse_dsn()"]
     E --> F{"mysql_ssl=1, without verify_server_cert<br/>and without mysql_ssl_optional?"}
     F -->|"no: other mode"| G0["returns the DSN unchanged<br/>see the other connection diagrams"]
-    F -->|yes| LIB["mysql_client_library()<br/>DBI->install_driver, reads /proc/self/maps"]
+    F -->|yes| LIB["client_library()<br/>DBI->install_driver, reads /proc/self/maps"]
     LIB --> L{"client library loaded<br/>by DBD::mysql"}
     L -->|"not found"| X0["error: cannot find the MySQL client library"]
     L -->|"libmysqlclient (EL)"| G1["returns the DSN unchanged"]
-    L -->|"MariaDB Connector/C (Debian)"| H["parse_mysql_host()"]
+    L -->|"MariaDB Connector/C (Debian)"| H["parse_host()"]
     H --> HC{"host understood?"}
     HC -->|no| X4["error: cannot read the host of the DSN"]
     HC -->|yes| S{"Unix socket?<br/>no host, localhost or mysql_socket"}

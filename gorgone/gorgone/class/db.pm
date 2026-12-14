@@ -23,8 +23,7 @@ package gorgone::class::db;
 use strict;
 use warnings;
 use DBI;
-use File::Temp;
-use gorgone::class::mysqltls;
+use centreon::common::mysqltls;
 
 BEGIN {
     if (-f "/etc/redhat-release" && open(my $fic, "/etc/redhat-release")) {
@@ -255,116 +254,15 @@ sub kill {
     }
 }
 
-# MySQL client library DBD::mysql is built against: 'mariadb' (MariaDB Connector/C, Debian) or
-# 'mysql' (libmysqlclient, EL). DBD::mysql 4.x cannot tell it before a connection, so look at the
-# library loaded in the process.
-sub mysql_client_library {
-    my ($self) = @_;
-
-    DBI->install_driver('mysql');
-    open(my $fh, '<', '/proc/self/maps') or return undef;
-    my $library;
-    while (my $line = <$fh>) {
-        if ($line =~ m{/libmariadb[^/]*$}) {
-            $library = 'mariadb';
-            last;
-        }
-        if ($line =~ m{/libmysqlclient[^/]*$}) {
-            $library = 'mysql';
-            last;
-        }
-    }
-    close($fh);
-    return $library;
-}
-
-# Attributes of a DBD::mysql DSN without the "mysql:" prefix, in the syntax documented by DBD::mysql
-# (https://metacpan.org/pod/DBD::mysql#connect): name=value attributes separated by ";", a database name
-# alone, "database" or its aliases "db" and "dbname", "host" or its alias "hostname".
-# Returns a hash reference.
-sub parse_mysql_dsn {
-    my ($dsn) = @_;
-
-    my %attributes;
-    foreach my $attribute (split(/;/, $dsn)) {
-        next if ($attribute eq '');
-        if ($attribute !~ /^([^=]*)=(.*)$/) {
-            $attributes{database} = $attribute;
-            next;
-        }
-        my ($name, $value) = ($1, $2);
-        $name = 'database' if ($name eq 'db' || $name eq 'dbname');
-        $name = 'host' if ($name eq 'hostname');
-        $attributes{$name} = $value;
-    }
-    return \%attributes;
-}
-
-# Host and port of a DBD::mysql DSN host attribute: "name", "name:port", "[IPv6]" or "[IPv6]:port"
-# (documented by DBD::mysql), or "name:port=port" (written by the Centreon installation).
-# Returns (host, port) with an undefined port when not given, or an empty list if the host is not understood.
-sub parse_mysql_host {
-    my ($host) = @_;
-
-    return ($1, $2) if ($host =~ /^\[([0-9a-fA-F:.]+)\](?::(?:port=)?(\d+))?$/);
-    return ($1, $2) if ($host =~ /^([^:\[\]]+)(?::(?:port=)?(\d+))?$/);
-    return ();
-}
-
-# TLS without certificate verification: mysql_ssl=1 without mysql_ssl_verify_server_cert=1.
-# Built against MariaDB Connector/C, DBD::mysql cannot enforce TLS without verifying the certificate on a
-# TCP connection (4.053 fails, 4.055 verifies it). So the
-# fingerprint of the server certificate is read first, which also refuses a server without TLS before any
-# credential is sent, and pinned with the Connector/C tls-fp option: the connection is then encrypted, and
-# stops before the authentication if the server presents another certificate.
-# libmysqlclient enforces TLS without verification by itself (ssl-mode REQUIRED): the DSN is not changed.
+# DSN to connect with when TLS is enabled without certificate verification (see centreon::common::mysqltls).
+# The option file it may create is kept in the object, as DBD::mysql reads it again if it reconnects.
 # Returns (0, dsn to use) or (-1, error).
 sub tls_dsn {
     my ($self, %options) = @_;
 
-    my ($dsn) = $options{dsn} =~ /^mysql:(.*)$/i;
-    return (0, $options{dsn}) if (!defined($dsn));
-    my %attributes = %{parse_mysql_dsn($dsn)};
-    return (0, $options{dsn})
-        if (!$attributes{mysql_ssl} || $attributes{mysql_ssl_verify_server_cert} || $attributes{mysql_ssl_optional});
-
-    my $library = $self->mysql_client_library();
-    return (0, $options{dsn}) if (defined($library) && $library eq 'mysql');
-    return (-1, 'cannot find the MySQL client library used by DBD::mysql') if (!defined($library));
-
-    # Unix socket (no host or localhost): DBD::mysql 4.055 enforces TLS without verifying the certificate by itself
-    my ($host, $port) = defined($attributes{host}) && $attributes{host} ne '' ? parse_mysql_host($attributes{host}) : ('');
-    return (-1, "cannot read the host of the DSN '$attributes{host}'") if (!defined($host));
-    return (0, $options{dsn}) if ($host eq '' || $host eq 'localhost' || defined($attributes{mysql_socket}));
-    $port = $attributes{port} if (defined($attributes{port}) && $attributes{port} ne '');
-    $attributes{host} = $host;
-    $attributes{port} = $port if (defined($port));
-
-    my ($status, $fingerprint) = gorgone::class::mysqltls::get_server_fingerprint(
-        host => $host,
-        port => $port,
-        timeout => $attributes{mysql_connect_timeout}
-    );
-    return (-1, $fingerprint) if ($status == -1);
-
-    if (defined($attributes{mysql_read_default_file}) || defined($attributes{mysql_read_default_group})) {
-        return (-1, 'mysql_read_default_file and mysql_read_default_group cannot be used with TLS without certificate verification');
-    }
-
-    # The option file stays while the connection is used, DBD::mysql reads it again if it reconnects.
-    $self->{tls_option_file} = File::Temp->new(TEMPLATE => 'gorgone-db-tls-XXXXXX', TMPDIR => 1);
-    my $content = "[gorgone]\ntls-fp=$fingerprint\n";
-    $content .= "ssl-cert=$attributes{mysql_ssl_client_cert}\n" if (defined($attributes{mysql_ssl_client_cert}));
-    $content .= "ssl-key=$attributes{mysql_ssl_client_key}\n" if (defined($attributes{mysql_ssl_client_key}));
-    $content .= "ssl-cipher=$attributes{mysql_ssl_cipher}\n" if (defined($attributes{mysql_ssl_cipher}));
-    print {$self->{tls_option_file}} $content;
-    $self->{tls_option_file}->flush();
-
-    # DBD::mysql only uses the mysql_ssl* attributes with mysql_ssl=1, which must not be set here
-    $attributes{host} = '[' . $host . ']' if ($host =~ /:/);
-    my @dsn = map { "$_=$attributes{$_}" } grep { !/^mysql_ssl/ } sort keys %attributes;
-    push @dsn, 'mysql_read_default_file=' . $self->{tls_option_file}->filename, 'mysql_read_default_group=gorgone';
-    return (0, 'mysql:' . join(';', @dsn));
+    my ($status, $dsn, $option_file) = centreon::common::mysqltls::tls_dsn(%options);
+    $self->{tls_option_file} = $option_file if (defined($option_file));
+    return ($status, $dsn);
 }
 
 # Connection initializer

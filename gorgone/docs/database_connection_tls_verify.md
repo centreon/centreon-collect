@@ -1,6 +1,6 @@
 # Database connection with TLS and certificate verification
 
-Functions of `gorgone::class::db` used to connect to the database when the DSN has
+Functions of `gorgone::class::db` and `centreon::common::mysqltls` used to connect to the database when the DSN has
 `mysql_ssl=1;mysql_ssl_ca_file=...;mysql_ssl_verify_server_cert=1`.
 The DSN is not changed by gorgone: DBD::mysql and the client library verify the certificate.
 
@@ -10,7 +10,7 @@ See [configuration](configuration.md#database) for the DSN options.
 flowchart TD
     A["query() / do()"] -->|"no connection yet"| B["connect()"]
     B --> D["tls_dsn(dsn)"]
-    D --> E["parse_mysql_dsn()"]
+    D --> E["parse_dsn()"]
     E --> F{"mysql_ssl=1 and<br/>mysql_ssl_verify_server_cert=1?"}
     F -->|yes| G["returns the DSN unchanged<br/>no fingerprint probe"]
     G --> H["DBI->connect('DBI:' . dsn, user, password, ...)"]

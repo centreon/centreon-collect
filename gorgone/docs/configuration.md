@@ -104,7 +104,7 @@ configuration:
 
 #### Connection flow
 
-Functions of `gorgone::class::db` used to connect to the database:
+Functions of `gorgone::class::db` and `centreon::common::mysqltls` used to connect to the database:
 
 - [connection without TLS](database_connection_no_tls.md)
 - [connection with TLS without certificate verification](database_connection_tls_no_verify.md)
