@@ -116,7 +116,7 @@ bool is_client(const nlohmann::json::const_iterator& it) {
  * stats::get_endpoint_stats.
  *
  * A connector (failover) is connected when its state is "connected"; it gives
- * its counters. An acceptor is
+ * its counters, and the statistics of its stream (RRD, Lua). An acceptor is
  * "listening" and gives the tree of each client (feeder) under the client
  * name, with the peer the BBDO stream negotiated: it is connected when one of
  * them is.
@@ -157,6 +157,12 @@ com::centreon::broker::stats_exporter::endpoints_from_stats(
     } else {
       v.connected = state == "connected";
       v.events = get_events(tree);
+      v.stream_since =
+          static_cast<time_t>(tree.value("last_connection_success", 0.0));
+      v.rrd_updates = get_counter(tree, "rrd_updates");
+      v.rrd_rebuilds_pending = get_counter(tree, "rrd_rebuilds_pending");
+      v.lua_events = get_counter(tree, "lua_events");
+      v.lua_errors = get_counter(tree, "lua_errors");
     }
   }
   return retval;

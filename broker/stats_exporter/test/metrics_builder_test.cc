@@ -226,6 +226,36 @@ TEST_F(stats_exporter_metrics_builder_test, acceptor_counts_per_client) {
       1);
 }
 
+TEST_F(stats_exporter_metrics_builder_test, rrd_and_lua_outputs) {
+  endpoint_view rrd;
+  rrd.name = "central-rrd";
+  rrd.stream_since = k_now - 50;
+  rrd.rrd_updates = 4000;
+  rrd.rrd_rebuilds_pending = 2;
+  endpoint_view lua;
+  lua.name = "notifications";
+  lua.stream_since = k_now - 40;
+  lua.lua_events = 90;
+  lua.lua_errors = 4;
+  snapshot.endpoints = {rrd, lua};
+  build();
+
+  auto updates = points("centreon.broker.rrd.updates");
+  ASSERT_EQ(updates.size(), 1u);
+  EXPECT_EQ(updates[0]->as_int(), 4000);
+  EXPECT_EQ(updates[0]->start_time_unix_nano(), (k_now - 50) * 1000000000ull)
+      << "counted since the stream was opened";
+  EXPECT_EQ(int_value("centreon.broker.rrd.rebuilds.pending"), 2);
+  EXPECT_EQ(int_value("centreon.broker.lua.events",
+                      {{"centreon.broker.endpoint", "notifications"}}),
+            90);
+  EXPECT_EQ(int_value("centreon.broker.lua.errors"), 4);
+  EXPECT_TRUE(points("centreon.broker.lua.events",
+                     {{"centreon.broker.endpoint", "central-rrd"}})
+                  .empty())
+      << "not a Lua output";
+}
+
 TEST_F(stats_exporter_metrics_builder_test, sql_errors_by_type) {
   auto* c = snapshot.sql.add_connections();
   (*c->mutable_errors())["deadlock"] = 3;

@@ -98,3 +98,15 @@ int32_t stream::stop() {
   _logger->trace("lua::stream stop {}", static_cast<void*>(this));
   return _luabinding.stop();
 }
+
+/**
+ * @brief Events given to the script and failures of the script, read by the
+ * stats_exporter output. The failover calls it under the lock it holds to
+ * write, so it does not run with write() or flush().
+ *
+ * @param tree the statistics of the endpoint
+ */
+void stream::statistics(nlohmann::json& tree) const {
+  tree["lua_events"] = _luabinding.events_processed();
+  tree["lua_errors"] = _luabinding.script_errors();
+}
