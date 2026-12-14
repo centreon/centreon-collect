@@ -465,6 +465,14 @@ void BM_engine_gnvt_exclusion_chain(benchmark::State& state) {
 }
 BENCHMARK(BM_engine_gnvt_exclusion_chain)->RangeMultiplier(2)->Range(1, 16);
 
+/* A period without any range, as Centreon's "none": never valid, Engine falls
+ * back to the instant itself. */
+void BM_engine_gnvt_none(benchmark::State& state) {
+  pb_set set;
+  engine_gnvt(state, *set.add(pb_named("none")), k_wed_noon, k_wed_noon, set);
+}
+BENCHMARK(BM_engine_gnvt_none);
+
 /* From Wednesday, inside the excluded exception: valid again on Sunday. */
 void BM_engine_gnvt_long_exception_excl(benchmark::State& state) {
   pb_set set;
