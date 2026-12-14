@@ -132,7 +132,18 @@ bool stream::export_now() {
     s.identity = _source->identity();
     s.pool_size = _source->pool_size();
     _source->stats(&s.processing, &s.sql);
-    _registry->observe_peers(_source->peers(), s.now);
+    /* Another Broker of this server (central and central-rrd) is not a
+     * poller: it never sends heartbeats, so it would show as a stale one. */
+    auto same_server = [&s](const std::string& type, uint64_t poller_id) {
+      return type == "broker" && poller_id == s.identity.poller_id;
+    };
+    std::vector<peer_view> peers = _source->peers();
+    peers.erase(std::remove_if(peers.begin(), peers.end(),
+                               [&same_server](const peer_view& p) {
+                                 return same_server(p.type, p.poller_id);
+                               }),
+                peers.end());
+    _registry->observe_peers(peers, s.now);
     s.pollers =
         _registry->snapshot(s.now, _conf->stale_after, _conf->forget_after);
     otlp::exporter_base::ExportRequest request =
