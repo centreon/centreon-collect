@@ -4,7 +4,7 @@ The `stats_exporter` output (`15-stats_exporter.so`) sends the health of Broker 
 
 ## Configuration
 
-An output in the `centreonBroker` object of the central Broker:
+An output in the `centreon-broker.json` object of the central Broker:
 
 ```json
 {
@@ -76,14 +76,14 @@ Resource: `service.name` = `centreon-broker`, `service.namespace` = `centreon`, 
 | `centreon.poller.info` | Gauge, always 1 | same, plus `centreon.engine.version` |
 | `centreon.pollers` | Gauge, `{poller}` | `state` = `ok`, `stale`, `disconnected`, `stopped` (all four, 0 included) |
 
-The cumulative sums carry the time they count from in `start_time_unix_nano`: the start of Broker, except the endpoint counters (creation of the endpoint, or connection of the client for an acceptor) and the RRD and Lua counters (opening of the stream, which a reconnection renews). A connection or a stream that starts again starts its counters again.
+The cumulative sums carry the time they count from in `start_time_unix_nano`: the creation of the stats_exporter output (the start of Broker, or a reload that changes its configuration, which also restarts `process.uptime`), except the endpoint counters (creation of the endpoint, or connection of the client for an acceptor) and the RRD and Lua counters (opening of the stream, which a reconnection renews). A connection or a stream that starts again starts its counters again.
 
 ## Alerting
 
 Broker cannot report its own end: alert on the absence of `process.uptime` for a few export intervals (Prometheus: `absent_over_time(process_uptime_seconds[2m])`). Other useful rules: `centreon_pollers{state!="ok"} > 0`, `time() - centreon_poller_heartbeat_last_received_seconds > 90` (the age of the last heartbeat is computed by the query, not exported), `rate(centreon_poller_events_received_total[5m]) == 0` (a poller that sends heartbeats but no check results), `centreon_broker_endpoint_connected == 0`, `increase(centreon_broker_endpoint_errors_total[10m]) > 0`, `increase(centreon_broker_sql_errors_total{error_type="deadlock"}[10m]) > 0`, `histogram_quantile(0.99, rate(centreon_broker_sql_query_duration_seconds_bucket[5m]))`, `increase(centreon_poller_disconnections_total{reason="abnormal"}[10m]) > 0`, a growing `centreon_broker_muxer_queued_events` on the SQL output.
 
-Out of scope: the communication of the pollers through Gorgone (Gorgone's `GET /internal/constatus` gives the last ping per node).
+**Out of scope: the communication of the pollers through Gorgone (Gorgone's `GET /internal/constatus` gives the last ping per node).**
 
 ## Code
 
-`broker/stats_exporter/`: `factory` (configuration), `connector` (endpoint, owns the registry), `stream` (events, timer, export), `poller_registry` (poller health, persistence), `metrics_builder` (OTLP request), `broker_source` (what is read from Broker). The gRPC exporter and the endpoint parameter readers are in the static library `otlp_transport` of `broker/otlp/`. Tests: `broker/stats_exporter/test/` (`ut_broker`), `tests/broker-engine/stats_exporter.robot`.
+Developer documentation (data flow, threads, lifetimes, failure handling, how to extend): [`broker/stats_exporter/README.md`](../stats_exporter/README.md). Tests: `broker/stats_exporter/test/` (`ut_broker`), `tests/broker-engine/stats_exporter.robot`.
