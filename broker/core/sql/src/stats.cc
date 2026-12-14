@@ -70,3 +70,17 @@ stats::loop stats::average_loop() const {
   }
   return retval;
 }
+
+/**
+ * @brief Count a duration in its bucket.
+ *
+ * @param seconds duration of a query or a statement
+ */
+void stats::duration_histogram::add(double seconds) noexcept {
+  size_t i = 0;
+  while (i < bounds.size() && seconds > bounds[i])
+    ++i;
+  ++_counts[i];
+  ++_count;
+  _sum += seconds;
+}

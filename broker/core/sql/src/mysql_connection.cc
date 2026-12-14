@@ -170,6 +170,19 @@ void mysql_connection::_clear_connection() {
 }
 
 /**
+ * @brief Copy a duration histogram into its protobuf message.
+ */
+static void fill_histogram(const sql::stats::duration_histogram& h,
+                           SqlConnectionStats::DurationHistogram* out) {
+  out->mutable_explicit_bounds()->Assign(
+      sql::stats::duration_histogram::bounds.begin(),
+      sql::stats::duration_histogram::bounds.end());
+  out->mutable_bucket_counts()->Assign(h.counts().begin(), h.counts().end());
+  out->set_count(h.count());
+  out->set_sum(h.sum());
+}
+
+/**
  * @brief Fill statistics if it happened more than 1 second ago
  */
 void mysql_connection::_update_stats() noexcept {
@@ -185,6 +198,10 @@ void mysql_connection::_update_stats() noexcept {
     {
       std::lock_guard<stats::center> lck(*_center);
       _proto_stats->set_waiting_tasks(static_cast<int32_t>(_tasks_count));
+      fill_histogram(_stats.query_histogram(),
+                     _proto_stats->mutable_query_durations());
+      fill_histogram(_stats.stmt_histogram(),
+                     _proto_stats->mutable_statement_durations());
       if (static_cast<bool>(_connected)) {
         _proto_stats->set_up_since(_switch_point);
 

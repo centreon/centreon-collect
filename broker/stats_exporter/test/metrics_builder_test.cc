@@ -148,8 +148,13 @@ TEST_F(stats_exporter_metrics_builder_test, sql_connection_is_an_attribute) {
   auto* c = snapshot.sql.add_connections();
   c->set_waiting_tasks(5);
   c->set_activity_percent(50);
-  c->set_average_query_duration(0.5);
-  c->set_average_statement_duration(0.25);
+  auto* q = c->mutable_query_durations();
+  for (double b : {0.1, 1.0})
+    q->add_explicit_bounds(b);
+  for (uint64_t n : {5u, 2u, 1u})
+    q->add_bucket_counts(n);
+  q->set_count(8);
+  q->set_sum(4.5);
   snapshot.sql.add_connections();
   build();
 
@@ -160,15 +165,20 @@ TEST_F(stats_exporter_metrics_builder_test, sql_connection_is_an_attribute) {
   EXPECT_DOUBLE_EQ(
       points("centreon.broker.sql.connection.activity", first)[0]->as_double(),
       0.5);
-  auto q = points("centreon.broker.sql.query.duration",
-                  {{"centreon.sql.connection.id", "0"}, {"kind", "query"}});
-  ASSERT_EQ(q.size(), 1u);
-  EXPECT_DOUBLE_EQ(q[0]->as_double(), 0.5);
-  auto st =
-      points("centreon.broker.sql.query.duration",
-             {{"centreon.sql.connection.id", "0"}, {"kind", "statement"}});
-  ASSERT_EQ(st.size(), 1u);
-  EXPECT_DOUBLE_EQ(st[0]->as_double(), 0.25);
+  const Metric* duration = metric("centreon.broker.sql.query.duration");
+  ASSERT_NE(duration, nullptr);
+  ASSERT_TRUE(duration->has_histogram());
+  ASSERT_EQ(duration->histogram().data_points_size(), 1)
+      << "no statement run, no statement histogram";
+  const auto& h = duration->histogram().data_points(0);
+  auto attrs = attributes(h.attributes());
+  EXPECT_EQ(attrs["kind"], "query");
+  EXPECT_EQ(attrs["centreon.sql.connection.id"], "0");
+  EXPECT_EQ(h.count(), 8u);
+  EXPECT_DOUBLE_EQ(h.sum(), 4.5);
+  ASSERT_EQ(h.bucket_counts_size(), 3);
+  EXPECT_EQ(h.bucket_counts(2), 1u);
+  EXPECT_EQ(h.explicit_bounds_size(), 2);
   EXPECT_EQ(points("centreon.broker.sql.connection.waiting_tasks").size(), 2u);
 }
 

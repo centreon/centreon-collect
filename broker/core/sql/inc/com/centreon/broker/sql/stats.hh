@@ -53,6 +53,30 @@ namespace sql {
  */
 class stats {
  public:
+  /**
+   * @brief Count of durations per bucket, for a histogram: unlike the
+   * averages, it keeps the peaks visible.
+   */
+  class duration_histogram {
+   public:
+    /* Upper bounds of the buckets, in seconds; the last bucket has no bound. */
+    static constexpr std::array<double, 11> bounds{
+        0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0};
+
+   private:
+    std::array<uint64_t, bounds.size() + 1> _counts{};
+    uint64_t _count = 0;
+    double _sum = 0;
+
+   public:
+    void add(double seconds) noexcept;
+    const std::array<uint64_t, bounds.size() + 1>& counts() const noexcept {
+      return _counts;
+    }
+    uint64_t count() const noexcept { return _count; }
+    double sum() const noexcept { return _sum; }
+  };
+
   class query_span {
     stats* const _parent;
     const std::chrono::system_clock::time_point _start_time;
@@ -72,6 +96,8 @@ class stats {
       uint32_t top_q =
           config::applier::state::stats_conf().sql_slowest_queries_count;
       auto end_time = std::chrono::system_clock::now();
+      _parent->_query_histogram.add(
+          std::chrono::duration<double>(end_time - _start_time).count());
       float s = std::chrono::duration_cast<std::chrono::milliseconds>(
                     end_time - _start_time)
                     .count() /
@@ -118,6 +144,8 @@ class stats {
       uint32_t top_s =
           config::applier::state::stats_conf().sql_slowest_statements_count;
       auto end_time = std::chrono::system_clock::now();
+      _parent->_stmt_histogram.add(
+          std::chrono::duration<double>(end_time - _start_time).count());
       float s = std::chrono::duration_cast<std::chrono::milliseconds>(
                     end_time - _start_time)
                     .count() /
@@ -210,6 +238,10 @@ class stats {
   /* Stats for the connection loop */
   boost::circular_buffer<loop> _loop;
 
+  /* Every query and statement since the start of the connection object. */
+  duration_histogram _query_histogram;
+  duration_histogram _stmt_histogram;
+
  public:
   stats() : _query_duration(20), _stmt_duration(20), _loop(20) {}
   const std::vector<stat_query>& get_stat_query() const;
@@ -217,6 +249,8 @@ class stats {
   const std::vector<stat_statement>& get_stat_stmt() const;
   float average_stmt_duration() const;
   loop average_loop() const;
+  const duration_histogram& query_histogram() const { return _query_histogram; }
+  const duration_histogram& stmt_histogram() const { return _stmt_histogram; }
 };
 
 }  // namespace sql
