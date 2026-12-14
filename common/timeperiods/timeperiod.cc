@@ -1138,14 +1138,13 @@ time_t timeperiod::get_next_valid_time(
       }
     }
 
-    // Move on (unless an exclusion already advanced preferred_time). With no
-    // weekly schedule and nothing valid today, no day is valid before the
-    // earliest future start of a date range, nor before the first day of the
-    // next month when a range is over: jump there instead of crawling one day
-    // at a time (unless must_crawl).
-    if (!skipped) {
+    // Move on, unless a valid time was found (the loop ends) or an exclusion
+    // already advanced preferred_time. With no weekly schedule and nothing
+    // valid today, no day is valid before the earliest future start of a date
+    // range, nor before the first day of the next month when a range is over:
+    // jump there instead of crawling one day at a time (unless must_crawl).
+    if (!skipped && earliest_time == (time_t)-1) {
       if (!has_weekly && !skip_this_day && !must_crawl &&
-          earliest_time == (time_t)-1 &&
           (one_range_over || next_daterange_start != (time_t)-1)) {
         if (one_range_over) {
           time_t next_month =
