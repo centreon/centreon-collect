@@ -183,7 +183,7 @@ void command_line::parse(std::string_view cmdline) {
         } else if (c == '"' || c == '\'') {
           state = e_decoding_in_quote;
           quote = c;
-        } else if (isspace(c)) {
+        } else if (isspace(static_cast<unsigned char>(c))) {
           continue;
         } else {
           state = e_decoding_field;
@@ -196,7 +196,7 @@ void command_line::parse(std::string_view cmdline) {
           on_escape(c);
         } else if (c == '\\') {
           escap = true;
-        } else if (isspace(c)) {  // field end
+        } else if (isspace(static_cast<unsigned char>(c))) {  // field end
           *(write++) = 0;
           _argv.push_back(begin);
           begin = nullptr;
