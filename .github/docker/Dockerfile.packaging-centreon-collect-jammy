@@ -32,7 +32,7 @@ apt-get install -y \
     git \
     libperl-dev \
     make \
-    nfpm=2.41.1 \
+    nfpm=2.49.2 \
     perl-base \
     sudo \
     unzip \
