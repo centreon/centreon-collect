@@ -26,10 +26,12 @@
 #include "bbdo/storage/index_mapping.hh"
 #include "com/centreon/broker/bam/internal.hh"
 #include "com/centreon/broker/neb/custom_variable.hh"
+#include "com/centreon/broker/neb/downtime.hh"
 #include "com/centreon/broker/neb/host.hh"
 #include "com/centreon/broker/neb/host_group.hh"
 #include "com/centreon/broker/neb/host_group_member.hh"
 #include "com/centreon/broker/neb/instance.hh"
+#include "com/centreon/broker/neb/instance_configuration.hh"
 #include "com/centreon/broker/neb/internal.hh"
 #include "com/centreon/broker/neb/service.hh"
 #include "com/centreon/broker/neb/service_group.hh"
@@ -74,6 +76,58 @@ static std::shared_ptr<io::data> _instance_to_pb(
   obj.set_instance_id(in.poller_id);
   obj.set_end_time(in.program_end.get_time_t());
   obj.set_start_time(in.program_start.get_time_t());
+
+  return pb;
+}
+
+/**
+ * @brief The protobuf form of a time that may be undefined: -1 when it is,
+ * as Engine sends it (BAM reads 0 and -1 as undefined).
+ */
+static uint64_t _pb_time(const timestamp& t) {
+  return t.is_null() ? static_cast<uint64_t>(-1)
+                     : static_cast<uint64_t>(t.get_time_t());
+}
+
+static std::shared_ptr<io::data> _instance_configuration_to_pb(
+    const std::shared_ptr<io::data>& d) {
+  const auto& in =
+      *std::static_pointer_cast<neb::instance_configuration>(d).get();
+  auto pb = std::make_shared<neb::pb_instance_configuration>();
+  pb->destination_id = d->destination_id;
+  pb->source_id = d->source_id;
+  auto& obj = pb->mut_obj();
+  obj.set_loaded(in.loaded);
+  obj.set_poller_id(in.poller_id);
+
+  return pb;
+}
+
+static std::shared_ptr<io::data> _downtime_to_pb(
+    const std::shared_ptr<io::data>& d) {
+  const auto& in = *std::static_pointer_cast<neb::downtime>(d).get();
+  auto pb = std::make_shared<neb::pb_downtime>();
+  pb->destination_id = d->destination_id;
+  pb->source_id = d->source_id;
+  Downtime& obj = pb->mut_obj();
+  obj.set_id(in.internal_id);
+  obj.set_instance_id(in.poller_id);
+  obj.set_host_id(in.host_id);
+  obj.set_service_id(in.service_id);
+  obj.set_author(in.author);
+  obj.set_comment_data(in.comment);
+  obj.set_type(static_cast<Downtime_DowntimeType>(in.downtime_type));
+  obj.set_duration(in.duration.get_time_t());
+  obj.set_triggered_by(in.triggered_by);
+  obj.set_entry_time(in.entry_time.get_time_t());
+  obj.set_start_time(_pb_time(in.start_time));
+  obj.set_end_time(_pb_time(in.end_time));
+  obj.set_actual_start_time(_pb_time(in.actual_start_time));
+  obj.set_actual_end_time(_pb_time(in.actual_end_time));
+  obj.set_deletion_time(_pb_time(in.deletion_time));
+  obj.set_started(in.was_started);
+  obj.set_cancelled(in.was_cancelled);
+  obj.set_fixed(in.fixed);
 
   return pb;
 }
@@ -437,6 +491,10 @@ std::shared_ptr<io::data> com::centreon::broker::bbdo2_to_bbdo3(
   switch (d->type()) {
     case neb::instance::static_type():
       return _instance_to_pb(d);
+    case neb::instance_configuration::static_type():
+      return _instance_configuration_to_pb(d);
+    case neb::downtime::static_type():
+      return _downtime_to_pb(d);
     case neb::host::static_type():
       return _host_to_pb(d);
     case neb::host_group::static_type():

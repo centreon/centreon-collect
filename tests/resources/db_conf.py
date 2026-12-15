@@ -335,6 +335,33 @@ VALUES (1,'24x7','24_Hours_A_Day,_7_Days_A_Week','00:00-24:00','00:00-24:00','00
                     f"DELETE FROM mod_bam_kpi WHERE host_id={self.host[host]} AND service_id={self.service[svc]} AND id_ba={id_ba}")
             connection.commit()
 
+    def ctn_update_service_kpi(self, id_ba: int, host: str, svc: str, new_host: str, new_svc: str):
+        """
+        Make a service KPI of a BA point to another service, with an UPDATE of
+        mod_bam_kpi: the KPI keeps its id and its other columns (impacts,
+        current_status...), as when the KPI is modified in the Centreon Web
+        form.
+
+        Args:
+            id_ba: The BA ID.
+            host: the host name of the service the KPI points to.
+            svc: the description of the service the KPI points to.
+            new_host: the host name of the service the KPI must point to.
+            new_svc: the description of the service the KPI must point to.
+        """
+        connection = pymysql.connect(host=DB_HOST,
+                                     user=DB_USER,
+                                     password=DB_PASS,
+                                     database=DB_NAME_CONF,
+                                     charset='utf8mb4',
+                                     cursorclass=pymysql.cursors.DictCursor)
+
+        with connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"UPDATE mod_bam_kpi SET host_id={self.host[new_host]}, service_id={self.service[new_svc]} WHERE host_id={self.host[host]} AND service_id={self.service[svc]} AND id_ba={id_ba}")
+            connection.commit()
+
     def ctn_add_boolean_kpi(self, id_ba: int, expression: str, impact_if: bool, critical_impact: int):
         connection = pymysql.connect(host=DB_HOST,
                                      user=DB_USER,

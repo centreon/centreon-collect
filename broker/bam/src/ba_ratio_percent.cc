@@ -91,6 +91,14 @@ state ba_ratio_percent::get_state_soft() const {
 }
 
 /**
+ *  @brief Put the levels back to the ones of a BA without impact, before
+ *  ba::_recompute() applies them all again.
+ */
+void ba_ratio_percent::_reset_computed_values() {
+  _level_hard = _level_soft = 0;
+}
+
+/**
  *  Apply some impact.
  *
  *  @param[in] impact Impact information.

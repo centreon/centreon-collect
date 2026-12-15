@@ -83,7 +83,7 @@ void applier::ba::apply(const bam::configuration::state::bas& my_bas,
 
   // Objects to delete are items remaining in the
   // set at the end of the iteration.
-  std::map<uint32_t, applied> to_delete(_applied);
+  absl::node_hash_map<uint32_t, applied> to_delete(_applied);
 
   // Objects to create are items remaining in the
   // set at the end of the iteration.
@@ -120,13 +120,30 @@ void applier::ba::apply(const bam::configuration::state::bas& my_bas,
   // OBJECT CREATION/DELETION
   //
 
+  /* A BA whose type changes is removed then created again with the same id:
+   * its virtual host and service stay the same, Engine and the database keep
+   * them. Publishing them would disable then enable the service in the
+   * database, and reset its state there (a downtime depth of 0 while Engine
+   * has the inherited downtime of the BA). */
+  absl::flat_hash_set<uint32_t> kept_virtual_services;
+  for (auto& [id, content] : to_delete) {
+    auto found = to_create.find(id);
+    if (found != to_create.end() &&
+        found->second.get_host_id() == content.cfg.get_host_id() &&
+        found->second.get_service_id() == content.cfg.get_service_id())
+      kept_virtual_services.insert(id);
+  }
+
   // Delete objects.
   auto bbdo = config::applier::state::instance().get_bbdo_version();
   bool bbdo3_enabled = bbdo.major_v >= 3;
-  for (std::map<uint32_t, applied>::iterator it = to_delete.begin(),
-                                             end = to_delete.end();
-       it != end; ++it) {
+  for (auto it = to_delete.begin(), end = to_delete.end(); it != end; ++it) {
     _logger->info("BAM: removing BA {}", it->first);
+    book.unlisten(it->second.cfg.get_host_id(), it->second.cfg.get_service_id(),
+                  static_cast<bam::ba*>(it->second.obj.get()));
+    _applied.erase(it->first);
+    if (kept_virtual_services.contains(it->first))
+      continue;
     std::shared_ptr<io::data> s;
     if (bbdo3_enabled) {
       auto bs = _ba_pb_service(
@@ -142,9 +159,6 @@ void applier::ba::apply(const bam::configuration::state::bas& my_bas,
       bs->enabled = false;
       s = bs;
     }
-    book.unlisten(it->second.cfg.get_host_id(), it->second.cfg.get_service_id(),
-                  static_cast<bam::ba*>(it->second.obj.get()));
-    _applied.erase(it->first);
     multiplexing::publisher().write(s);
   }
   to_delete.clear();
@@ -159,6 +173,8 @@ void applier::ba::apply(const bam::configuration::state::bas& my_bas,
     applied& content(_applied[it->first]);
     content.cfg = it->second;
     content.obj = new_ba;
+    if (kept_virtual_services.contains(it->first))
+      continue;
     if (bbdo3_enabled) {
       std::shared_ptr<neb::pb_host> h(_ba_pb_host(it->second.get_host_id()));
       multiplexing::publisher().write(h);
@@ -181,13 +197,14 @@ void applier::ba::apply(const bam::configuration::state::bas& my_bas,
 
   // Modify existing objects.
   for (auto& b : to_modify) {
-    std::map<uint32_t, applied>::iterator pos = _applied.find(b.get_id());
+    auto pos = _applied.find(b.get_id());
     if (pos != _applied.end()) {
       _logger->info("BAM: modifying BA {}", b.get_id());
       pos->second.obj->set_name(b.get_name());
       assert(pos->second.obj->get_state_source() == b.get_state_source());
       pos->second.obj->set_level_warning(b.get_warning_level());
       pos->second.obj->set_level_critical(b.get_critical_level());
+      pos->second.obj->set_downtime_behaviour(b.get_downtime_behaviour());
       pos->second.cfg = b;
     } else
       _logger->error(
@@ -199,10 +216,8 @@ void applier::ba::apply(const bam::configuration::state::bas& my_bas,
 
   // Set all BA objects as valid. Invalid BAs will be reset as invalid
   // on KPI application.
-  for (std::map<uint32_t, applied>::iterator it = _applied.begin(),
-                                             end = _applied.end();
-       it != end; ++it)
-    it->second.obj->set_valid(true);
+  for (auto& [id, content] : _applied)
+    content.obj->set_valid(true);
 }
 
 /**
@@ -223,10 +238,8 @@ std::shared_ptr<bam::ba> applier::ba::find_ba(uint32_t id) const {
  *  @param[out] visitor  Visitor that will receive status.
  */
 void applier::ba::visit(io::stream* visitor) {
-  for (std::map<uint32_t, applied>::iterator it(_applied.begin()),
-       end(_applied.end());
-       it != end; ++it)
-    it->second.obj->visit(visitor);
+  for (auto& [id, content] : _applied)
+    content.obj->visit(visitor);
 }
 
 /**
@@ -343,6 +356,44 @@ void applier::ba::_internal_copy(applier::ba const& other) {
 }
 
 /**
+ *  @brief The BAs with an inherited downtime, that is, the BAs on which
+ *  Engine was asked to set one. Taken at the start of a reload, before any BA
+ *  is removed: a BA whose type changes is created again with the same id.
+ *
+ *  @return The ids of these BAs.
+ */
+absl::flat_hash_set<uint32_t> applier::ba::bas_with_inherited_downtime() const {
+  absl::flat_hash_set<uint32_t> retval;
+  for (const auto& [id, content] : _applied)
+    if (content.obj->has_inherited_downtime())
+      retval.insert(id);
+  return retval;
+}
+
+/**
+ *  @brief End of a reload of Broker, once the KPIs are applied (see section 10
+ *  of doc/broker/bam-inherited-downtimes-en.md):
+ *  - all the BAs are computed again, silently;
+ *  - each BA publishes what differs from before the reload, once.
+ *
+ *  @param engine_inherited_downtimes  The BAs with an inherited downtime
+ *                                     before the reload
+ *                                     (bas_with_inherited_downtime()).
+ *  @param visitor                     Visitor that will receive events and
+ *                                     commands.
+ */
+void applier::ba::finish_reload(
+    const absl::flat_hash_set<uint32_t>& engine_inherited_downtimes,
+    io::stream& visitor) {
+  for (auto& [id, content] : _applied)
+    content.obj->compute_after_reload();
+  timestamp now = timestamp::now();
+  for (auto& [id, content] : _applied)
+    content.obj->publish_after_reload(engine_inherited_downtimes.contains(id),
+                                      now, visitor);
+}
+
+/**
  *  Create new BA object.
  *
  *  @param[in] cfg BA configuration.
@@ -390,6 +441,13 @@ std::shared_ptr<bam::ba> applier::ba::_new_ba(configuration::ba const& cfg,
   if (cfg.get_opened_event().obj().ba_id())
     obj->set_initial_event(cfg.get_opened_event());
   book.listen(cfg.get_host_id(), cfg.get_service_id(), obj.get());
+  /* The downtime of the last event in mod_bam may be an inherited one: the
+   * downtime set on the BA comes from the downtimes set by a user on its
+   * virtual service. At the opening of the stream, they are not known yet:
+   * _seed_downtimes() gives them afterwards. */
+  obj->downtime_update(
+      book.has_user_downtime(cfg.get_host_id(), cfg.get_service_id()), 0,
+      nullptr);
   return obj;
 }
 
@@ -399,11 +457,8 @@ std::shared_ptr<bam::ba> applier::ba::_new_ba(configuration::ba const& cfg,
  *  @param[in] cache  The cache.
  */
 void applier::ba::save_to_cache(persistent_cache& cache) {
-  for (std::map<uint32_t, applied>::const_iterator it = _applied.begin(),
-                                                   end = _applied.end();
-       it != end; ++it) {
-    it->second.obj->save_inherited_downtime(cache);
-  }
+  for (const auto& [id, content] : _applied)
+    content.obj->save_inherited_downtime(cache);
 }
 
 /**
@@ -414,8 +469,7 @@ void applier::ba::save_to_cache(persistent_cache& cache) {
 void applier::ba::apply_inherited_downtime(const pb_inherited_downtime& dwn) {
   auto bbdo = config::applier::state::instance().get_bbdo_version();
   bool bbdo3_enabled = bbdo.major_v >= 3;
-  std::map<uint32_t, applied>::iterator found =
-      _applied.find(dwn.obj().ba_id());
+  auto found = _applied.find(dwn.obj().ba_id());
   if (found != _applied.end()) {
     _logger->debug("BAM: found an inherited downtime for BA {}", found->first);
     found->second.obj->set_inherited_downtime(dwn);

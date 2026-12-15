@@ -34,6 +34,8 @@
 #include "com/centreon/broker/bam/reporting_stream.hh"
 #include "com/centreon/broker/neb/acknowledgement.hh"
 #include "com/centreon/broker/neb/downtime.hh"
+#include "com/centreon/broker/neb/instance.hh"
+#include "com/centreon/broker/neb/instance_configuration.hh"
 #include "com/centreon/broker/neb/service.hh"
 
 using namespace com::centreon::broker;
@@ -48,6 +50,10 @@ static constexpr multiplexing::muxer_filter _monitoring_stream_filter = {
     neb::pb_acknowledgement::static_type(),
     neb::downtime::static_type(),
     neb::pb_downtime::static_type(),
+    neb::instance::static_type(),
+    neb::pb_instance::static_type(),
+    neb::instance_configuration::static_type(),
+    neb::pb_instance_configuration::static_type(),
     neb::pb_adaptive_service_status::static_type(),
     bam::ba_status::static_type(),
     bam::pb_ba_status::static_type(),

@@ -405,74 +405,26 @@ void kpi_service::service_update(
 }
 
 /**
- *  Service got a downtime.
+ *  @brief The service entered or left downtime. service_book keeps the
+ *  downtimes of the service and calls this on transitions only.
  *
- *  @param[in]  dt
- *  @param[out] visitor  Object that will receive events.
+ *  @param[in]  in_downtime  Whether a downtime of the service runs.
+ *  @param[in]  at           Date of the transition, 0 when unknown.
+ *  @param[out] visitor      Object that will receive events.
  */
-void kpi_service::service_update(const std::shared_ptr<neb::downtime>& dt,
-                                 io::stream* visitor) {
-  _logger->info(
-      "kpi_service:service_update on downtime {}: was started {} ; actual end "
-      "time {}",
-      dt->internal_id, dt->was_started, dt->actual_end_time.get_time_t());
-  // Update information. A cancelled downtime is over, even when it carries no
-  // actual_end_time (poller restart cancellation).
-  bool downtimed =
-      dt->was_started && dt->actual_end_time.is_null() && !dt->was_cancelled;
-  bool changed = false;
+void kpi_service::downtime_update(bool in_downtime,
+                                  time_t at,
+                                  io::stream* visitor) {
+  bool changed = _downtimed != in_downtime;
+  _downtimed = in_downtime;
 
-  /* Only an event that really ends the downtime may reach the code below: a
-   * plain re-announcement (engine restart re-sends DOWNTIME_ADD for every
-   * still-running downtime) or a duplicated start carries no end information
-   * and must not close the kpi event. */
-  bool ends_downtime = dt->was_cancelled || !dt->actual_end_time.is_null() ||
-                       !dt->deletion_time.is_null();
-  if (!ends_downtime && _downtime_ids.contains(dt->internal_id)) {
-    _logger->trace("Downtime {} already handled in this kpi service",
-                   dt->internal_id);
-    return;
-  }
-  /* A downtime not started yet (DOWNTIME_ADD, also re-sent for running
-   * downtimes when Engine restarts) changes nothing: it must not reset the
-   * downtime state restored after a Broker restart. */
-  if (!ends_downtime && !downtimed) {
-    _logger->trace("Downtime {} not started yet, nothing to do for the kpi",
-                   dt->internal_id);
-    return;
-  }
-
-  _logger->info(
-      "kpi_service:service_update on downtime {}: was started {} ; actual end "
-      "time {} ; downtimed {}",
-      dt->internal_id, dt->was_started, dt->actual_end_time.get_time_t(),
-      downtimed);
-  if (downtimed) {
-    _logger->trace("adding in kpi service the impacting downtime {}",
-                   dt->internal_id);
-    _downtime_ids.insert(dt->internal_id);
-    if (!_downtimed) {
-      _downtimed = true;
-      changed = true;
-    }
-  } else {
-    _logger->trace("removing from kpi service the impacting downtime {}",
-                   dt->internal_id);
-    _downtime_ids.erase(dt->internal_id);
-    bool new_downtimed = !_downtime_ids.empty();
-    if (new_downtimed != _downtimed) {
-      _downtimed = new_downtimed;
-      changed = true;
-    }
-  }
-
+  /* A date given afterwards (downtime ended at its scheduled end while Engine
+   * was stopped) never closes the current event before its start. */
+  if (_event && at > 0 && at < static_cast<time_t>(_event->start_time()))
+    at = _event->start_time();
   if (!_event || _event->in_downtime() != _downtimed) {
-    if (_downtimed)
-      _last_check = dt->actual_start_time;
-    else if (!dt->actual_end_time.is_null())
-      _last_check = dt->actual_end_time;
-    else if (!dt->deletion_time.is_null())
-      _last_check = dt->deletion_time;
+    if (at > 0)
+      _last_check = at;
     else if (_event)
       /* A cancelled downtime may carry no end time at all. When no event
        * last_check is untouched */
@@ -481,96 +433,10 @@ void kpi_service::service_update(const std::shared_ptr<neb::downtime>& dt,
                    _last_check);
   }
 
-  // Log message.
   _logger->debug(
-      "BAM: KPI {} is getting notified of a downtime ({}) on its service ({}, "
-      "{}), in downtime: {} at {}",
-      _id, dt->internal_id, _host_id, _service_id, _downtimed, _last_check);
-
-  // Generate status event.
-  visit(visitor);
-
-  if (changed)
-    notify_parents_of_change(visitor);
-}
-
-/**
- *  Service got a downtime (protobuf).
- *
- *  @param[in]  dt
- *  @param[out] visitor  Object that will receive events.
- */
-void kpi_service::service_update(const std::shared_ptr<neb::pb_downtime>& dt,
-                                 io::stream* visitor) {
-  auto& downtime = dt->obj();
-  // Update information. A cancelled downtime is over, even when it carries no
-  // actual_end_time (poller restart cancellation).
-  bool downtimed = downtime.started() &&
-                   time_is_undefined(downtime.actual_end_time()) &&
-                   !downtime.cancelled();
-  bool changed = false;
-
-  /* Only an event that really ends the downtime may reach the code below: a
-   * plain re-announcement (engine restart re-sends DOWNTIME_ADD for every
-   * still-running downtime) or a duplicated start carries no end information
-   * and must not close the kpi event. */
-  bool ends_downtime = downtime.cancelled() ||
-                       !time_is_undefined(downtime.actual_end_time()) ||
-                       !time_is_undefined(downtime.deletion_time());
-  if (!ends_downtime && _downtime_ids.contains(downtime.id())) {
-    _logger->trace("Downtime {} already handled in this kpi service",
-                   downtime.id());
-    return;
-  }
-  /* A downtime not started yet (DOWNTIME_ADD, also re-sent for running
-   * downtimes when Engine restarts) changes nothing: it must not reset the
-   * downtime state restored after a Broker restart. */
-  if (!ends_downtime && !downtimed) {
-    _logger->trace("Downtime {} not started yet, nothing to do for the kpi",
-                   downtime.id());
-    return;
-  }
-
-  if (!_downtimed && downtimed) {
-    _downtimed = true;
-    changed = true;
-  }
-
-  if (downtimed) {
-    _logger->trace("adding in kpi service the impacting downtime {}",
-                   downtime.id());
-    _downtime_ids.insert(downtime.id());
-  } else {
-    _logger->trace("removing from kpi service the impacting downtime {}",
-                   downtime.id());
-    _downtime_ids.erase(downtime.id());
-    bool new_downtimed = !_downtime_ids.empty();
-    if (new_downtimed != _downtimed) {
-      _downtimed = !_downtime_ids.empty();
-      changed = true;
-    }
-  }
-
-  if (!_event || _event->in_downtime() != _downtimed) {
-    if (_downtimed)
-      _last_check = downtime.actual_start_time();
-    else if (!time_is_undefined(downtime.actual_end_time()))
-      _last_check = downtime.actual_end_time();
-    else if (!time_is_undefined(downtime.deletion_time()))
-      _last_check = downtime.deletion_time();
-    else if (_event)
-      /* A cancelled downtime may carry no end time at all. When no event
-       * last_check is untouched */
-      _last_check = time(nullptr);
-    _logger->trace("kpi service {} update, last check set to {}", _id,
-                   _last_check);
-  }
-
-  // Log message.
-  _logger->debug(
-      "BAM: KPI {} is getting notified of a downtime ({}) on its service ({}, "
-      "{}), in downtime: {} at {}",
-      _id, downtime.id(), _host_id, _service_id, _downtimed, _last_check);
+      "BAM: KPI {} is getting notified of a downtime on its service ({}, {}), "
+      "in downtime: {} at {}",
+      _id, _host_id, _service_id, _downtimed, _last_check);
 
   // Generate status event.
   visit(visitor);
@@ -769,6 +635,10 @@ void kpi_service::_open_new_event(io::stream* visitor,
  *  @param[in] e  the event.
  */
 void kpi_service::set_initial_event(const KpiEvent& e) {
+  /* Each reload resolves the KPIs again: a KPI that already has its event
+   * keeps its live state, more recent than the database (MON-212913). */
+  if (_event)
+    return;
   kpi::set_initial_event(e);
   _logger->trace(
       "BAM: set initial event from kpi event {} (start time {} ; in downtime "
