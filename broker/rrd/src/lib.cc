@@ -40,7 +40,7 @@ using namespace com::centreon::broker::rrd;
  *  @param[in] cache_size The maximum number of cache element.
  */
 lib::lib(const std::filesystem::path& tmpl_path, uint32_t cache_size)
-    : _creator(std::move(tmpl_path), cache_size) {}
+    : _creator(tmpl_path.string(), cache_size) {}
 
 /**
  *  Clean the template cache.

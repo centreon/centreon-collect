@@ -410,7 +410,7 @@ Contenu d'un buffer (`retention_manager::buffer`) :
 | Champ | Rôle |
 |---|---|
 | `params` | Intervalle, `rrd_len`, type : pour recréer le fichier s'il a disparu, et pour le critère de fin d'épisode |
-| `times`, `values` | Points en mémoire, dans leur ordre d'arrivée |
+| `memory_points` | Points en mémoire, dans leur ordre d'arrivée |
 | `primer` | Amorce d'un COUNTER ou d'un DERIVE |
 | `on_disk`, `disk_points` | Fichier `.prot` présent et nombre de points qu'il contient |
 | `last_update` | L connu par un refus, 0 si inconnu (§ 4.3) |
@@ -424,7 +424,7 @@ Contenu d'un buffer (`retention_manager::buffer`) :
 
 ### 7.1 Mémoire et budget
 
-Les points d'un buffer sont dans deux `std::vector` (`times`, `values`). Le compteur `_memory` suit la **capacité allouée** des vecteurs, pas leur taille, plus un forfait de 256 octets par buffer : il est ajusté de la différence de capacité à chaque ajout, et un vecteur double sa capacité quand il est plein. Quand des points quittent la mémoire (écriture sur disque, fusion), les vecteurs sont remplacés par des vecteurs neufs : `clear()` garderait leur capacité et le budget ne se libérerait jamais.
+Les points d'un buffer sont dans un `std::vector<retention_point>` (`memory_points`), au format de la fusion : un merge les **déplace** dans sa requête sans les copier quand le buffer n'a pas de fichier, et seule l'écriture sur disque les convertit en champs `times` et `values`. Le compteur `_memory` suit la **capacité allouée** du vecteur, pas sa taille, plus un forfait de 256 octets par buffer : il est ajusté de la différence de capacité à chaque ajout, et un vecteur double sa capacité quand il est plein. Quand des points quittent la mémoire (écriture sur disque, fusion), le vecteur est remplacé par un vecteur neuf : `clear()` garderait sa capacité et le budget ne se libérerait jamais.
 
 Quand la mémoire des points (`_memory` moins les forfaits) dépasse `retention_buffer_memory_limit`, `_spill_if_needed()` trie les buffers par capacité et ajoute les plus gros à leur fichier, du plus gros au plus petit, jusqu'à redescendre sous **la moitié** de la limite. L'écart d'une demi-limite évite de refaire un tri et une écriture à chaque point dès que la limite est atteinte ; le plus gros d'abord écrit le moins de fichiers pour la mémoire libérée. Les points écrits ne sont pas fusionnés plus tôt : ils comptent pour le seuil de taille et attendent leur critère. Après une écriture ratée, aucune autre n'est tentée pendant 60 s. Les forfaits ne comptent pas dans la limite : écrire un buffer sur disque ne libère pas le sien, et avec beaucoup de buffers (un million de forfaits font 256 Mio), la mémoire ne redescendrait jamais et chaque point déclencherait un tri et une écriture. La mémoire totale vaut donc au plus la limite plus 256 octets par buffer. Une limite inférieure à 1 Mio est refusée à la configuration : les buffers iraient sur disque presque à chaque point.
 

@@ -73,23 +73,28 @@ std::string rrd_value(double value,
  * choice between two points of the same time is the last received, not an
  * arbitrary one.
  *
- * @param pts Points in their arrival order.
+ * The points are copied once, then sorted and deduplicated in place.
+ * std::unique is not used: it keeps the first point of each time.
+ *
+ * @param points Points in their arrival order.
  *
  * @return The sorted points, without duplicate times.
  */
-std::vector<retention_point> sorted_unique(std::vector<retention_point> pts) {
-  std::stable_sort(pts.begin(), pts.end(),
+std::vector<retention_point> sorted_unique(
+    const std::vector<retention_point>& points) {
+  std::vector<retention_point> retval(points);
+  std::stable_sort(retval.begin(), retval.end(),
                    [](const retention_point& a, const retention_point& b) {
                      return a.time < b.time;
                    });
-  std::vector<retention_point> retval;
-  retval.reserve(pts.size());
-  for (const retention_point& p : pts) {
-    if (!retval.empty() && retval.back().time == p.time)
-      retval.back() = p;
+  size_t kept = 0;
+  for (const retention_point& p : retval) {
+    if (kept && retval[kept - 1].time == p.time)
+      retval[kept - 1] = p;
     else
-      retval.push_back(p);
+      retval[kept++] = p;
   }
+  retval.resize(kept);
   return retval;
 }
 
@@ -247,9 +252,9 @@ merge_result merge_into_rrd(
   struct stat file_stat;
   if (::stat(request.rrd_path.c_str(), &file_stat)) {
     if (errno != ENOENT)
-      throw com::centreon::exceptions::msg_fmt(
-          "RRD: could not stat '{}': {}", request.rrd_path.string(),
-          strerror(errno));
+      throw com::centreon::exceptions::msg_fmt("RRD: could not stat '{}': {}",
+                                               request.rrd_path.string(),
+                                               strerror(errno));
     // No file: it is created from the points.
     uint32_t interval = effective_interval(request.interval);
     temp_file_updates tmp =

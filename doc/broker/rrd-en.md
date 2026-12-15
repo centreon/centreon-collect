@@ -410,7 +410,7 @@ Content of a buffer (`retention_manager::buffer`):
 | Field | Role |
 |---|---|
 | `params` | Interval, `rrd_len`, type: to create the file again if it is gone, and for the end of episode criterion |
-| `times`, `values` | Points in memory, in their arrival order |
+| `memory_points` | Points in memory, in their arrival order |
 | `primer` | Primer of a COUNTER or DERIVE |
 | `on_disk`, `disk_points` | `.prot` file present and number of points in it |
 | `last_update` | L known from a refusal, 0 if unknown (§ 4.3) |
@@ -424,7 +424,7 @@ Content of a buffer (`retention_manager::buffer`):
 
 ### 7.1 Memory and budget
 
-The points of a buffer are in two `std::vector` (`times`, `values`). The `_memory` counter follows the **allocated capacity** of the vectors, not their size, plus a flat 256 bytes per buffer: it is adjusted by the change of capacity at each addition, and a vector doubles its capacity when full. When points leave the memory (written to disk, merged), the vectors are replaced by new ones: `clear()` would keep their capacity and the budget would never be freed.
+The points of a buffer are in one `std::vector<retention_point>` (`memory_points`), in the format of the merge: a merge **moves** them into its request without copying them when the buffer has no file, and only the write to disk converts them to the `times` and `values` fields. The `_memory` counter follows the **allocated capacity** of the vector, not its size, plus a flat 256 bytes per buffer: it is adjusted by the change of capacity at each addition, and a vector doubles its capacity when full. When points leave the memory (written to disk, merged), the vector is replaced by a new one: `clear()` would keep its capacity and the budget would never be freed.
 
 When the memory of the points (`_memory` minus the flat parts) exceeds `retention_buffer_memory_limit`, `_spill_if_needed()` sorts the buffers by capacity and appends the biggest ones to their file, from the biggest to the smallest, until the memory is under **half** the limit. The gap of half the limit avoids sorting and writing again at each point once the limit is reached; the biggest first writes the fewest files for the memory freed. The points written are not merged sooner: they count for the size threshold and wait for their criterion. After a failed write, no other one is tried for 60 s. The flat parts do not count in the limit: writing a buffer to disk does not free its own, and with many buffers (a million flat parts make 256 MiB), the memory would never go down and each point would trigger a sort and a write. The total memory is thus at most the limit plus 256 bytes per buffer. A limit under 1 MiB is refused by the configuration: the buffers would go to disk almost at each point.
 

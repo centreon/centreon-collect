@@ -78,7 +78,8 @@ std::string rrd_value(double value,
                       Metric_ValueType value_type,
                       bool is_status);
 
-std::vector<retention_point> sorted_unique(std::vector<retention_point> pts);
+std::vector<retention_point> sorted_unique(
+    const std::vector<retention_point>& points);
 
 /**
  * @brief The updates of a temporary file and the last update it must have

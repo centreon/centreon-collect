@@ -121,8 +121,8 @@ class retention_manager {
  private:
   struct buffer {
     file_params params;
-    std::vector<uint64_t> times;
-    std::vector<double> values;
+    /// Points in memory, in their arrival order.
+    std::vector<retention_point> memory_points;
     std::optional<retention_point> primer;
     /// Points in the buffer file, unknown until a merge reads them.
     size_t disk_points = 0;
@@ -146,7 +146,7 @@ class retention_manager {
     /// Changes when the buffer is removed and created again.
     uint64_t generation = 0;
 
-    size_t points() const { return times.size() + disk_points; }
+    size_t points() const { return memory_points.size() + disk_points; }
   };
 
   struct job {
@@ -209,6 +209,8 @@ class retention_manager {
   std::filesystem::path _buffer_path(const key& k) const;
   static size_t _capacity(const buffer& b);
   void _release_points(buffer& b) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
+  std::vector<retention_point> _take_points(buffer& b)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
   void _erase(absl::flat_hash_map<key, buffer>::iterator it)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
   bool _eligible(const buffer& b, criterion c, clock::time_point now) const
@@ -226,8 +228,7 @@ class retention_manager {
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
   bool _append_to_disk(const key& k,
                        const file_params& params,
-                       const std::vector<uint64_t>& times,
-                       const std::vector<double>& values,
+                       const std::vector<retention_point>& points,
                        const std::optional<retention_point>& primer);
   static std::string _rebuild_hint(const key& k);
   /// The content of a buffer file.

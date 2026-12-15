@@ -83,7 +83,7 @@ class creator {
   std::string _tmpl_path;
 
  public:
-  creator(const std::string& tmpl_path, uint32_t cache_size);
+  creator(std::string tmpl_path, uint32_t cache_size);
   creator(creator const&) = delete;
   ~creator();
   creator& operator=(creator const&) = delete;

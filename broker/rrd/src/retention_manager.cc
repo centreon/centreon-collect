@@ -175,18 +175,29 @@ std::string retention_manager::_rebuild_hint(const key& k) {
  * capacity, not its size.
  */
 size_t retention_manager::_capacity(const buffer& b) {
-  return b.times.capacity() * sizeof(uint64_t) +
-         b.values.capacity() * sizeof(double);
+  return b.memory_points.capacity() * sizeof(retention_point);
 }
 
 /**
- * @brief Free the points in memory of a buffer. The vectors are replaced, not
- * cleared: clear() keeps their capacity.
+ * @brief Free the points in memory of a buffer. The vector is replaced, not
+ * cleared: clear() keeps its capacity.
  */
 void retention_manager::_release_points(buffer& b) {
   _memory -= _capacity(b);
-  std::vector<uint64_t>().swap(b.times);
-  std::vector<double>().swap(b.values);
+  std::vector<retention_point>().swap(b.memory_points);
+}
+
+/**
+ * @brief Take the points in memory of a buffer without copying them: the
+ * buffer is left with an empty vector and their memory leaves the count.
+ *
+ * @return The points, in their arrival order.
+ */
+std::vector<retention_point> retention_manager::_take_points(buffer& b) {
+  _memory -= _capacity(b);
+  std::vector<retention_point> retval;
+  retval.swap(b.memory_points);
+  return retval;
 }
 
 /**
@@ -398,8 +409,7 @@ void retention_manager::add(const key& k,
     b.rebuilding = true;
 
   size_t before = _capacity(b);
-  b.times.push_back(p.time);
-  b.values.push_back(p.value);
+  b.memory_points.push_back(p);
   _memory += _capacity(b) - before;
 
   b.last_activity = _now();
@@ -442,9 +452,11 @@ retention_manager::rebuilt_points retention_manager::take_rebuilt(
     std::error_code ec;
     std::filesystem::remove(_buffer_path(k), ec);
   }
-  retval.points.reserve(retval.points.size() + b.times.size());
-  for (size_t i = 0; i < b.times.size(); ++i)
-    retval.points.push_back({b.times[i], b.values[i]});
+  std::vector<retention_point> memory = _take_points(b);
+  if (retval.points.empty())
+    retval.points = std::move(memory);
+  else
+    retval.points.insert(retval.points.end(), memory.begin(), memory.end());
   _erase(it);
   return retval;
 }
@@ -471,7 +483,7 @@ void retention_manager::_spill_if_needed() {
   std::vector<std::pair<size_t, key>> sizes;
   sizes.reserve(_buffers.size());
   for (auto& [k, b] : _buffers)
-    if (!b.in_merge && !b.times.empty())
+    if (!b.in_merge && !b.memory_points.empty())
       sizes.emplace_back(_capacity(b), k);
   absl::c_sort(sizes,
                [](const auto& a, const auto& b) { return a.first > b.first; });
@@ -499,10 +511,10 @@ void retention_manager::_spill_if_needed() {
  * @return true on success; on failure the points stay in memory.
  */
 bool retention_manager::_write_to_disk(const key& k, buffer& b) {
-  if (!_append_to_disk(k, b.params, b.times, b.values, b.primer))
+  if (!_append_to_disk(k, b.params, b.memory_points, b.primer))
     return false;
   b.on_disk = true;
-  b.disk_points += b.times.size();
+  b.disk_points += b.memory_points.size();
   b.primer.reset();
   _release_points(b);
   return true;
@@ -518,26 +530,31 @@ bool retention_manager::_write_to_disk(const key& k, buffer& b) {
 bool retention_manager::_append_to_disk(
     const key& k,
     const file_params& params,
-    const std::vector<uint64_t>& times,
-    const std::vector<double>& values,
+    const std::vector<retention_point>& points,
     const std::optional<retention_point>& primer) {
   std::string data;
   if (k.is_status) {
     StatusRetentionBatch batch;
     batch.set_interval(params.interval);
     batch.set_rrd_len(params.rrd_len);
-    batch.mutable_times()->Add(times.begin(), times.end());
-    batch.mutable_states()->Reserve(values.size());
-    for (double v : values)
-      batch.add_states(static_cast<uint32_t>(v));
+    batch.mutable_times()->Reserve(points.size());
+    batch.mutable_states()->Reserve(points.size());
+    for (const retention_point& p : points) {
+      batch.add_times(p.time);
+      batch.add_states(static_cast<uint32_t>(p.value));
+    }
     batch.SerializeToString(&data);
   } else {
     MetricRetentionBatch batch;
     batch.set_interval(params.interval);
     batch.set_rrd_len(params.rrd_len);
     batch.set_value_type(params.value_type);
-    batch.mutable_times()->Add(times.begin(), times.end());
-    batch.mutable_values()->Add(values.begin(), values.end());
+    batch.mutable_times()->Reserve(points.size());
+    batch.mutable_values()->Reserve(points.size());
+    for (const retention_point& p : points) {
+      batch.add_times(p.time);
+      batch.add_values(p.value);
+    }
     if (primer) {
       batch.set_primer_time(primer->time);
       batch.set_primer_value(primer->value);
@@ -749,12 +766,8 @@ std::optional<retention_manager::job> retention_manager::_next_job(
     if (it == _buffers.end() || !_eligible(it->second, c, now))
       continue;
     buffer& b = it->second;
-    job j{k, b.generation, b.params, {}, b.primer, b.on_disk};
-    j.memory_points.reserve(b.times.size());
-    for (size_t i = 0; i < b.times.size(); ++i)
-      j.memory_points.push_back({b.times[i], b.values[i]});
+    job j{k, b.generation, b.params, _take_points(b), b.primer, b.on_disk};
     b.primer.reset();
-    _release_points(b);
     b.in_merge = true;
     return j;
   }
@@ -850,6 +863,8 @@ void retention_manager::_merge(job& j) {
   merge_request request;
   std::string error;
   merge_result result;
+  // Points taken from memory: on failure, they go back to the buffer.
+  const size_t memory_count = j.memory_points.size();
   auto start = clock::now();
   // The preparation is in the try too: an exception there (bad_alloc while
   // reading a big buffer file) must also give the buffer its points back and
@@ -873,8 +888,15 @@ void retention_manager::_merge(job& j) {
         }
       }
     }
-    request.points.insert(request.points.end(), j.memory_points.begin(),
-                          j.memory_points.end());
+    // Without buffer file, the points are moved, not copied: the swap with
+    // the empty request leaves j.memory_points empty, which the failure
+    // branch relies on. With one, they are copied after the points of the
+    // file and j.memory_points keeps them.
+    if (request.points.empty())
+      request.points.swap(j.memory_points);
+    else
+      request.points.insert(request.points.end(), j.memory_points.begin(),
+                            j.memory_points.end());
     request.primer = j.primer;
     result = merge_into_rrd(request, _flush, _logger);
   } catch (const std::exception& e) {
@@ -920,20 +942,27 @@ void retention_manager::_merge(job& j) {
   } else {
     SPDLOG_LOGGER_DEBUG(_logger, "RRD: merge into '{}' failed: {}",
                         request.rrd_path.string(), error);
-    size_t before = _capacity(b);
-    b.times.insert(b.times.begin(), j.memory_points.size(), 0);
-    b.values.insert(b.values.begin(), j.memory_points.size(), 0.0);
-    for (size_t i = 0; i < j.memory_points.size(); ++i) {
-      b.times[i] = j.memory_points[i].time;
-      b.values[i] = j.memory_points[i].value;
+    // Only the points taken from memory go back, before those received during
+    // the merge; the points of the buffer file are still in it. They are in
+    // j.memory_points, unless they were moved to the request: then the
+    // request holds them only (merge_into_rrd does not change it).
+    if (memory_count) {
+      std::vector<retention_point>& taken =
+          j.memory_points.empty() ? request.points : j.memory_points;
+      size_t before = _capacity(b);
+      if (b.memory_points.empty())
+        b.memory_points = std::move(taken);
+      else
+        b.memory_points.insert(b.memory_points.begin(), taken.begin(),
+                               taken.end());
+      _memory += _capacity(b) - before;
     }
-    _memory += _capacity(b) - before;
     if (!b.primer)
       b.primer = j.primer;
     // Written now rather than at the next spill or stop: a crash of cbd
     // before the next merge would lose them. If the write fails too (a full
     // disk, often the cause of the merge failure), they stay in memory.
-    if (!b.times.empty())
+    if (!b.memory_points.empty())
       _write_to_disk(j.k, b);
     ++b.failures;
     auto delay = retry_delay * (1 << std::min<uint32_t>(b.failures - 1, 5));
@@ -1007,13 +1036,13 @@ void retention_manager::stop() {
   size_t lost_buffers = 0;
   size_t lost_points = 0;
   for (auto& [k, b] : _buffers) {
-    if (b.times.empty())
+    if (b.memory_points.empty())
       continue;
     if (_write_to_disk(k, b)) {
       ++written;
     } else {
       ++lost_buffers;
-      lost_points += b.times.size();
+      lost_points += b.memory_points.size();
     }
   }
   _stopped = true;

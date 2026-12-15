@@ -44,8 +44,8 @@ using com::centreon::common::log_v2::log_v2;
  *  @param[in] tmpl_path  The template path.
  *  @param[in] cache_size The maximum number of cache element.
  */
-creator::creator(const std::string& tmpl_path, uint32_t cache_size)
-    : _cache_size(cache_size), _tmpl_path(tmpl_path) {
+creator::creator(std::string tmpl_path, uint32_t cache_size)
+    : _cache_size(cache_size), _tmpl_path(std::move(tmpl_path)) {
   SPDLOG_LOGGER_DEBUG(
       log_v2::instance().get(log_v2::RRD),
       "RRD: file creator will maintain at most {} templates in '{}'",
@@ -236,7 +236,7 @@ void creator::_duplicate(const std::string& filename, fd_info const& in_fd) {
  *  @param[in] from       Timestamp of the first record.
  *  @param[in] step       Time interval between each record.
  *  @param[in] value_type Type of the metric.
- *  @param[in] fine_only  Create only the finest archive.
+ *  @param[in] fine_only  Create only the finest archive, not the hourly one.
  *  @param[in] sources    RRD files whose data are copied in the new file, the
  *                        first one wins when several know a row.
  */
