@@ -7,11 +7,12 @@ fixCacheConfigRights() {
   # not recursive: symfony/ belongs to the web server user
   chown centreon:centreon /var/cache/centreon /var/cache/centreon/backup
   chmod 0775 /var/cache/centreon /var/cache/centreon/backup
-  chmod 2775 /var/cache/centreon/config
-  chmod 2775 /var/cache/centreon/config/engine
-  chmod 2775 /var/cache/centreon/config/broker
-  chmod 2775 /var/cache/centreon/config/export
-  chmod 2775 /var/cache/centreon/config/vmware
+  # 5 digits: GNU chmod keeps the setuid bit of a directory on a 4-digit mode
+  chmod 02775 /var/cache/centreon/config
+  chmod 02775 /var/cache/centreon/config/engine
+  chmod 02775 /var/cache/centreon/config/broker
+  chmod 02775 /var/cache/centreon/config/export
+  chmod 02775 /var/cache/centreon/config/vmware
 
   # MON-38165
   chmod 0770 /var/cache/centreon/config/engine/*
