@@ -27,25 +27,30 @@
 # poller_id field of /etc/centreon-broker/central-broker.json.
 #
 # Steps:
-#   1. Read the central poller id from
+#   1. Read the database password (prompted, or read from MYSQL_PWD).
+#   2. Read the central poller id from
 #      /etc/centreon-broker/central-broker.json, then read
 #      centreon.nagios_server (id, name, engine_name, localhost, poller_type,
-#      uid). Abort if the query fails, if any uid is NULL or if the central
-#      poller id is not found in the table.
-#   2. Stop cbd and centengine.
-#   3. Back up /etc/centreon-broker, /etc/centreon-engine and
+#      uid). Pollers without uid are skipped. Abort if the query fails or if
+#      the central poller id is not found in the table (or has no uid).
+#   3. Stop cbd and centengine.
+#   4. Back up /etc/centreon-broker, /etc/centreon-engine and
 #      /var/log/centreon-engine/retention.dat under
 #      /var/backups/centreon/clean_poller_id-<timestamp>/.
-#   4. Set the "uid" field in /etc/centreon-broker/*.json when missing.
-#   5. Replace _Module_BAM_<central id> with _Module_BAM_<central uid> in
+#   5. Set the "uid" field in /etc/centreon-broker/*.json when missing.
+#      Files without poller_id nor poller_name (watchdog.json) are skipped.
+#   6. Replace _Module_BAM_<central id> with _Module_BAM_<central uid> in
 #      /etc/centreon-engine/*.cfg.
-#   6. Replace host_name=_Module_BAM_<central id> with
+#   7. Replace host_name=_Module_BAM_<central id> with
 #      host_name=_Module_BAM_<central uid> in
 #      /var/log/centreon-engine/retention.dat.
-#   7. Rename _Module_BAM_<central id> to _Module_BAM_<central uid> in
+#   8. Rename _Module_BAM_<central id> to _Module_BAM_<central uid> in
 #      centreon_storage (hosts.name, resources.name, resources.parent_name,
 #      index_data.host_name).
-#   8. Run the legacy poller_id cleanup queries on centreon_storage.
+#   9. (Disabled) Rename _Module_BAM_<central id> to
+#      _Module_BAM_<central uid> in centreon.host: Centreon Web already
+#      renames this host, doing it here would create a duplicate.
+#  10. Run the legacy poller_id cleanup queries on centreon_storage.
 #
 # Services are NOT restarted by this script.
 
@@ -117,11 +122,13 @@ CENTRAL_UID=""
 while IFS="${FS}" read -r ns_id ns_name ns_engine_name ns_localhost ns_poller_type ns_uid; do
   log "Poller id=${ns_id} name=${ns_name} engine_name=${ns_engine_name} localhost=${ns_localhost} poller_type=${ns_poller_type} uid=${ns_uid:-NULL}"
   if [[ -z "${ns_uid}" || "${ns_uid}" == "NULL" ]]; then
-    die "Poller ${ns_name} (id=${ns_id}) has a NULL uid, aborting"
+    log "Poller ${ns_name} (id=${ns_id}) has no uid, skipping"
+    continue
   fi
   [[ "${ns_uid}" =~ ^[0-9]+$ ]] || die "Poller ${ns_name} (id=${ns_id}) has a non-numeric uid '${ns_uid}', aborting"
   if [[ "${ns_id}" == "${CENTRAL_ID}" ]]; then
     CENTRAL_UID="${ns_uid}"
+    break
   fi
 done <<< "${QUERY_RESULT}"
 
@@ -178,13 +185,19 @@ for json_file in "${json_files[@]}"; do
   file_poller_id="$(jq -r '.centreonBroker.poller_id // empty' "${json_file}")"
   file_poller_name="$(jq -r '.centreonBroker.poller_name // empty' "${json_file}")"
 
+  # A file without poller identity (watchdog.json for instance) does not
+  # configure a poller: it takes no uid.
+  if [[ -z "${file_poller_id}" && -z "${file_poller_name}" ]]; then
+    log "  ${json_file}: no poller_id nor poller_name, skipping"
+    continue
+  fi
+
   # Match the file against nagios_server. When both poller_id and
   # poller_name are present, both must match the same poller: accepting a
   # match on a single field could pick the wrong poller. nagios_server.id
   # is a primary key, so an id matches at most one poller.
   target_uid=""
   while IFS="${FS}" read -r ns_id ns_name ns_engine_name ns_localhost ns_poller_type ns_uid; do
-    [[ -n "${file_poller_id}" || -n "${file_poller_name}" ]] || continue
     if [[ -n "${file_poller_id}" && "${file_poller_id}" != "${ns_id}" ]]; then
       continue
     fi
@@ -197,17 +210,25 @@ for json_file in "${json_files[@]}"; do
   if [[ -z "${target_uid}" ]]; then
     die "${json_file} (poller_id='${file_poller_id}', poller_name='${file_poller_name}') matches no poller in centreon.nagios_server, aborting"
   fi
+  # mysql -B prints a NULL column as the string NULL: writing it would make
+  # the file invalid JSON, and cbd requires a 64-bit integer uid.
+  if [[ ! "${target_uid}" =~ ^[0-9]+$ ]]; then
+    die "${json_file} (poller_id='${file_poller_id}', poller_name='${file_poller_name}') matches a poller without a valid uid ('${target_uid}') in centreon.nagios_server, aborting"
+  fi
 
   # Insert the uid as text right after the "centreonBroker" key: jq stores
   # numbers as doubles before 1.7 and would round a 64-bit uid, so the
-  # written value is verified on the raw text, not read back through jq.
+  # written value is checked on the raw text; jq only checks that the
+  # result is valid JSON with a uid key, which rounding cannot affect.
   tmp_file="$(mktemp "${json_file}.XXXXXX")"
   sed '0,/"centreonBroker"[[:space:]]*:[[:space:]]*{/s//&\n    "uid": '"${target_uid}"',/' \
     "${json_file}" > "${tmp_file}"
-  if ! jq -e . "${tmp_file}" > /dev/null 2>&1 \
-    || ! grep -qF "\"uid\": ${target_uid}," "${tmp_file}"; then
+  # The sed pattern needs "centreonBroker" and its { on the same line;
+  # otherwise it inserts nothing and must not pass silently.
+  if ! grep -q "^    \"uid\": ${target_uid},\$" "${tmp_file}" \
+    || ! jq -e '.centreonBroker | has("uid")' "${tmp_file}" > /dev/null 2>&1; then
     rm -f "${tmp_file}"
-    die "Failed to set uid ${target_uid} in ${json_file}"
+    die "Failed to insert uid ${target_uid} in ${json_file}, file left unchanged; add \"uid\": ${target_uid} to its centreonBroker object by hand"
   fi
   chmod --reference="${json_file}" "${tmp_file}"
   chown --reference="${json_file}" "${tmp_file}"
@@ -262,7 +283,19 @@ SQL
 log "  centreon_storage updated for uid=${CENTRAL_UID}"
 
 # ---------------------------------------------------------------------------
-# 9. Legacy poller_id cleanup queries
+# 9. Rename _Module_BAM_<central id> in centreon.host
+# ---------------------------------------------------------------------------
+# Disabled: Centreon Web already renames this host, doing it here would
+# create a duplicate.
+# log "Renaming _Module_BAM_${CENTRAL_ID} in centreon.host..."
+
+# run_sql centreon << SQL || die "Failed to rename _Module_BAM_${CENTRAL_ID} to _Module_BAM_${CENTRAL_UID} in centreon.host"
+# UPDATE host SET host_name = '_Module_BAM_${CENTRAL_UID}' WHERE host_name = '_Module_BAM_${CENTRAL_ID}';
+# SQL
+# log "  centreon.host updated for uid=${CENTRAL_UID}"
+
+# ---------------------------------------------------------------------------
+# 10. Legacy poller_id cleanup queries
 # ---------------------------------------------------------------------------
 log "Running legacy poller_id cleanup queries..."
 
