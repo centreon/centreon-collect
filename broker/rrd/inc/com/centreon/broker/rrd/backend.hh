@@ -19,7 +19,6 @@
 #ifndef CCB_RRD_BACKEND_HH
 #define CCB_RRD_BACKEND_HH
 
-#include <ctime>
 #include <deque>
 #include <filesystem>
 #include <string>

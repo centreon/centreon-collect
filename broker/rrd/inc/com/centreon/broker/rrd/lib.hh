@@ -49,7 +49,7 @@ class lib : public backend {
   std::string _filename;
 
  public:
-  lib(std::filesystem::path tmpl_path, uint32_t cache_size);
+  lib(const std::filesystem::path& tmpl_path, uint32_t cache_size);
   lib(lib const& l) = delete;
   ~lib() = default;
   lib& operator=(lib const& l) = delete;

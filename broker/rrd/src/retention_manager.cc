@@ -18,7 +18,6 @@
 
 #include "com/centreon/broker/rrd/retention_manager.hh"
 
-#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 

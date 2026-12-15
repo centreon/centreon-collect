@@ -21,7 +21,6 @@
 #include <gtest/gtest.h>
 #include <sys/stat.h>
 
-#include "bbdo/storage.pb.h"
 #include "com/centreon/broker/rrd/lib.hh"
 #include "com/centreon/exceptions/msg_fmt.hh"
 #include "common/log_v2/log_v2.hh"

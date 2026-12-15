@@ -21,8 +21,6 @@
 
 #include "bbdo/storage.pb.h"
 
-#include <spdlog/spdlog.h>
-
 #include <filesystem>
 #include <functional>
 #include <optional>

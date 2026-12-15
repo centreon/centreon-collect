@@ -18,17 +18,13 @@
 
 #include "com/centreon/broker/rrd/merge.hh"
 
-#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <absl/cleanup/cleanup.h>
 
-#include "bbdo/storage.pb.h"
-#include "com/centreon/broker/rrd/creator.hh"
 #include "com/centreon/broker/rrd/exceptions/update.hh"
 #include "com/centreon/broker/rrd/lib.hh"
-#include "com/centreon/exceptions/msg_fmt.hh"
 
 namespace com::centreon::broker::rrd {
 
@@ -250,6 +246,10 @@ merge_result merge_into_rrd(
   creator file_creator("", 0);
   struct stat file_stat;
   if (::stat(request.rrd_path.c_str(), &file_stat)) {
+    if (errno != ENOENT)
+      throw com::centreon::exceptions::msg_fmt(
+          "RRD: could not stat '{}': {}", request.rrd_path.string(),
+          strerror(errno));
     // No file: it is created from the points.
     uint32_t interval = effective_interval(request.interval);
     temp_file_updates tmp =
