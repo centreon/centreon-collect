@@ -61,13 +61,15 @@ class state {
   void _circular_check(configuration::state const& my_state);
   void _circular_check(circular_check_node& n);
   void _internal_copy(state const& other);
+  void _apply(const configuration::state& my_state);
 
  public:
   state(const std::shared_ptr<spdlog::logger>& logger);
   ~state() noexcept = default;
   state(const state&) = delete;
   state& operator=(state const& other) = delete;
-  void apply(configuration::state const& my_state);
+  void apply(const configuration::state& my_state);
+  void reload(const configuration::state& my_state, io::stream& visitor);
   service_book& book_service();
   void visit(io::stream* visitor);
   void save_to_cache(persistent_cache& cache);

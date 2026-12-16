@@ -20,6 +20,7 @@
 
 #include <fmt/chrono.h>
 
+#include "com/centreon/engine/bam_virtual_host.hh"
 #include "com/centreon/engine/broker.hh"
 #include "com/centreon/engine/checks/checker.hh"
 #include "com/centreon/engine/commands/forward.hh"
@@ -1175,8 +1176,8 @@ bool engine::host_exists(uint64_t host_id) noexcept {
  *  @return  The host id or 0.
  */
 uint64_t engine::get_host_id(const std::string& name) {
-  host_map::const_iterator found{host::hosts.find(name)};
-  return found != host::hosts.end() ? found->second->host_id() : 0u;
+  const std::shared_ptr<host> hst = host::find_host(name);
+  return hst ? hst->host_id() : 0u;
 }
 
 /**
@@ -3988,8 +3989,9 @@ void host::resolve(uint32_t& w, uint32_t& e) {
   } else {
     for (service_map_unsafe::iterator it{services.begin()}, end{services.end()};
          it != end; ++it) {
-      service_map::const_iterator found{service::services.find(it->first)};
-      if (found == service::services.end() || !found->second) {
+      std::shared_ptr<service> serv =
+          service::find_service(it->first.first, it->first.second);
+      if (!serv) {
         engine_logger(log_verification_error, basic)
             << "Error: Host '" << name() << "' has a service '"
             << it->first.second << "' that does not exist!";
@@ -3998,7 +4000,7 @@ void host::resolve(uint32_t& w, uint32_t& e) {
             it->first.second);
         ++errors;
       } else {
-        it->second = found->second.get();
+        it->second = serv.get();
       }
     }
   }
@@ -4108,6 +4110,9 @@ std::string host::get_check_command_line(nagios_macros* macros) {
   auto cmd = get_check_command_ptr();
   if (cmd) {
     grab_host_macros_r(macros, this);
+    // Called for its side effect: it splits check_command() ("name!arg1!...")
+    // on '!' and fills the $ARGn$ macros (macros->argv) that process_cmd()
+    // substitutes below. The raw command line written to tmp is not needed.
     std::string tmp;
     get_raw_command_line_r(macros, cmd, check_command().c_str(), tmp, 0);
     return cmd->process_cmd(macros);
@@ -4141,4 +4146,23 @@ void host::_switch_all_services_to_unknown() {
         service::state_unknown, output);
     checks::checker::instance().add_check_result_to_reap(result);
   }
+}
+
+/**
+ * @brief Find a host by name. When the exact name is not found and it is the
+ * BAM virtual host named with the other Broker id (see
+ * bam_virtual_host::other_name()), the host is looked up again with it.
+ *
+ * @param name Host name.
+ *
+ * @return The host, or nullptr if it does not exist.
+ */
+std::shared_ptr<host> host::find_host(const std::string_view& name) {
+  auto search = hosts.find(name);
+  if (search == hosts.end()) {
+    auto other = bam_virtual_host::other_name(name);
+    if (other)
+      search = hosts.find(other->get());
+  }
+  return search != hosts.end() ? search->second : std::shared_ptr<host>();
 }

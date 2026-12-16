@@ -47,6 +47,7 @@ namespace po = boost::program_options;
 #include <rapidjson/document.h>
 
 #include "com/centreon/common/pool.hh"
+#include "com/centreon/engine/bam_virtual_host.hh"
 #include "com/centreon/engine/broker.hh"
 #include "com/centreon/engine/broker/loader.hh"
 #include "com/centreon/engine/checks/checker.hh"
@@ -294,6 +295,19 @@ int main(int argc, char* argv[]) {
             p.parse(config_file, &pb_config, err);
             broker_config = pb_config.broker_module_cfg_file();
           }
+          /* The Broker configuration of a poller may be missing where the
+           * configuration is verified: the check goes on without the BAM
+           * virtual host fallback. */
+          if (!broker_config.empty()) {
+            try {
+              auto [original_poller_id, uid] =
+                  cbmod::read_poller_ids(broker_config);
+              bam_virtual_host::set_poller_ids(original_poller_id, uid);
+            } catch (const std::exception& e) {
+              std::cout << "Warning: cannot read the poller ids from '"
+                        << broker_config << "': " << e.what() << std::endl;
+            }
+          }
           configuration::applier::state::instance().apply(pb_config, err);
           std::cout << "\n Checked " << commands::command::commands.size()
                     << " commands.\n Checked "
@@ -413,6 +427,14 @@ int main(int argc, char* argv[]) {
                          "configuration file."
                       << std::endl;
             exit(EXIT_FAILURE);
+          }
+
+          /* Needed by the first apply, which restores the retention, while
+           * cbm is only created after it. */
+          {
+            auto [original_poller_id, uid] =
+                cbmod::read_poller_ids(broker_config);
+            bam_virtual_host::set_poller_ids(original_poller_id, uid);
           }
           if (!port)
             port = generate_port();

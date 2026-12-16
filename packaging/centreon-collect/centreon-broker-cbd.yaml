@@ -10,7 +10,7 @@ maintainer: "Centreon <contact@centreon.com>"
 description: |
   The Centreon Broker daemon can aggregate the outputs of multiple cbmod and store
   events in a DB from a single point.
-  Commit: @COMMIT_HASH@
+  Commit: ${COMMIT_HASH}
 vendor: "Centreon"
 homepage: "https://www.centreon.com"
 license: "Apache-2.0"

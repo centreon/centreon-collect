@@ -49,9 +49,13 @@ class cbmod {
   cbmod(const std::string& config_file);
   cbmod& operator=(const cbmod&) = delete;
 
+  static std::pair<uint64_t /* original poller id*/, uint64_t /* uid */>
+  read_poller_ids(const std::string& config_file);
+
   virtual ~cbmod() noexcept;
   virtual void write(const std::shared_ptr<io::data>& msg);
   virtual uint64_t poller_id() const;
+  virtual uint64_t original_poller_id() const;
   virtual const std::string& poller_name() const;
 
   const bbdo::bbdo_version bbdo_version() const;

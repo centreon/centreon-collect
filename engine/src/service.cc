@@ -18,7 +18,9 @@
  */
 
 #include <absl/strings/match.h>
+#include <absl/strings/numbers.h>
 
+#include "com/centreon/engine/bam_virtual_host.hh"
 #include "com/centreon/engine/broker.hh"
 #include "com/centreon/engine/checks/checker.hh"
 #include "com/centreon/engine/commands/forward.hh"
@@ -155,6 +157,26 @@ service::~service() noexcept {
     cmd->remove_caller(this);
     cmd->unregister_host_serv(_hostname, description());
   }
+}
+
+/**
+ * @brief Find a service by host name and description. Same fallback as
+ * host::find_host() for the BAM virtual host.
+ *
+ * @param hostname Host name.
+ * @param name Service description.
+ *
+ * @return The service, or nullptr if it does not exist.
+ */
+std::shared_ptr<service> service::find_service(const std::string& hostname,
+                                               const std::string& name) {
+  auto search = services.find({hostname, name});
+  if (search == services.end()) {
+    auto other = bam_virtual_host::other_name(hostname);
+    if (other)
+      search = services.find({other->get(), name});
+  }
+  return search != services.end() ? search->second : std::shared_ptr<service>();
 }
 
 time_t service::get_last_time_ok() const {
@@ -889,11 +911,9 @@ bool engine::is_service_exist(std::pair<uint64_t, uint64_t> const& id) {
 std::pair<uint64_t, uint64_t> engine::get_host_and_service_id(
     const std::string& host,
     const std::string& svc) {
-  service_map::const_iterator found = service::services.find({host, svc});
-  return found != service::services.end()
-             ? std::pair<uint64_t, uint64_t>{found->second->host_id(),
-                                             found->second->service_id()}
-             : std::pair<uint64_t, uint64_t>{0u, 0u};
+  std::shared_ptr<service> serv = service::find_service(host, svc);
+  return !serv ? std::make_pair((uint64_t)0, (uint64_t)0)
+               : std::make_pair(serv->host_id(), serv->service_id());
 }
 
 /**
@@ -2305,6 +2325,9 @@ void service::check_for_flapping(bool update,
 
 /* handles changes in the state of a service */
 int service::handle_service_event() {
+  if (is_cma_service()) {
+    return OK;
+  }
   nagios_macros* mac(get_global_macros());
 
   engine_logger(dbg_functions, basic) << "handle_service_event()";
@@ -3851,11 +3874,11 @@ void service::resolve(uint32_t& w, uint32_t& e) {
 
   {
     /* check for a valid host */
-    host_map::const_iterator it{host::hosts.find(_hostname)};
+    std::shared_ptr<host> hst = host::find_host(_hostname);
 
     /* we couldn't find an associated host! */
 
-    if (it == host::hosts.end() || !it->second) {
+    if (!hst) {
       engine_logger(log_verification_error, basic)
           << "Error: Host '" << _hostname
           << "' specified in service "
@@ -3868,12 +3891,12 @@ void service::resolve(uint32_t& w, uint32_t& e) {
       set_host_ptr(nullptr);
     } else {
       /* save the host pointer for later */
-      set_host_ptr(it->second);
+      set_host_ptr(hst);
 
       /* add a reverse link from the host to the service for faster lookups
        * later
        */
-      it->second->services.insert({{_hostname, name()}, this});
+      hst->services.insert({{_hostname, name()}, this});
 
       // Notify event broker.
       broker_relation_data(NEBTYPE_PARENT_ADD, get_host_ptr().get(), nullptr,
@@ -4003,6 +4026,9 @@ std::string service::get_check_command_line(nagios_macros* macros) {
       grab_host_macros_r(macros, host.get());
     }
     grab_service_macros_r(macros, this);
+    // Called for its side effect: it splits check_command() ("name!arg1!...")
+    // on '!' and fills the $ARGn$ macros (macros->argv) that process_cmd()
+    // substitutes below. The raw command line written to tmp is not needed.
     std::string tmp;
     get_raw_command_line_r(macros, get_check_command_ptr(),
                            check_command().c_str(), tmp, 0);

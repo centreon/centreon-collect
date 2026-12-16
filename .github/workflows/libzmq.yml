@@ -16,8 +16,6 @@ on:
       - dev-[2-9][0-9].[0-9][0-9].x
       - master
       - "[2-9][0-9].[0-9][0-9].x"
-      - 'release-[2-9][0-9].[0-9][0-9]-next'
-      - 'hotfix-[2-9][0-9].[0-9][0-9]-next'
     paths:
       - ".version"
       - '.github/workflows/libzmq.yml'
@@ -49,7 +47,7 @@ jobs:
             distrib: el10
             arch: amd64
 
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     container:
       image: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/${{ matrix.image }}:${{ needs.get-environment.outputs.packaging_img_version }}
@@ -88,7 +86,7 @@ jobs:
     if: |
       needs.get-environment.outputs.skip_workflow == 'false' &&
       needs.get-environment.outputs.stability != 'stable'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       matrix:
         include:
@@ -128,7 +126,7 @@ jobs:
           path: ./*.rpm
           key: ${{ github.run_id }}-${{ github.sha }}-rpm-libzmq-${{ matrix.distrib }}-${{ matrix.arch }}
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-${{ matrix.distrib }}
           path: ./*.rpm
@@ -146,7 +144,7 @@ jobs:
         include:
           - image: packaging-centreon-collect-trixie
             distrib: trixie
-            runner: ubuntu-24.04
+            runner: ubuntu-26.04
             arch: amd64
 
     runs-on: ${{ matrix.runner }}
@@ -165,7 +163,7 @@ jobs:
 
       - name: Parse distrib name
         id: parse-distrib
-        uses: ./.github/actions/parse-distrib
+        uses: centreon/github-actions/packaging/parse-distrib@packaging/v1
         with:
           distrib: ${{ matrix.distrib }}
 
@@ -232,7 +230,7 @@ jobs:
 
       - name: Deliver packages on Pulp
         id: deliver_rpm_pulp
-        uses: ./.github/actions/package-delivery-pulp
+        uses: centreon/github-actions/pulp/package-delivery@pulp/v1
         with:
           module_name: libzmq
           distrib: ${{ matrix.distrib }}
@@ -275,7 +273,7 @@ jobs:
 
       - name: Deliver packages on Pulp
         id: deliver_deb_pulp
-        uses: ./.github/actions/package-delivery-pulp
+        uses: centreon/github-actions/pulp/package-delivery@pulp/v1
         with:
           module_name: libzmq
           distrib: ${{ matrix.distrib }}
@@ -312,7 +310,7 @@ jobs:
 
       - name: Promote ${{ matrix.distrib }} to stable on Pulp
         id: promote_pulp
-        uses: ./.github/actions/promote-to-stable-pulp
+        uses: centreon/github-actions/pulp/promote-to-stable@pulp/v1
         with:
           module_name: libzmq
           distrib: ${{ matrix.distrib }}
@@ -332,3 +330,40 @@ jobs:
       ! contains(needs.*.result, 'failure') &&
       ! contains(needs.*.result, 'cancelled')
     uses: ./.github/workflows/set-pull-request-skip-label.yml
+
+  # Reports this run's delivery to its testing bundle: runs on testing-* tags only.
+  release-bundle-status:
+    needs: [get-environment, deliver-rpm-pulp, deliver-deb-pulp]
+    if: |
+      always() &&
+      startsWith(github.ref, 'refs/tags/testing-') &&
+      needs.get-environment.outputs.stability == 'testing'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Flag a cancelled run
+        id: run_cancelled
+        if: cancelled()
+        run: echo "value=true" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+      - name: Checkout sources
+        if: always()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/release-bundle-status
+
+      - name: Report the delivery state to the bundle status
+        if: always()
+        uses: ./.github/actions/release-bundle-status
+        with:
+          role_arn: ${{ secrets.RELEASE_ORCHESTRATOR_BUNDLE_ROLE_ARN }}
+          component: libzmq
+          bundle: ${{ needs.get-environment.outputs.testing_tag }}
+          bundle_path: ${{ needs.get-environment.outputs.testing_bundle_path }}
+          needs: ${{ toJSON(needs) }}
+          expected_jobs: ${{ needs.get-environment.outputs.is_cloud == 'true' && 'deliver-rpm-pulp' || 'deliver-rpm-pulp,deliver-deb-pulp' }}
+          run_cancelled: ${{ steps.run_cancelled.outputs.value || 'false' }}

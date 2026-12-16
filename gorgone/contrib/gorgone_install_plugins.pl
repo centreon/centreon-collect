@@ -49,6 +49,7 @@ if ($type eq 'rpm') {
       $command = 'yum -y install';
     }
 } elsif ($type eq 'deb') {
+    `apt-get update 2>&1`;
     $command = 'apt-get -y install';
 }
 foreach (@$plugins) {

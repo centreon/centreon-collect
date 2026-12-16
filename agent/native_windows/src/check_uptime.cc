@@ -38,22 +38,32 @@ static const absl::flat_hash_map<std::string_view, unsigned> _unit_multiplier =
  * @param args
  * @param cnf
  * @param handler
+ * @param stat statistics of the checks
+ * @param credentials_decrypt key used to decrypt the encrypted event
+ * handler command lines, null when command lines are not encrypted
+ * @param cmd_executor function called to run the expanded event handler
+ * command lines
  */
-check_uptime::check_uptime(const std::shared_ptr<asio::io_context>& io_context,
-                           const std::shared_ptr<spdlog::logger>& logger,
-                           time_point first_start_expected,
-                           const Service& serv,
-                           const rapidjson::Value& args,
-                           const engine_to_agent_request_ptr& cnf,
-                           check::completion_handler&& handler,
-                           const checks_statistics::pointer& stat)
+check_uptime::check_uptime(
+    const std::shared_ptr<asio::io_context>& io_context,
+    const std::shared_ptr<spdlog::logger>& logger,
+    time_point first_start_expected,
+    const Service& serv,
+    const rapidjson::Value& args,
+    const engine_to_agent_request_ptr& cnf,
+    check::completion_handler&& handler,
+    const checks_statistics::pointer& stat,
+    const std::shared_ptr<common::crypto::aes256>& credentials_decrypt,
+    command_executor&& cmd_executor)
     : check(io_context,
             logger,
             first_start_expected,
             serv,
             cnf,
             std::move(handler),
-            stat) {
+            stat,
+            credentials_decrypt,
+            std::move(cmd_executor)) {
   com::centreon::common::rapidjson_helper arg(args);
   try {
     if (args.IsObject()) {
@@ -103,7 +113,8 @@ void check_uptime::start_check([[maybe_unused]] const duration& timeout) {
   }
   std::string output;
   common::perfdata perf;
-  e_status status = compute(GetTickCount64(), &output, &perf);
+  e_status status = compute(GetTickCount64(), std::chrono::system_clock::now(),
+                            &output, &perf);
 
   asio::post(
       *_io_context, [me = shared_from_this(), this, out = std::move(output),
@@ -116,13 +127,17 @@ void check_uptime::start_check([[maybe_unused]] const duration& timeout) {
  * @brief calculate status, output and perfdata from uptime
  *
  * @param ms_uptime
+ * @param now current time, used to compute the boot time
  * @param output
  * @param perfs
  * @return e_status
  */
 e_status check_uptime::compute(uint64_t ms_uptime,
+                               const std::chrono::system_clock::time_point& now,
                                std::string* output,
                                common::perfdata* perf) {
+  std::chrono::system_clock::time_point boot_tp =
+      now - std::chrono::milliseconds(ms_uptime);
   uint64_t uptime = ms_uptime / 1000;
   uint64_t uptime_bis = uptime;
 
@@ -153,6 +168,9 @@ e_status check_uptime::compute(uint64_t ms_uptime,
     *output = "OK: System uptime is: " + sz_uptime;
   }
 
+  std::format_to(std::back_inserter(*output), " (last reboot: {:%FT%TZ})",
+                 std::chrono::floor<std::chrono::seconds>(boot_tp));
+
   perf->name("uptime"sv);
   perf->unit("s");
   perf->value(uptime_bis);
@@ -181,8 +199,8 @@ void check_uptime::help(std::ostream& help_stream) {
     }
   }
   Examples of output:
-    OK: System uptime is: 5d 1h 1m 1s
-    CRITICAL: System uptime is: 1d 4h 0m 0s
+    OK: System uptime is: 5d 1h 1m 1s (last reboot: 2026-11-13T10:58:59Z)
+    CRITICAL: System uptime is: 1d 4h 0m 0s (last reboot: 2026-11-17T08:00:00Z)
   Metrics:
     uptime
 )";

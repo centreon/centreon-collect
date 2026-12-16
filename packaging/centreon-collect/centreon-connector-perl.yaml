@@ -10,7 +10,7 @@ maintainer: "Centreon <contact@centreon.com>"
 description: |
   Centreon Connector Perl provide embedded perl for Centreon Engine
   a monitoring engine.
-  Commit: @COMMIT_HASH@
+  Commit: ${COMMIT_HASH}
 vendor: "Centreon"
 homepage: "https://www.centreon.com"
 license: "Apache-2.0"

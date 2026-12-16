@@ -9,7 +9,7 @@ priority: "optional"
 maintainer: "Centreon <contact@centreon.com>"
 description: |
   Add user and group for Centreon
-  Commit: @COMMIT_HASH@
+  Commit: ${COMMIT_HASH}
 vendor: "Centreon"
 homepage: "https://www.centreon.com"
 license: "Apache-2.0"
@@ -48,35 +48,35 @@ contents:
     file_info:
       owner: centreon
       group: centreon
-      mode: 2775
+      mode: 02775
 
   - dst: "/var/cache/centreon/config/engine"
     type: dir
     file_info:
       owner: centreon
       group: centreon
-      mode: 2775
+      mode: 02775
 
   - dst: "/var/cache/centreon/config/broker"
     type: dir
     file_info:
       owner: centreon
       group: centreon
-      mode: 2775
+      mode: 02775
 
   - dst: "/var/cache/centreon/config/export"
     type: dir
     file_info:
       owner: centreon
       group: centreon
-      mode: 2775
+      mode: 02775
 
   - dst: "/var/cache/centreon/config/vmware"
     type: dir
     file_info:
       owner: centreon
       group: centreon
-      mode: 2775
+      mode: 02775
 
   - src: "./src/config.yaml"
     dst: "/etc/centreon/config.yaml"

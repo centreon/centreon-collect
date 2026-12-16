@@ -10,8 +10,9 @@ use lib "$FindBin::Bin/../../../../../../";
 use gorgone::modules::centreon::mbi::etl::class;
 
 package TestLogger;
-sub new { bless {}, shift }
+sub new { bless { errors => [] }, shift }
 sub writeLogDebug {}
+sub writeLogError { push @{$_[0]->{errors}}, $_[1] }
 package main;
 
 sub write_profile_xml {
@@ -185,10 +186,80 @@ sub test_watch_etl_import_forwards_action_keys {
     );
 }
 
+# Every run request (HTTP, direct call, relay from another gorgone) goes through this action: when
+# the Java ETL engine is selected, it must be refused before anything is scheduled.
+sub run_etl_with_engine {
+    my (%options) = @_;
+
+    my (@refusals, @checked);
+    my $class = mock 'gorgone::modules::centreon::mbi::etl::class' => (
+        override => [
+            runko => sub { my ($self, %o) = @_; push @refusals, $o{msg}; return 1; },
+            check_basic_options => sub { push @checked, 1; die "stop after the checks\n"; }
+        ]
+    );
+    my $selection = mock 'gorgone::modules::centreon::mbi::libs::EngineSelection' => (
+        override => [ selected_engine => $options{selected_engine} ]
+    );
+
+    my $etl = bless(
+        { logger => TestLogger->new(), run => { status => 0 } },
+        'gorgone::modules::centreon::mbi::etl::class'
+    );
+    $etl->action_centreonmbietlrun(token => 'tok', data => { content => {} });
+
+    return ($etl, \@refusals, \@checked);
+}
+
+sub test_run_refused_when_java_engine_selected {
+    my ($etl, $refusals, $checked) = run_etl_with_engine(selected_engine => sub { return 'spring'; });
+
+    is(
+        $refusals,
+        [ "[SCHEDULER] the Java ETL engine is selected in /etc/centreon-bi/etl-engine.conf (engine=spring): run refused\n" ],
+        'the run should be refused with the selected engine and the file to change.'
+    );
+    is(scalar(@$checked), 0, 'nothing should be checked or scheduled once the run is refused.');
+    is($etl->{run}, { status => 0 }, 'the scheduler should be ready for the next request.');
+    is(
+        $etl->{logger}->{errors},
+        [ '[mbi-etl] [SCHEDULER] the Java ETL engine is selected in /etc/centreon-bi/etl-engine.conf (engine=spring): run refused' ],
+        'the refusal should be written to the gorgone log too.'
+    );
+}
+
+sub test_run_refused_when_selection_is_wrong {
+    my ($etl, $refusals, $checked) = run_etl_with_engine(
+        selected_engine => sub { die "invalid engine 'java' in /etc/centreon-bi/etl-engine.conf: expected perl or spring\n"; }
+    );
+
+    is(
+        $refusals,
+        [ "invalid engine 'java' in /etc/centreon-bi/etl-engine.conf: expected perl or spring\n" ],
+        'a wrong selection file should refuse the run with its reason.'
+    );
+    is(scalar(@$checked), 0, 'nothing should be checked or scheduled on a wrong selection file.');
+    is(
+        $etl->{logger}->{errors},
+        [ "[mbi-etl] invalid engine 'java' in /etc/centreon-bi/etl-engine.conf: expected perl or spring" ],
+        'the reason should be written to the gorgone log too.'
+    );
+}
+
+sub test_run_goes_on_when_perl_engine_selected {
+    my ($etl, $refusals, $checked) = run_etl_with_engine(selected_engine => sub { return 'perl'; });
+
+    is(scalar(@$checked), 1, 'the run should go on to the option checks.');
+    is($refusals, [ "stop after the checks\n" ], 'no selection refusal should be sent.');
+}
+
 sub main {
     test_missing_file();
     test_db_parse_xml();
     test_watch_etl_import_forwards_action_keys();
+    test_run_refused_when_java_engine_selected();
+    test_run_refused_when_selection_is_wrong();
+    test_run_goes_on_when_perl_engine_selected();
     done_testing();
 }
 

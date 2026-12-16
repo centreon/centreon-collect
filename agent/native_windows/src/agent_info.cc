@@ -120,6 +120,7 @@ void com::centreon::agent::fill_agent_info(
   agent_info->set_arch(_arch);
   agent_info->set_machine_id(_machine_id);
   agent_info->set_encryption_ready(true);
+  agent_info->set_event_handler_managed(true);
 
   std::set<std::string> ips;
 

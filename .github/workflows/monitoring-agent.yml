@@ -55,8 +55,6 @@ on:
       - dev-[2-9][0-9].[0-9][0-9].x
       - master
       - "[2-9][0-9].[0-9][0-9].x"
-      - "release-[2-9][0-9].[0-9][0-9]-next"
-      - "hotfix-[2-9][0-9].[0-9][0-9]-next"
     paths:
       - ".version"
       - ".version.centreon-monitoring-agent"
@@ -85,7 +83,7 @@ jobs:
       labels: ${{ inputs.labels || '' }}
 
   check-version-consistency:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: [get-environment]
     if: |
       needs.get-environment.outputs.skip_workflow == 'false' &&
@@ -263,7 +261,7 @@ jobs:
           ! cancelled() &&
           ! contains(needs.*.result, 'failure') &&
           ! contains(needs.*.result, 'cancelled'))
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-centreon-monitoring-agent-windows
           path: |
@@ -396,7 +394,7 @@ jobs:
 
       - name: Upload test results
         if: ${{ failure() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unit-test-${{ matrix.operating_system }}-reports
           path: "build/ut_*"
@@ -491,15 +489,17 @@ jobs:
 
   deliver-rpm-pulp:
     # the one delivery job not gated on a trigger_* output, so the publish-only dispatch
-    # condition has to be spelled out here or its cache restore fails the run
+    # condition has to be spelled out here or its cache restore fails the run.
+    # nightly: deliver what was built even if other jobs failed; those jobs keep the run red
     if: |
       needs.get-environment.outputs.skip_workflow == 'false' &&
       inputs.publish_cma_version == '' &&
       ((needs.get-environment.outputs.delivery_type == 'feature' && contains(github.event.pull_request.labels.*.name, 'delivery-feature')) ||
       contains(fromJson('["testing", "unstable"]'), needs.get-environment.outputs.stability)) &&
       ! cancelled() &&
-      ! contains(needs.*.result, 'failure') &&
-      ! contains(needs.*.result, 'cancelled') &&
+      needs.get-environment.result == 'success' &&
+      (needs.get-environment.outputs.is_nightly == 'true' ||
+      (! contains(needs.*.result, 'failure') && ! contains(needs.*.result, 'cancelled'))) &&
       github.repository == 'centreon/centreon-collect'
 
     needs: [get-environment, build-and-test-agent-windows, robot-test]
@@ -526,7 +526,7 @@ jobs:
 
       - name: Deliver packages on Pulp
         id: deliver_rpm_pulp
-        uses: ./.github/actions/package-delivery-pulp
+        uses: centreon/github-actions/pulp/package-delivery@pulp/v1
         with:
           module_name: monitoring-agent
           distrib: ${{ matrix.distrib }}
@@ -542,13 +542,16 @@ jobs:
           centreon_technique_pat: ${{ secrets.CENTREON_TECHNIQUE_PAT }}
 
   deliver-deb-pulp:
+    # nightly: deliver what was built even if other jobs failed; those jobs keep the run red
     if: |
       needs.changes.outputs.trigger_delivery == 'true' &&
       needs.get-environment.outputs.skip_workflow == 'false' &&
       contains(fromJson('["unstable", "testing"]'), needs.get-environment.outputs.stability) &&
       ! cancelled() &&
-      ! contains(needs.*.result, 'failure') &&
-      ! contains(needs.*.result, 'cancelled') &&
+      needs.get-environment.result == 'success' &&
+      needs.changes.result == 'success' &&
+      (needs.get-environment.outputs.is_nightly == 'true' ||
+      (! contains(needs.*.result, 'failure') && ! contains(needs.*.result, 'cancelled'))) &&
       github.repository == 'centreon/centreon-collect'
 
     needs: [get-environment, changes, build-and-test-agent-windows, robot-test]
@@ -585,7 +588,7 @@ jobs:
 
       - name: Deliver packages on Pulp
         id: deliver_deb_pulp
-        uses: ./.github/actions/package-delivery-pulp
+        uses: centreon/github-actions/pulp/package-delivery@pulp/v1
         with:
           module_name: monitoring-agent
           distrib: ${{ matrix.distrib }}
@@ -601,14 +604,17 @@ jobs:
   # Blocking, like every other Pulp job since #3705. Delivery also fails closed when the major is
   # not provisioned — run create-repos-installers.yml in centreon/delivery-tooling for every new
   # major, including the cloud ones the nightly builds.
+  # Nightly: deliver the installer once built, even if other jobs failed; those jobs keep the run red.
   deliver-windows-pulp:
     if: |
       needs.changes.outputs.trigger_delivery == 'true' &&
       needs.get-environment.outputs.skip_workflow == 'false' &&
       contains(fromJson('["unstable", "testing"]'), needs.get-environment.outputs.stability) &&
       ! cancelled() &&
-      ! contains(needs.*.result, 'failure') &&
-      ! contains(needs.*.result, 'cancelled') &&
+      needs.get-environment.result == 'success' &&
+      needs.changes.result == 'success' &&
+      ((needs.get-environment.outputs.is_nightly == 'true' && needs.build-and-test-agent-windows.result == 'success') ||
+      (! contains(needs.*.result, 'failure') && ! contains(needs.*.result, 'cancelled'))) &&
       github.repository == 'centreon/centreon-collect'
 
     needs: [get-environment, changes, build-and-test-agent-windows, robot-test]
@@ -642,7 +648,7 @@ jobs:
           echo "VERSION_EXE=$VERSION_EXE" >> "$GITHUB_ENV"
 
       - name: Deliver the installer on Pulp
-        uses: ./.github/actions/installers-delivery-pulp
+        uses: centreon/github-actions/pulp/installers-delivery@pulp/v1
         with:
           module_name: monitoring-agent
           major_version: ${{ needs.get-environment.outputs.cma_major_version }}
@@ -679,7 +685,7 @@ jobs:
 
       - name: Promote ${{ matrix.distrib }} to stable on Pulp
         id: promote_pulp
-        uses: ./.github/actions/promote-to-stable-pulp
+        uses: centreon/github-actions/pulp/promote-to-stable@pulp/v1
         with:
           module_name: monitoring-agent
           distrib: ${{ matrix.distrib }}
@@ -713,7 +719,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Promote the installer to stable on Pulp
-        uses: ./.github/actions/promote-installers-pulp
+        uses: centreon/github-actions/pulp/installers-promotion@pulp/v1
         with:
           module_name: monitoring-agent
           major_version: ${{ needs.get-environment.outputs.cma_major_version }}
@@ -784,26 +790,12 @@ jobs:
       # the dispatched version wins; otherwise the tag's, through get-environment
       CMA_VERSION: ${{ inputs.publish_cma_version || format('{0}.{1}', needs.get-environment.outputs.cma_major_version, needs.get-environment.outputs.cma_minor_version) }}
       PUBLISH_DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_dry_run) && 'true' || 'false' }}
+      # read by the publication step
+      WEBAPP_BASE: develop
 
     steps:
       - name: Checkout sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # the target repo's own validator runs before anything is pushed; it needs pnpm >= 11,
-      # provisioned the way WebApp-download's own workflows do it (not corepack)
-      - name: Setup node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 24
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          version: 11
-
-      - name: Install libatomic1
-        shell: bash
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libatomic1
 
       - name: Build the download site entries
         id: entries
@@ -812,29 +804,33 @@ jobs:
           RELEASE_TAG: centreon-monitoring-agent-${{ env.CMA_VERSION }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           AGENT_ENTRY_FILE: agent-entry.tsv
-        run: ./.github/scripts/cma-release-entries.sh > entries.tsv
-
-      - name: Publish to the download site
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.CENTREON_TECHNIQUE_PAT }}
         run: |
           set -euo pipefail
-          IFS=$'\t' read -r AGENT_VERSION AGENT_URL AGENT_MD5 AGENT_SIZE < agent-entry.tsv
-          DRY_RUN_FLAG=()
-          [[ "$PUBLISH_DRY_RUN" == "true" ]] && DRY_RUN_FLAG=(--dry-run)
+          ./.github/scripts/cma-release-entries.sh > entries.tsv
+          IFS=$'\t' read -r agent_version agent_url agent_md5 agent_size < agent-entry.tsv
+          {
+            echo "agent_version=${agent_version}"
+            echo "agent_url=${agent_url}"
+            echo "agent_md5=${agent_md5}"
+            echo "agent_size=${agent_size}"
+          } >> "$GITHUB_OUTPUT"
 
-          ./.github/scripts/publish-download-release.sh \
-            "${DRY_RUN_FLAG[@]}" \
-            --entries entries.tsv \
-            --out-name "${CMA_VERSION}.yaml" \
-            --branch "release/cma-${CMA_VERSION}" \
-            --commit-message "release: centreon-monitoring-agent ${CMA_VERSION}" \
-            --pr-title "release: centreon-monitoring-agent ${CMA_VERSION}" \
-            --agent-version "$AGENT_VERSION" \
-            --agent-file-url "$AGENT_URL" \
-            --agent-md5 "$AGENT_MD5" \
-            --agent-size "$AGENT_SIZE"
+      - name: Publish to the download site
+        uses: centreon/github-actions/download-site/publication@download-site/v1
+        with:
+          entries_file: entries.tsv
+          out_name: ${{ env.CMA_VERSION }}.yaml
+          branch: release/cma-${{ env.CMA_VERSION }}
+          commit_message: "release: centreon-monitoring-agent ${{ env.CMA_VERSION }}"
+          pr_title: "release: centreon-monitoring-agent ${{ env.CMA_VERSION }}"
+          agent_version: ${{ steps.entries.outputs.agent_version }}
+          agent_file_url: ${{ steps.entries.outputs.agent_url }}
+          agent_md5: ${{ steps.entries.outputs.agent_md5 }}
+          agent_size: ${{ steps.entries.outputs.agent_size }}
+          github_token: ${{ secrets.CENTREON_TECHNIQUE_PAT }}
+          webapp_repo: ${{ secrets.WEBAPP_REPO }}
+          webapp_base: ${{ env.WEBAPP_BASE }}
+          dry_run: ${{ env.PUBLISH_DRY_RUN }}
 
   set-skip-label:
     needs:
@@ -852,3 +848,41 @@ jobs:
       ! contains(needs.*.result, 'failure') &&
       ! contains(needs.*.result, 'cancelled')
     uses: ./.github/workflows/set-pull-request-skip-label.yml
+
+  # Reports this run's delivery to its testing bundle: runs on testing-* tags only.
+  release-bundle-status:
+    needs: [get-environment, deliver-rpm-pulp, deliver-deb-pulp, deliver-windows-pulp]
+    if: |
+      always() &&
+      startsWith(github.ref, 'refs/tags/testing-') &&
+      needs.get-environment.outputs.stability == 'testing' &&
+      inputs.publish_cma_version == ''
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Flag a cancelled run
+        id: run_cancelled
+        if: cancelled()
+        run: echo "value=true" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+      - name: Checkout sources
+        if: always()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/release-bundle-status
+
+      - name: Report the delivery state to the bundle status
+        if: always()
+        uses: ./.github/actions/release-bundle-status
+        with:
+          role_arn: ${{ secrets.RELEASE_ORCHESTRATOR_BUNDLE_ROLE_ARN }}
+          component: centreon-monitoring-agent
+          bundle: ${{ needs.get-environment.outputs.testing_tag }}
+          bundle_path: ${{ needs.get-environment.outputs.testing_bundle_path }}
+          needs: ${{ toJSON(needs) }}
+          expected_jobs: deliver-rpm-pulp,deliver-deb-pulp,deliver-windows-pulp
+          run_cancelled: ${{ steps.run_cancelled.outputs.value || 'false' }}

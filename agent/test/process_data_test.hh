@@ -78,6 +78,15 @@ class mock_process_data : public com::centreon::agent::process::process_data {
 
   template <typename... Args>
   mock_process_data(Args&&... args) {
+    // the base constructor leaves these uninitialised: a mock built without
+    // them must not hold what the memory held
+    _creation_time = {};
+    _exit_time = {};
+    _kernel_time = {};
+    _user_time = {};
+    _gdi_handle_count = 0;
+    _user_handle_count = 0;
+    _memory_counters = {};
     (*this << ... << args);
   }
 };

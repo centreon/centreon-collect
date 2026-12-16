@@ -2900,8 +2900,6 @@ BEOTEL_CENTREON_AGENT_ACCENTED_PERFDATA
     ${result}    Ctn Compare Metrics Of Service    2    ${metrics_list}    60
     Should Be True    ${result}    accented metric not found for service_2 (ISO-8859-1 output)
 
-
-
 *** Keywords ***
 Ctn Create Cert And Init
     [Documentation]  create key and certificates used by agent and engine on linux side

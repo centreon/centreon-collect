@@ -22,6 +22,7 @@
 
 import jwt
 from robot.api import logger
+import subprocess
 from subprocess import getoutput, Popen, DEVNULL
 import re
 import os
@@ -34,6 +35,7 @@ import random
 import shutil
 import string
 import socket
+import struct
 from dateutil import parser
 from datetime import datetime, timedelta
 import pymysql.cursors
@@ -167,6 +169,32 @@ def ctn_wait_for_connections(port: int, nb: int, timeout: int = 60):
         logger.console(f"Currently {estab_port} connections")
         time.sleep(2)
     return False
+
+
+def ctn_reset_tcp_connections(port: int, count: int, timeout: int = 30):
+    """Open count TCP connections to localhost on the given port and reset each
+    one right after connecting (SO_LINGER 0), as a peer that closes before the
+    server handles the connection. Connections are retried until the port
+    accepts them.
+
+    Args:
+        port: The port to connect to.
+        count: The number of connections to open and reset.
+        timeout: A timeout in seconds.
+    Returns:
+        True if the count connections were opened and reset before the timeout.
+    """
+    limit = time.time() + timeout
+    done = 0
+    while done < int(count) and time.time() < limit:
+        try:
+            with socket.create_connection(("127.0.0.1", int(port)), timeout=5) as s:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
+                             struct.pack("ii", 1, 0))
+            done += 1
+        except OSError:
+            time.sleep(0.5)
+    return done == int(count)
 
 
 def ctn_wait_for_listen_on_range(port1: int, port2: int, prog: str, timeout: int = 30):
@@ -355,20 +383,36 @@ def ctn_get_hostname():
 
 
 def ctn_create_key_and_certificate(host: str, key: str, cert: str, with_san: bool = False):
+    """Create a self-signed certificate for host, and its private key.
+
+    Args:
+        host: common name of the certificate.
+        key: path of the key file; empty to keep only the certificate.
+        cert: path of the certificate file.
+        with_san: add host and 127.0.0.1 as subject alternative names.
+
+    Raises:
+        RuntimeError: openssl failed or did not create the files.
+    """
     if len(key) > 0:
         os.makedirs(os.path.dirname(key), mode=0o777, exist_ok=True)
     if len(cert) > 0:
         os.makedirs(os.path.dirname(cert), mode=0o777, exist_ok=True)
+    cmd = ["openssl", "req", "-new", "-newkey", "rsa:2048", "-days", "365",
+           "-nodes", "-x509"]
     if len(key) > 0:
-        if with_san:
-            getoutput(
-                f"openssl req -new -newkey rsa:2048 -days 365 -nodes -x509 -keyout {key} -out {cert} -addext \"subjectAltName=DNS:{host},IP:127.0.0.1\"")
-        else:
-            getoutput(
-                f"openssl req -new -newkey rsa:2048 -days 365 -nodes -x509 -keyout {key} -out {cert} -subj '/CN={host}'")
-    else:
-        getoutput(
-            f"openssl req -new -newkey rsa:2048 -days 365 -nodes -x509 -out {cert} -subj '/CN={host}'")
+        cmd += ["-keyout", key]
+    cmd += ["-out", cert, "-subj", f"/CN={host}"]
+    if len(key) > 0 and with_san:
+        cmd += ["-addext", f"subjectAltName=DNS:{host},IP:127.0.0.1"]
+    expected = [f for f in (key, cert) if len(f) > 0]
+    # subprocess.run is not imported by name: Robot would expose it as a keyword
+    # shadowing "Run" of the OperatingSystem library.
+    result = subprocess.run(cmd, stdin=DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True)
+    if result.returncode != 0 or not all(os.path.isfile(f) for f in expected):
+        raise RuntimeError(
+            f"openssl could not create {' and '.join(expected)}, code {result.returncode}: {result.stdout}")
 
 
 def ctn_create_certificate(host: str, cert: str):
@@ -628,6 +672,33 @@ def ctn_check_reschedule_with_timeout(log: str, date, content: str, retry: bool,
         if v:
             return True
         time.sleep(5)
+    return False
+
+
+def ctn_wait_for_lines_in_file(file_path: str, expected_lines: list, timeout: int) -> bool:
+    """
+    ctn_wait_for_lines_in_file
+    wait until the lines of a file, without their end of line characters, are
+    exactly expected_lines
+    Args:
+        file_path: file to read
+        expected_lines: list of the expected lines, in order
+        timeout: timeout in seconds
+    Returns:
+        True if the file content matches before timeout, False otherwise
+    """
+    limit = time.time() + timeout
+    lines = []
+    while time.time() < limit:
+        if os.path.exists(file_path):
+            with open(file_path, encoding="utf-8-sig") as f:
+                lines = [line.rstrip("\r\n") for line in f]
+            if lines == expected_lines:
+                return True
+            if len(lines) > len(expected_lines):
+                break
+        time.sleep(1)
+    logger.console(f"{file_path} contains {lines}, expected {expected_lines}")
     return False
 
 
@@ -2447,7 +2518,7 @@ def ctn_compare_string_with_file(string_to_compare: str, file_path: str):
     return True
 
 
-def ctn_check_service_perfdata(host: str, serv: str, timeout: int, precision: float, expected: dict):
+def ctn_check_service_perfdata(host: str, serv: str, timeout: int, precision: float, expected: dict, all_expected: bool = False):
     """
     Check if performance data are near as expected.
         host (str): The hostname of the service to check.
@@ -2455,6 +2526,8 @@ def ctn_check_service_perfdata(host: str, serv: str, timeout: int, precision: fl
         timeout (int): The timeout value for the check.
         precision (float): The precision required for the performance data comparison.
         expected (dict): A dictionary containing the expected performance data values.
+        all_expected (bool): if True, wait until every expected metric is found,
+            otherwise expected metrics that are not found are ignored.
     """
     limit = time.time() + timeout
     query = f"""SELECT sub_query.metric_name, db.value FROM data_bin db JOIN
@@ -2476,6 +2549,7 @@ def ctn_check_service_perfdata(host: str, serv: str, timeout: int, precision: fl
                 cursor.execute(query)
                 result = cursor.fetchall()
                 if len(result) >= len(expected):
+                    found = set()
                     for res in result:
                         logger.console(
                             f"metric: {res['metric_name']}, value: {res['value']}")
@@ -2484,11 +2558,15 @@ def ctn_check_service_perfdata(host: str, serv: str, timeout: int, precision: fl
                         # as windows agent is not restarted, he can send metrics from previous tests once engine is restarted, so we ignore them
                         if metric not in expected:
                             continue
+                        found.add(metric)
                         if expected[metric] is not None and abs(value - expected[metric]) > precision:
                             logger.console(
                                 f"ERROR unexpected value for {metric}, expected: {expected[metric]}, found: {value}")
                             return False
-                    return True
+                    if not all_expected or len(found) == len(expected):
+                        return True
+                    logger.console(
+                        f"metrics not found yet: {set(expected) - found}")
         time.sleep(1)
     logger.console(f"unexpected result: {result}")
     return False

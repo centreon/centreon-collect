@@ -10,7 +10,7 @@ maintainer: "Centreon <contact@centreon.com>"
 description: |
   Centreon Collect is a software collection containing centreon-broker,
   centreon-engine, centreon-clib and centreon-connectors.
-  Commit: @COMMIT_HASH@
+  Commit: ${COMMIT_HASH}
 vendor: "Centreon"
 homepage: "https://www.centreon.com"
 license: "Apache-2.0"

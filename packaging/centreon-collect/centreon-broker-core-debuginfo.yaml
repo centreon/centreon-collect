@@ -9,7 +9,7 @@ priority: "optional"
 maintainer: "Centreon <contact@centreon.com>"
 description: |
   Debuginfo package for centreon-broker-core.
-  Commit: @COMMIT_HASH@
+  Commit: ${COMMIT_HASH}
 vendor: "Centreon"
 homepage: "https://www.centreon.com"
 license: "Apache-2.0"
@@ -50,7 +50,7 @@ overrides:
       - centreon-broker-storage-dbgsym
 
 rpm:
-  summary: Debuginfo package for centreon-broker.
+  summary: Debuginfo package for centreon-broker-core.
   compression: zstd
   signature:
     key_file: ${RPM_SIGNING_KEY_FILE}

@@ -137,6 +137,8 @@ void open_telemetry::_reload() {
     }
     _agent_reverse_client->update(_conf->get_centreon_agent_config());
   }
+
+  centreon_agent::agent_impl_base::reset_event_handler();
   // push new configuration to connected agents
   centreon_agent::agent_impl_base::all_agent_calc_and_send_config_if_needed(
       _conf->get_centreon_agent_config());
@@ -359,11 +361,13 @@ void open_telemetry::unload(const std::shared_ptr<spdlog::logger>& logger) {
 }
 
 /**
- * @brief shutdown grpc server and stop second timer
+ * @brief shutdown grpc server, reverse connections and stop second timer
  *
  */
 void open_telemetry::_shutdown() {
   _shutdown_otl_server();
+  // its destructor shuts down the reverse connections
+  _agent_reverse_client.reset();
   _agent_stats->stop_send_timer();
   _minute_timer.cancel();
 }
@@ -560,4 +564,22 @@ open_telemetry::get_otel_service_certificate_info() {
   }
 
   return ret;
+}
+
+/**
+ * @brief enable or disable event handlers, globally or of one host or service,
+ * on the connected agents and in the next configurations sent to agents
+ *
+ * @param host_id host of the object, 0 with service_id 0 for the global switch
+ * @param service_id service of the object, 0 for a host
+ * @param enable true to enable event handlers, false to disable them
+ */
+void open_telemetry::enable_event_handler(uint64_t host_id,
+                                          uint64_t service_id,
+                                          bool enable) {
+  size_t nb_sent = centreon_agent::agent_impl_base::enable_event_handler(
+      host_id, service_id, enable);
+  SPDLOG_LOGGER_DEBUG(
+      _logger, "event handlers of {}/{} {}, sent to {} agent(s)", host_id,
+      service_id, enable ? "enabled" : "disabled", nb_sent);
 }

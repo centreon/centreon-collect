@@ -1,4 +1,11 @@
 name: gorgone
+run-name: |
+  ${{
+    (github.event_name == 'schedule' ||
+     (github.event_name == 'workflow_dispatch' && github.event.inputs.nightly_manual_trigger == 'true'))
+    && format('gorgone nightly {0}', github.ref_name)
+    || ''
+  }}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
@@ -7,11 +14,18 @@ concurrency:
 on:
   workflow_dispatch:
     inputs:
+      nightly_manual_trigger:
+        description: "Set to true for nightly run"
+        required: false
+        default: false
+        type: boolean
       labels:
         description: "Labels to add to the run (comma separated)"
         required: false
         default: ""
         type: string
+  schedule:
+    - cron: "0 1 * * 1-5"
   pull_request:
     paths:
       - ".github/workflows/gorgone.yml"
@@ -25,8 +39,6 @@ on:
       - dev-[2-9][0-9].[0-9][0-9].x
       - master
       - "[2-9][0-9].[0-9][0-9].x"
-      - 'release-[2-9][0-9].[0-9][0-9]-next'
-      - 'hotfix-[2-9][0-9].[0-9][0-9]-next'
     paths:
       - ".version"
       - ".version.centreon-gorgone"
@@ -42,11 +54,26 @@ jobs:
   dependency-scan:
     uses: centreon/security-tools/.github/workflows/dependency-analysis.yml@main
 
+  dispatch-to-maintenance-branches:
+    if: |
+      github.run_attempt == 1 &&
+      github.event_name == 'schedule' &&
+      github.ref_name == 'develop' &&
+      github.repository == 'centreon/centreon-collect'
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Select maintenance branch and run nightly workflow on it
+        uses: ./.github/actions/dispatch-to-maintenance-branch
+
   get-environment:
     needs: [dependency-scan]
     uses: ./.github/workflows/get-environment.yml
     with:
       version_file: .version.centreon-gorgone
+      nightly_manual_trigger: ${{ inputs.nightly_manual_trigger || false }}
       labels: ${{ inputs.labels || '' }}
 
   changes:
@@ -81,7 +108,7 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJson(needs.get-environment.outputs.os_and_database_matrix).operating_systems }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     container:
       image: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/unit-tests-${{ matrix.operating_system }}
       credentials:
@@ -106,12 +133,21 @@ jobs:
         env:
           MAJOR_VERSION: ${{ needs.get-environment.outputs.major_version }}
           GH_REF: ${{ github.head_ref || github.ref_name }}
+          TESTING_TAG: ${{ needs.get-environment.outputs.testing_tag }}
         run: |
           CENTREON_REPO_LINKED_BRANCH=$(git ls-remote -h https://github.com/centreon/centreon.git | grep -E "refs/heads/dev-${MAJOR_VERSION}\.x$" >/dev/null 2>&1 && echo "dev-${MAJOR_VERSION}.x" || echo develop)
 
           GIT_BRANCH_EXISTS=$(git ls-remote -h https://github.com/centreon/centreon.git | grep -E "refs/heads/${GH_REF}$" >/dev/null 2>&1 && echo yes || echo no)
           if [[ "$GIT_BRANCH_EXISTS" == "yes" ]]; then
             CENTREON_REPO_LINKED_BRANCH="$GH_REF"
+          fi
+
+          # on a testing tag, the schema comes from the release branch of the tag when centreon has it
+          if [[ "$TESTING_TAG" =~ ^testing-(cloud|onprem)-(release|hotfix)-[0-9]{8}-([0-9]{2}\.[0-9]{2})-[1-9][0-9]*$ ]]; then
+            NEXT_BRANCH="${BASH_REMATCH[2]}-${BASH_REMATCH[3]}-next"
+            if git ls-remote -h https://github.com/centreon/centreon.git | grep -E "[[:space:]]refs/heads/${NEXT_BRANCH//./\\.}$" >/dev/null 2>&1; then
+              CENTREON_REPO_LINKED_BRANCH="$NEXT_BRANCH"
+            fi
           fi
 
           echo "linked_branch=$CENTREON_REPO_LINKED_BRANCH" >> $GITHUB_OUTPUT
@@ -168,7 +204,7 @@ jobs:
 
       - name: Upload logs as artifacts if tests failed
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: centreon-collect-perl-unit-tests-${{ matrix.operating_system }}
           path: ./lastlog.jsonl
@@ -189,7 +225,7 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.get-environment.outputs.os_and_database_matrix).operating_systems }}
 
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     container:
       image: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/packaging-centreon-collect-${{ matrix.operating_system }}:${{ needs.get-environment.outputs.packaging_img_version }}
@@ -205,7 +241,7 @@ jobs:
 
       - name: Parse distrib name
         id: parse-distrib
-        uses: ./.github/actions/parse-distrib
+        uses: centreon/github-actions/packaging/parse-distrib@packaging/v1
         with:
           distrib: ${{ matrix.operating_system }}
 
@@ -238,23 +274,22 @@ jobs:
         shell: bash
 
       - name: Package
-        uses: ./.github/actions/package
+        uses: centreon/github-actions/packaging/nfpm@packaging/v1
         with:
           nfpm_file_pattern: "gorgone/packaging/*.yaml perl-libs/packaging/*.yaml"
-          module_name: "centreon-gorgone"
           distrib: ${{ matrix.operating_system }}
-          package_extension: ${{ steps.parse-distrib.outputs.package_extension }}
           major_version: ${{ needs.get-environment.outputs.major_version }}
           minor_version: ${{ needs.get-environment.outputs.minor_version }}
           release: ${{ needs.get-environment.outputs.release }}
           arch: all
           commit_hash: ${{ github.sha }}
+          deb_copyright: "true"
           cache_key: ${{ github.sha }}-${{ github.run_id }}-${{ steps.parse-distrib.outputs.package_extension }}-${{ steps.parse-distrib.outputs.repo_distrib_name }}
           rpm_gpg_key: ${{ secrets.RPM_GPG_SIGNING_KEY }}
           rpm_gpg_signing_key_id: ${{ secrets.RPM_GPG_SIGNING_KEY_ID }}
           rpm_gpg_signing_passphrase: ${{ secrets.RPM_GPG_SIGNING_PASSPHRASE }}
-          stability: ${{ needs.get-environment.outputs.stability }}
           upload_artifacts: ${{ needs.get-environment.outputs.is_nightly == 'true' || contains(needs.get-environment.outputs.labels, 'upload-artifacts') && 'true' || 'false' }}
+          artifact_name: centreon-gorgone-packages-${{ matrix.operating_system }}-all-${{ needs.get-environment.outputs.stability }}
 
   dockerize:
     needs: [get-environment, changes, package]
@@ -265,7 +300,7 @@ jobs:
       ! cancelled() &&
       ! contains(needs.*.result, 'failure') &&
       ! contains(needs.*.result, 'cancelled')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -279,7 +314,7 @@ jobs:
 
       - name: Login to registry
         if: ${{ github.event.pull_request.head.repo.fork != true }}
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}
           username: ${{ secrets.HARBOR_CENTREON_PUSH_USERNAME }}
@@ -287,7 +322,7 @@ jobs:
 
       - name: Parse distrib name
         id: parse-distrib
-        uses: ./.github/actions/parse-distrib
+        uses: centreon/github-actions/packaging/parse-distrib@packaging/v1
         with:
           distrib: ${{ matrix.operating_system }}
 
@@ -349,12 +384,21 @@ jobs:
         env:
           MAJOR_VERSION: ${{ needs.get-environment.outputs.major_version }}
           GH_REF: ${{ github.head_ref || github.ref_name }}
+          TESTING_TAG: ${{ needs.get-environment.outputs.testing_tag }}
         run: |
           CENTREON_REPO_LINKED_BRANCH=$(git ls-remote -h https://github.com/centreon/centreon.git | grep -E "refs/heads/dev-${MAJOR_VERSION}\.x$" >/dev/null 2>&1 && echo "dev-${MAJOR_VERSION}.x" || echo develop)
 
           GIT_BRANCH_EXISTS=$(git ls-remote -h https://github.com/centreon/centreon.git | grep -E "refs/heads/${GH_REF}$" >/dev/null 2>&1 && echo yes || echo no)
           if [[ "$GIT_BRANCH_EXISTS" == "yes" ]]; then
             CENTREON_REPO_LINKED_BRANCH="$GH_REF"
+          fi
+
+          # on a testing tag, the schema comes from the release branch of the tag when centreon has it
+          if [[ "$TESTING_TAG" =~ ^testing-(cloud|onprem)-(release|hotfix)-[0-9]{8}-([0-9]{2}\.[0-9]{2})-[1-9][0-9]*$ ]]; then
+            NEXT_BRANCH="${BASH_REMATCH[2]}-${BASH_REMATCH[3]}-next"
+            if git ls-remote -h https://github.com/centreon/centreon.git | grep -E "[[:space:]]refs/heads/${NEXT_BRANCH//./\\.}$" >/dev/null 2>&1; then
+              CENTREON_REPO_LINKED_BRANCH="$NEXT_BRANCH"
+            fi
           fi
 
           echo "linked_branch=$CENTREON_REPO_LINKED_BRANCH" >> $GITHUB_OUTPUT
@@ -385,7 +429,7 @@ jobs:
             "REGISTRY_URL=${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}"
             "FROM_IMAGE_VERSION=${{ steps.from_image_version.outputs.from_image_version }}"
           pull: true
-          push: ${{ github.event.pull_request.head.repo.fork != true }}
+          outputs: type=image,push=${{ github.event.pull_request.head.repo.fork != true }},oci-mediatypes=true,compression=zstd,compression-level=9,force-compression=true
           load: true
           tags: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/gorgone-testing-${{ matrix.operating_system }}:${{ steps.docker-tag.outputs.tag }}
 
@@ -462,7 +506,7 @@ jobs:
       ! cancelled() &&
       ! contains(needs.*.result, 'failure') &&
       ! contains(needs.*.result, 'cancelled')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       id-token: write
@@ -478,13 +522,14 @@ jobs:
       image_tag: ${{ steps.compute-tag.outputs.tag }}
       additional_tag: ${{ steps.compute-tag.outputs.additional_tag }}
       version_tag: ${{ steps.compute-tag.outputs.version_tag }}
+      line_tag: ${{ steps.compute-tag.outputs.line_tag }}
     steps:
       - name: Checkout sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Login to registry
         if: ${{ github.event.pull_request.head.repo.fork != true }}
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}
           username: ${{ secrets.HARBOR_CENTREON_PUSH_USERNAME }}
@@ -534,17 +579,26 @@ jobs:
             echo "additional_tag=" >> "$GITHUB_OUTPUT"
           fi
 
-          # On a release/hotfix branch (stability 'testing'), also tag with the
-          # deterministic target version (e.g. 26.10.5). promote-docker-to-ghcr
+          # On a release/hotfix branch or a testing bundle tag (stability 'testing'), also
+          # tag with the deterministic target version (e.g. 26.10.5). promote-docker-to-ghcr
           # pulls this exact tag on the eventual stable event — computed the same
           # way from the same version file, so no release_type reconstruction is
           # needed to find the candidate to promote. This job only runs after
           # robot-test succeeds, so this candidate is e2e-tested before it can
           # ever be promoted to ghcr.io stable.
-          if [[ "$RAW_REF" =~ ^(release|hotfix)-[0-9]+\.[0-9]+-next$ ]]; then
+          if [[ "$RAW_REF" =~ ^(release|hotfix)-[0-9]+\.[0-9]+-next$ ||
+                "$RAW_REF" =~ ^testing-(cloud|onprem)-(release|hotfix)-[0-9]{8}-[0-9]{2}\.[0-9]{2}-[1-9][0-9]*$ ]]; then
             echo "version_tag=${MAJOR_VERSION}.${MINOR_VERSION}" >> "$GITHUB_OUTPUT"
           else
             echo "version_tag=" >> "$GITHUB_OUTPUT"
+          fi
+
+          # Testing bundle tag: also move the line tag (release-XX.YY-next / hotfix-XX.YY-next),
+          # so the latest validated image of the line is reachable whichever bundle built it.
+          if [[ "$RAW_REF" =~ ^testing-(cloud|onprem)-(release|hotfix)-[0-9]{8}-([0-9]{2}\.[0-9]{2})-[1-9][0-9]*$ ]]; then
+            echo "line_tag=${BASH_REMATCH[2]}-${BASH_REMATCH[3]}-next" >> "$GITHUB_OUTPUT"
+          else
+            echo "line_tag=" >> "$GITHUB_OUTPUT"
           fi
         shell: bash
 
@@ -587,8 +641,8 @@ jobs:
           tags: |
             ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/centreon-gorgone-${{ matrix.operating_system }}:${{ steps.compute-tag.outputs.tag }}
           secrets: |
-            "ARTIFACTORY_INTERNAL_REPO_USERNAME=${{ secrets.ARTIFACTORY_INTERNAL_REPO_USERNAME }}"
-            "ARTIFACTORY_INTERNAL_REPO_PASSWORD=${{ secrets.ARTIFACTORY_INTERNAL_REPO_PASSWORD }}"
+            "PULP_INTERNAL_REPO_USERNAME=${{ secrets.PULP_INTERNAL_REPO_USERNAME }}"
+            "PULP_INTERNAL_REPO_PASSWORD=${{ secrets.PULP_INTERNAL_REPO_PASSWORD }}"
 
       - name: Attest build provenance (deterministic candidate only)
         # Only for builds with a version_tag (real promotion candidates).
@@ -616,7 +670,7 @@ jobs:
       ! cancelled() &&
       needs.get-environment.result == 'success' &&
       needs.dockerize-image.result == 'success'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -631,7 +685,7 @@ jobs:
 
       - name: Login to registry
         if: ${{ github.event.pull_request.head.repo.fork != true }}
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}
           username: ${{ secrets.HARBOR_CENTREON_PULL_USERNAME }}
@@ -660,7 +714,7 @@ jobs:
 
       - name: Upload summary fragment
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-summary-fragment-boot-${{ matrix.operating_system }}-${{ steps.platform-name.outputs.dashed }}
           path: /tmp/summary-fragment.md
@@ -669,7 +723,7 @@ jobs:
 
       - name: Upload debug artifacts on failure
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: centreon-gorgone-boot-test-${{ matrix.operating_system }}-${{ steps.platform-name.outputs.dashed }}
           path: /tmp/gorgone-boot-test.log
@@ -681,7 +735,7 @@ jobs:
       ! cancelled() &&
       needs.get-environment.result == 'success' &&
       needs.dockerize-image.result == 'success'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -695,7 +749,7 @@ jobs:
 
       - name: Login to registry
         if: ${{ github.event.pull_request.head.repo.fork != true }}
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}
           username: ${{ secrets.HARBOR_CENTREON_PULL_USERNAME }}
@@ -714,7 +768,7 @@ jobs:
 
       - name: Upload summary fragment
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-summary-fragment-wiring-${{ matrix.operating_system }}
           path: /tmp/summary-fragment.md
@@ -740,12 +794,12 @@ jobs:
       always() &&
       needs.get-environment.result == 'success' &&
       (needs.docker-boot-test.result != 'skipped' || needs.docker-config-wiring-test.result != 'skipped')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
       - name: Download all summary fragments
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: test-summary-fragment-*
           path: fragments
@@ -779,7 +833,7 @@ jobs:
       ! cancelled() &&
       needs.get-environment.result == 'success' &&
       needs.dockerize-image.result == 'success'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -795,7 +849,7 @@ jobs:
 
       - name: Login to registry
         if: ${{ github.event.pull_request.head.repo.fork != true }}
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}
           username: ${{ secrets.HARBOR_CENTREON_PULL_USERNAME }}
@@ -871,7 +925,7 @@ jobs:
         shell: bash
 
       - name: Upload CVE report artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cve-report-centreon-gorgone-${{ matrix.operating_system }}
           path: cve-report-*.json
@@ -894,7 +948,7 @@ jobs:
           output: sbom-centreon-gorgone-${{ matrix.operating_system }}-spdx.json
 
       - name: Upload SBOM artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-centreon-gorgone-${{ matrix.operating_system }}
           path: sbom-*.json
@@ -914,7 +968,8 @@ jobs:
   promote-docker-tag:
     # Handles both mutually-exclusive cases produced by "Compute Docker tag":
     # the develop floating tag (additional_tag) and the deterministic
-    # release/hotfix version tag (version_tag) — one job, one mechanism,
+    # release/hotfix version tag (version_tag), plus the testing line tag
+    # (line_tag, set with version_tag) — one job, one mechanism,
     # instead of two near-identical jobs. Only reached after
     # docker-boot-test/docker-config-wiring-test have both passed for this
     # exact image — promote-docker-to-ghcr looks up version_tag on the
@@ -933,7 +988,7 @@ jobs:
       ! contains(needs.*.result, 'failure') &&
       ! contains(needs.*.result, 'cancelled') &&
       (needs.dockerize-image.outputs.additional_tag != '' || needs.dockerize-image.outputs.version_tag != '')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     strategy:
@@ -944,7 +999,7 @@ jobs:
     steps:
       - name: Login to registry
         if: ${{ github.event.pull_request.head.repo.fork != true }}
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}
           username: ${{ secrets.HARBOR_CENTREON_PUSH_USERNAME }}
@@ -957,12 +1012,49 @@ jobs:
         env:
           IMAGE_BASE: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/centreon-gorgone-${{ matrix.operating_system }}
           SOURCE_TAG: ${{ needs.dockerize-image.outputs.image_tag }}
-          TARGET_TAG: ${{ needs.dockerize-image.outputs.additional_tag || needs.dockerize-image.outputs.version_tag }}
+          TARGET_TAGS: ${{ needs.dockerize-image.outputs.additional_tag }} ${{ needs.dockerize-image.outputs.version_tag }} ${{ needs.dockerize-image.outputs.line_tag }}
         run: |
-          docker buildx imagetools create \
-            --tag "$IMAGE_BASE:$TARGET_TAG" \
-            "$IMAGE_BASE:$SOURCE_TAG"
+          read -r -a tags <<< "$TARGET_TAGS"
+          args=()
+          for tag in "${tags[@]}"; do
+            args+=(--tag "$IMAGE_BASE:$tag")
+          done
+          docker buildx imagetools create "${args[@]}" "$IMAGE_BASE:$SOURCE_TAG"
         shell: bash
+
+      # Read by release-bundle-status: the bundle records the image the stable promotion will copy.
+      # An image is not a delivery: a failure here only leaves the image out of the bundle status.
+      - name: Record the validated image for the bundle status
+        id: record-image
+        continue-on-error: true
+        if: startsWith(github.ref, 'refs/tags/testing-') && needs.dockerize-image.outputs.version_tag != ''
+        env:
+          IMAGE_BASE: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/centreon-gorgone-${{ matrix.operating_system }}
+          IMAGE_NAME: centreon-gorgone-${{ matrix.operating_system }}
+          IMAGE_TAG: ${{ needs.dockerize-image.outputs.image_tag }}
+          VERSION_TAG: ${{ needs.dockerize-image.outputs.version_tag }}
+        run: |
+          digest=$(docker buildx imagetools inspect "$IMAGE_BASE:$IMAGE_TAG" --format '{{json .Manifest}}' | jq -r '.digest // ""')
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::No index digest for $IMAGE_BASE:$IMAGE_TAG"
+            exit 1
+          fi
+          jq -n --arg name "$IMAGE_NAME" --arg version "$VERSION_TAG" --arg tag "$IMAGE_TAG" \
+            --arg digest "$digest" --arg repository "$IMAGE_BASE" \
+            '{name: $name, version: $version, tag: $tag, digest: $digest, repository: $repository}' \
+            > docker-image-manifest.json
+          cat docker-image-manifest.json
+        shell: bash
+
+      - name: Upload the image manifest
+        if: steps.record-image.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docker-image-manifest-centreon-gorgone-${{ matrix.operating_system }}
+          path: docker-image-manifest.json
+          retention-days: 7
+          overwrite: true
 
   deliver-sources:
     runs-on: centreon-ubuntu-26.04-slim
@@ -980,7 +1072,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Deliver sources
-        uses: ./.github/actions/release-sources
+        uses: centreon/github-actions/download-site/sources-delivery@download-site/v1
         with:
           bucket_directory: centreon-gorgone
           module_directory: gorgone
@@ -991,14 +1083,17 @@ jobs:
   deliver-rpm-pulp:
     runs-on: centreon-ubuntu-26.04-small
     needs: [get-environment, unit-test-perl, robot-test, changes]
+    # nightly: deliver what was built even if other jobs failed; those jobs keep the run red
     if: |
       needs.get-environment.outputs.skip_workflow == 'false' &&
       needs.changes.outputs.trigger_delivery == 'true' &&
       ((needs.get-environment.outputs.delivery_type == 'feature' && contains(github.event.pull_request.labels.*.name, 'delivery-feature')) ||
       contains(fromJson('["testing", "unstable"]'), needs.get-environment.outputs.stability)) &&
       ! cancelled() &&
-      ! contains(needs.*.result, 'failure') &&
-      ! contains(needs.*.result, 'cancelled')
+      needs.get-environment.result == 'success' &&
+      needs.changes.result == 'success' &&
+      (needs.get-environment.outputs.is_nightly == 'true' ||
+      (! contains(needs.*.result, 'failure') && ! contains(needs.*.result, 'cancelled')))
 
     strategy:
       fail-fast: false
@@ -1016,7 +1111,7 @@ jobs:
 
       - name: Deliver packages on Pulp
         id: deliver_rpm_pulp
-        uses: ./.github/actions/package-delivery-pulp
+        uses: centreon/github-actions/pulp/package-delivery@pulp/v1
         with:
           module_name: gorgone
           distrib: ${{ matrix.distrib }}
@@ -1034,13 +1129,16 @@ jobs:
   deliver-deb-pulp:
     runs-on: centreon-ubuntu-26.04-small
     needs: [get-environment, unit-test-perl, robot-test, changes]
+    # nightly: deliver what was built even if other jobs failed; those jobs keep the run red
     if: |
       needs.get-environment.outputs.skip_workflow == 'false' &&
       needs.changes.outputs.trigger_delivery == 'true' &&
       contains(fromJson('["unstable", "testing"]'), needs.get-environment.outputs.stability) &&
       ! cancelled() &&
-      ! contains(needs.*.result, 'failure') &&
-      ! contains(needs.*.result, 'cancelled') &&
+      needs.get-environment.result == 'success' &&
+      needs.changes.result == 'success' &&
+      (needs.get-environment.outputs.is_nightly == 'true' ||
+      (! contains(needs.*.result, 'failure') && ! contains(needs.*.result, 'cancelled'))) &&
       (needs.get-environment.outputs.is_cloud == 'false' || needs.get-environment.outputs.stability == 'unstable')
 
     strategy:
@@ -1059,7 +1157,7 @@ jobs:
 
       - name: Deliver packages on Pulp
         id: deliver_deb_pulp
-        uses: ./.github/actions/package-delivery-pulp
+        uses: centreon/github-actions/pulp/package-delivery@pulp/v1
         with:
           module_name: gorgone
           distrib: ${{ matrix.distrib }}
@@ -1097,7 +1195,7 @@ jobs:
 
       - name: Promote ${{ matrix.distrib }} to stable on Pulp
         id: promote_pulp
-        uses: ./.github/actions/promote-to-stable-pulp
+        uses: centreon/github-actions/pulp/promote-to-stable@pulp/v1
         with:
           module_name: gorgone
           distrib: ${{ matrix.distrib }}
@@ -1135,14 +1233,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Login to Harbor registry
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}
           username: ${{ secrets.HARBOR_CENTREON_PULL_USERNAME }}
           password: ${{ secrets.HARBOR_CENTREON_PULL_TOKEN }}
 
       - name: Login to ghcr.io
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -1156,7 +1254,7 @@ jobs:
         # version_tag from dockerize-image (only produced after robot-test
         # passed) or if the ghcr.io push itself fails — continue-on-error
         # swallows that into a warning below, mirroring how
-        # promote-to-stable-pulp is called. Deliberately no fallback to the
+        # the shared promote-to-stable action is called. Deliberately no fallback to the
         # legacy release_type-based tag: that tag is written at build time,
         # before container e2e tests run, so it's never a validated candidate.
         continue-on-error: true
@@ -1219,7 +1317,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Login to Harbor registry
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}
           username: ${{ secrets.HARBOR_CENTREON_PULL_USERNAME }}
@@ -1275,3 +1373,41 @@ jobs:
       ! contains(needs.*.result, 'failure') &&
       ! contains(needs.*.result, 'cancelled')
     uses: ./.github/workflows/set-pull-request-skip-label.yml
+
+  # Reports this run's delivery to its testing bundle: runs on testing-* tags only.
+  release-bundle-status:
+    # promote-docker-tag is only waited for: its image manifests are read, its result is not a delivery
+    needs: [get-environment, deliver-rpm-pulp, deliver-deb-pulp, promote-docker-tag]
+    if: |
+      always() &&
+      startsWith(github.ref, 'refs/tags/testing-') &&
+      needs.get-environment.outputs.stability == 'testing'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Flag a cancelled run
+        id: run_cancelled
+        if: cancelled()
+        run: echo "value=true" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+      - name: Checkout sources
+        if: always()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/release-bundle-status
+
+      - name: Report the delivery state to the bundle status
+        if: always()
+        uses: ./.github/actions/release-bundle-status
+        with:
+          role_arn: ${{ secrets.RELEASE_ORCHESTRATOR_BUNDLE_ROLE_ARN }}
+          component: centreon-gorgone
+          bundle: ${{ needs.get-environment.outputs.testing_tag }}
+          bundle_path: ${{ needs.get-environment.outputs.testing_bundle_path }}
+          needs: ${{ toJSON(needs) }}
+          expected_jobs: ${{ needs.get-environment.outputs.is_cloud == 'true' && 'deliver-rpm-pulp' || 'deliver-rpm-pulp,deliver-deb-pulp' }}
+          run_cancelled: ${{ steps.run_cancelled.outputs.value || 'false' }}

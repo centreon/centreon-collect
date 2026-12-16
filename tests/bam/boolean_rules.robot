@@ -374,7 +374,8 @@ BABOOCOMPL_RESTART
     ${result}    Ctn Check Ba Status With Timeout    boolean-ba    2    30
     Should Be True    ${result}    Step${i}: The 'boolean-ba' BA is not CRITICAL as expected
 
-    Log To Console    Services from 15 to 20 by 2 are set OK. The BA must stay critical. And in each step, Broker is restarted to check that the BA states did not change during the restart.
+    Log To Console
+    ...    Services from 15 to 20 by 2 are set OK. The BA must stay critical. And in each step, Broker is restarted to check that the BA states did not change during the restart.
     FOR    ${i}    IN RANGE    ${15}    ${21}    ${2}
         Remove Files    /tmp/ba${id_ba__sid[0]}_*.dot
         ${result}    Ctn Check Ba Status With Timeout    boolean-ba    2    30
@@ -392,7 +393,9 @@ BABOOCOMPL_RESTART
 
         Wait Until Created    /tmp/ba${id_ba__sid[0]}_2.dot
         ${result}    Ctn Compare Dot Files    /tmp/ba${id_ba__sid[0]}_1.dot    /tmp/ba${id_ba__sid[0]}_2.dot
-        Should Be True    ${result}    Known and values in files /tmp/ba${id_ba__sid[0]}_1.dot and /tmp/ba${id_ba__sid[0]}_2.dot should be the same.
+        Should Be True
+        ...    ${result}
+        ...    Known and values in files /tmp/ba${id_ba__sid[0]}_1.dot and /tmp/ba${id_ba__sid[0]}_2.dot should be the same.
         Ctn Process Service Result Hard    host_1    service_${i}    0    output ok for service_${i}
         ${result}    Ctn Check Service Resource Status With Timeout    host_1    service_${i}    0    30    HARD
         Should Be True    ${result}    The service (host_16:service_${i}) should be OK.
@@ -463,7 +466,8 @@ BABOOCOMPL_RELOAD
     ${result}    Ctn Check Ba Status With Timeout    boolean-ba    2    30
     Should Be True    ${result}    Step${i}: The 'boolean-ba' BA is not CRITICAL as expected
 
-    Log To Console    Services from 15 to 20 by 2 are set OK. The BA must stay critical. And in each step, Broker is restarted to check that the BA states did not change during the restart.
+    Log To Console
+    ...    Services from 15 to 20 by 2 are set OK. The BA must stay critical. And in each step, Broker is restarted to check that the BA states did not change during the restart.
     FOR    ${i}    IN RANGE    ${15}    ${21}    ${2}
         Remove Files    /tmp/ba${id_ba__sid[0]}_*.dot
         ${result}    Ctn Check Ba Status With Timeout    boolean-ba    2    30
@@ -473,15 +477,19 @@ BABOOCOMPL_RELOAD
 
         # A restart of cbd should not alter the boolean rules content.
         Ctn Reload Broker
-        ${content}    Create List    BA states restored
+        # A reload keeps the BAM streams and their BA states in memory: the cache is
+        # only read when Broker starts. Wait for BAM to apply the configuration again.
+        ${content}    Create List    BAM: configuration applied
         ${result}    Ctn Find In Log With Timeout    ${centralLog}    ${start}    ${content}    60
-        Should Be True    ${result}    It seems that no cache has been restored into BAM.
+        Should Be True    ${result}    BAM did not apply its configuration again after the reload.
 
         Ctn Broker Get Ba    51001    ${id_ba__sid[0]}    /tmp/ba${id_ba__sid[0]}_2.dot
 
         Wait Until Created    /tmp/ba${id_ba__sid[0]}_2.dot
         ${result}    Ctn Compare Dot Files    /tmp/ba${id_ba__sid[0]}_1.dot    /tmp/ba${id_ba__sid[0]}_2.dot
-        Should Be True    ${result}    Known and values in files /tmp/ba${id_ba__sid[0]}_1.dot and /tmp/ba${id_ba__sid[0]}_2.dot should be the same.
+        Should Be True
+        ...    ${result}
+        ...    Known and values in files /tmp/ba${id_ba__sid[0]}_1.dot and /tmp/ba${id_ba__sid[0]}_2.dot should be the same.
         Ctn Process Service Result Hard    host_1    service_${i}    0    output ok for service_${i}
         ${result}    Ctn Check Service Resource Status With Timeout    host_1    service_${i}    0    30    HARD
         Should Be True    ${result}    The service (host_16:service_${i}) should be OK.
@@ -491,10 +499,9 @@ BABOOCOMPL_RELOAD
     Ctn Dump Ba On Error    ${result}    ${id_ba__sid[0]}
     Should Be True    ${result}    The 'boolean-ba' BA is not OK as expected
 
-
 BABOO_UNKNOWN
     [Documentation]    Given a broker/engine running
-    ...    we add simple boolean rule with 100% impact, we do a check on only one of the two services of the BA, 
+    ...    we add simple boolean rule with 100% impact, we do a check on only one of the two services of the BA,
     ...    Then boolean rule "and" stays in unknown state and must not apply impact on BA, Ba must be OK.
     [Tags]    broker    engine    bam    boolean_expression
     Ctn Clear Commands Status
@@ -513,10 +520,8 @@ BABOO_UNKNOWN
     Ctn Set Services Passive    ${0}    service_1
     Ctn Set Services Passive    ${0}    service_2
 
-
     Ctn Clone Engine Config To Db
     Ctn Add Bam Config To Broker    central
-
 
     Ctn Start Broker
     ${start}    Get Current Date

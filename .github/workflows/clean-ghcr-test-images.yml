@@ -1,0 +1,85 @@
+name: clean-ghcr-test-images
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only list the versions that would be deleted"
+        type: boolean
+        default: true
+      keep:
+        description: "Number of most recent tagged versions always kept"
+        type: string
+        default: "10"
+      min_age_days:
+        description: "Versions younger than this are always kept"
+        type: string
+        default: "30"
+  workflow_call:
+    inputs:
+      dry_run:
+        type: boolean
+        default: true
+      keep:
+        type: string
+        default: "10"
+      min_age_days:
+        type: string
+        default: "30"
+  schedule:
+    - cron: "0 6 * * 0"
+
+jobs:
+  # image names from the docker-collect-testing.yml build matrix, plus the former
+  # <db>-<distrib>-arm64-test packages of its arm entries: *-next branches cut before
+  # MON-217942 still build and pull them until they are recut
+  list-images:
+    if: github.repository == 'centreon/centreon-collect'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    outputs:
+      images: ${{ steps.list.outputs.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/workflows/docker-collect-testing.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: List the test images
+        id: list
+        run: |
+          set -euo pipefail
+          images=$(yq -o=json '.jobs.dockerize.strategy.matrix.include' .github/workflows/docker-collect-testing.yml             | jq -c '[.[] | "centreon-collect-\(.database)-\(.distrib)\(if (.runner | test("arm")) then "-arm64" else "" end)-test"] | unique')
+          echo "Images: $images"
+          echo "images=$images" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+  clean-ghcr-test-images:
+    needs: [list-images]
+    if: needs.list-images.outputs.images != '[]'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJson(needs.list-images.outputs.images) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Delete old versions of ${{ matrix.image }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGE: ${{ matrix.image }}
+          # schedule: no inputs, real run with the defaults
+          DRY_RUN: ${{ inputs.dry_run == true }}
+          KEEP: ${{ inputs.keep || '10' }}
+          MIN_AGE_DAYS: ${{ inputs.min_age_days || '30' }}
+        run: bash .github/scripts/clean-ghcr-test-images.sh
+        shell: bash

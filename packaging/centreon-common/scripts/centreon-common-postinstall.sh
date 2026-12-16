@@ -1,13 +1,18 @@
 #!/bin/bash
 
-# force 2775 to cache config directories
+# force the declared owner and modes of the cache directories
 fixCacheConfigRights() {
   echo "Forcing rights of centreon cache directories ..."
-  chmod 2775 /var/cache/centreon/config
-  chmod 2775 /var/cache/centreon/config/engine
-  chmod 2775 /var/cache/centreon/config/broker
-  chmod 2775 /var/cache/centreon/config/export
-  chmod 2775 /var/cache/centreon/config/vmware
+  # dpkg keeps the owner of a directory that exists before install (MON-220038)
+  # not recursive: symfony/ belongs to the web server user
+  chown centreon:centreon /var/cache/centreon /var/cache/centreon/backup
+  chmod 0775 /var/cache/centreon /var/cache/centreon/backup
+  # 5 digits: GNU chmod keeps the setuid bit of a directory on a 4-digit mode
+  chmod 02775 /var/cache/centreon/config
+  chmod 02775 /var/cache/centreon/config/engine
+  chmod 02775 /var/cache/centreon/config/broker
+  chmod 02775 /var/cache/centreon/config/export
+  chmod 02775 /var/cache/centreon/config/vmware
 
   # MON-38165 (skip the unexpanded glob of an empty directory)
   for f in /var/cache/centreon/config/engine/* /var/cache/centreon/config/broker/*; do

@@ -37,6 +37,10 @@ class agent_connection
 
   std::string _peer;
   ::grpc::ClientContext _context;
+  // read and write failures may be reported concurrently: only the first one
+  // asks for a reconnection. Never reset: a reconnection creates a new
+  // agent_connection.
+  bool _error_reported ABSL_GUARDED_BY(_protect) = false;
 
  public:
   agent_connection(const std::shared_ptr<boost::asio::io_context>& io_context,
@@ -88,9 +92,17 @@ agent_connection::agent_connection(
 
 /**
  * @brief called by OnReadDone or OnWriteDone when ok = false
- *
+ * A connection asks for one reconnection at most: once shut down (after its
+ * first error, or replaced by a new connection), its errors are ignored.
  */
 void agent_connection::on_error() {
+  {
+    absl::MutexLock l(_protect);
+    if (!_alive || _error_reported) {
+      return;
+    }
+    _error_reported = true;
+  }
   std::shared_ptr<to_agent_connector> parent = _parent.lock();
   if (parent) {
     parent->on_error();
@@ -212,10 +224,12 @@ void to_agent_connector::shutdown() {
 
 /**
  * @brief called by connection
- * reconnection is delayed of 10 second
+ * reconnection is delayed of _reconnect_delay
  *
  */
 void to_agent_connector::on_error() {
-  common::defer(_io_context, std::chrono::seconds(10),
+  common::defer(_io_context,
+                std::chrono::duration_cast<std::chrono::system_clock::duration>(
+                    _reconnect_delay),
                 [me = shared_from_this()] { me->start(); });
 }

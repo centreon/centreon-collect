@@ -22,8 +22,6 @@ on:
       - dev-[2-9][0-9].[0-9][0-9].x
       - master
       - "[2-9][0-9].[0-9][0-9].x"
-      - 'release-[2-9][0-9].[0-9][0-9]-next'
-      - 'hotfix-[2-9][0-9].[0-9][0-9]-next'
     paths:
       - ".version"
       - lua-curl/**
@@ -59,25 +57,25 @@ jobs:
             image: packaging-centreon-collect-alma9
             distrib: el9
             lua_version: 5.4
-            runner: ubuntu-24.04
+            runner: ubuntu-26.04
             arch: amd64
           - package_extension: rpm
             image: packaging-centreon-collect-alma10
             distrib: el10
             lua_version: 5.4
-            runner: ubuntu-24.04
+            runner: ubuntu-26.04
             arch: amd64
           - package_extension: deb
             image: packaging-centreon-collect-trixie
             distrib: trixie
             lua_version: 5.4
-            runner: ubuntu-24.04
+            runner: ubuntu-26.04
             arch: amd64
           - package_extension: deb
             image: packaging-centreon-collect-trixie-arm64
             distrib: trixie
             lua_version: 5.4
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-26.04-arm
             arch: arm64
 
     runs-on: ${{ matrix.runner }}
@@ -125,23 +123,22 @@ jobs:
         shell: bash
 
       - name: Package
-        uses: ./.github/actions/package
+        uses: centreon/github-actions/packaging/nfpm@packaging/v1
         with:
           nfpm_file_pattern: "lua-curl/packaging/lua-curl.yaml"
-          module_name: "lua-curl"
           distrib: ${{ matrix.distrib }}
-          package_extension: ${{ matrix.package_extension }}
           major_version: ${{ env.major_version }}
           minor_version: ${{ env.minor_version }}
           release: ${{ env.release }}
           arch: ${{ matrix.arch }}
           commit_hash: ${{ github.sha }}
+          deb_copyright: "true"
           cache_key: ${{ github.sha }}-${{ github.run_id }}-${{ matrix.package_extension }}-lua-curl-${{ matrix.distrib }}-${{ matrix.arch }}
           rpm_gpg_key: ${{ secrets.RPM_GPG_SIGNING_KEY }}
           rpm_gpg_signing_key_id: ${{ secrets.RPM_GPG_SIGNING_KEY_ID }}
           rpm_gpg_signing_passphrase: ${{ secrets.RPM_GPG_SIGNING_PASSPHRASE }}
-          stability: ${{ needs.get-environment.outputs.stability }}
           upload_artifacts: ${{ needs.get-environment.outputs.is_nightly == 'true' || contains(needs.get-environment.outputs.labels, 'upload-artifacts') && 'true' || 'false' }}
+          artifact_name: lua-curl-packages-${{ matrix.distrib }}-${{ matrix.arch }}-${{ needs.get-environment.outputs.stability }}
 
   deliver-rpm-pulp:
     if: |
@@ -172,7 +169,7 @@ jobs:
 
       - name: Deliver packages on Pulp
         id: deliver_rpm_pulp
-        uses: ./.github/actions/package-delivery-pulp
+        uses: centreon/github-actions/pulp/package-delivery@pulp/v1
         with:
           module_name: lua-curl
           distrib: ${{ matrix.distrib }}
@@ -215,7 +212,7 @@ jobs:
 
       - name: Deliver packages on Pulp
         id: deliver_deb_pulp
-        uses: ./.github/actions/package-delivery-pulp
+        uses: centreon/github-actions/pulp/package-delivery@pulp/v1
         with:
           module_name: lua-curl
           distrib: ${{ matrix.distrib }}
@@ -252,7 +249,7 @@ jobs:
 
       - name: Promote ${{ matrix.distrib }} to stable on Pulp
         id: promote_pulp
-        uses: ./.github/actions/promote-to-stable-pulp
+        uses: centreon/github-actions/pulp/promote-to-stable@pulp/v1
         with:
           module_name: lua-curl
           distrib: ${{ matrix.distrib }}
@@ -272,3 +269,40 @@ jobs:
       ! contains(needs.*.result, 'failure') &&
       ! contains(needs.*.result, 'cancelled')
     uses: ./.github/workflows/set-pull-request-skip-label.yml
+
+  # Reports this run's delivery to its testing bundle: runs on testing-* tags only.
+  release-bundle-status:
+    needs: [get-environment, deliver-rpm-pulp, deliver-deb-pulp]
+    if: |
+      always() &&
+      startsWith(github.ref, 'refs/tags/testing-') &&
+      needs.get-environment.outputs.stability == 'testing'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Flag a cancelled run
+        id: run_cancelled
+        if: cancelled()
+        run: echo "value=true" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+      - name: Checkout sources
+        if: always()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/release-bundle-status
+
+      - name: Report the delivery state to the bundle status
+        if: always()
+        uses: ./.github/actions/release-bundle-status
+        with:
+          role_arn: ${{ secrets.RELEASE_ORCHESTRATOR_BUNDLE_ROLE_ARN }}
+          component: lua-curl
+          bundle: ${{ needs.get-environment.outputs.testing_tag }}
+          bundle_path: ${{ needs.get-environment.outputs.testing_bundle_path }}
+          needs: ${{ toJSON(needs) }}
+          expected_jobs: ${{ needs.get-environment.outputs.is_cloud == 'true' && 'deliver-rpm-pulp' || 'deliver-rpm-pulp,deliver-deb-pulp' }}
+          run_cancelled: ${{ steps.run_cancelled.outputs.value || 'false' }}

@@ -19,6 +19,8 @@
 #ifndef CENTREON_AGENT_CHECK_HH
 #define CENTREON_AGENT_CHECK_HH
 
+#include "common/crypto/aes256.hh"
+
 #include "agent.pb.h"
 #include "com/centreon/common/perfdata.hh"
 #include "com/centreon/common/threshold.hh"
@@ -143,6 +145,67 @@ class time_step {
 };
 
 /**
+ * @brief process-wide holder of the event handler enable state
+ *
+ * Mirrors what engine knows about event handler activation: the global
+ * event_handler_enabled flag of the configuration and the per host/service
+ * flags. check::_run_event_handler consults it before running any event
+ * handler, so ENABLE_EVENT_HANDLERS / DISABLE_EVENT_HANDLERS external
+ * commands (forwarded as EnableEventHandler messages) take effect without
+ * rebuilding the checks.
+ *
+ * The state is process-wide (a singleton) so that the checks, rebuilt on each
+ * engine configuration, read it without holding a pointer to the scheduler.
+ */
+class event_handler_enable {
+  static event_handler_enable _instance;
+
+  /**
+   * @brief global switch, false when no configuration enabled event handlers
+   * (0, 0) in set() updates it
+   */
+  bool _global_enable = false;
+
+  using host_serv_to_enable = absl::flat_hash_map<
+      std::pair<uint64_t /*host_id*/, uint64_t /*serv_id == 0 for host*/>,
+      bool>;
+
+  /**
+   * @brief per host/service enable state, host is serv_id == 0
+   * a host/service absent from this map is considered disabled
+   */
+  host_serv_to_enable _by_serv;
+
+ public:
+  static event_handler_enable& instance() { return _instance; }
+
+  /**
+   * @brief drop all per host/service entries
+   * called on a new engine configuration; the global switch is left as is
+   */
+  void reset();
+
+  /**
+   * @brief set the enable state of the global switch or of one host/service
+   *
+   * @param host_id host id, 0 for the global switch
+   * @param serv_id service id, 0 for a host
+   * @param enable
+   */
+  void set(uint64_t host_id, uint64_t serv_id, bool enable);
+
+  /**
+   * @brief tell if event handlers can run for this host/service
+   * both the global switch and the host/service entry must be enabled
+   *
+   * @param host_id
+   * @param serv_id
+   * @return true if event handlers may run
+   */
+  bool is_enabled(uint64_t host_id, uint64_t serv_id) const;
+};
+
+/**
  * @brief base class for check
  * start_expected is set by scheduler and increased by check_period on each
  * check
@@ -155,6 +218,9 @@ class check : public std::enable_shared_from_this<check> {
       int status,
       const std::list<com::centreon::common::perfdata>& perfdata,
       const std::list<std::string>& outputs)>;
+
+  using command_executor =
+      std::function<void(const std::string&, const std::shared_ptr<check>&)>;
 
  private:
   //_start_expected is set on construction on config receive
@@ -186,11 +252,16 @@ class check : public std::enable_shared_from_this<check> {
   time_point _last_start;
   checks_statistics::pointer _stat;
 
+  std::shared_ptr<common::crypto::aes256> _credentials_decrypt;
+
   int _current_attempt = 1;
   bool _status_confirmed = true; /* we consider the status as confirmed */
   unsigned int _last_status =
       e_status::ok; /* for initial state we consider it as OK */
   bool _last_confirmed = true;
+
+  command_executor _command_executor;
+  bool _event_handler_checker = false;
 
  protected:
   std::shared_ptr<asio::io_context> _io_context;
@@ -208,10 +279,16 @@ class check : public std::enable_shared_from_this<check> {
 
   virtual void _on_timeout() {};
 
+  void _run_event_handler();
+
+  void _run_command(const std::string& raw_cmd);
+
  public:
   using pointer = std::shared_ptr<check>;
 
   static const std::array<std::string_view, 4> status_label;
+
+  static std::string_view status_to_label(int status);
 
   check(const std::shared_ptr<asio::io_context>& io_context,
         const std::shared_ptr<spdlog::logger>& logger,
@@ -219,7 +296,9 @@ class check : public std::enable_shared_from_this<check> {
         const Service& serv,
         const engine_to_agent_request_ptr& cnf,
         completion_handler&& handler,
-        const checks_statistics::pointer& stat);
+        const checks_statistics::pointer& stat,
+        const std::shared_ptr<common::crypto::aes256>& credentials_decrypt,
+        command_executor&& cmd_executor);
 
   virtual ~check() = default;
 
@@ -260,7 +339,7 @@ class check : public std::enable_shared_from_this<check> {
                                   : _start_expected_retry;
   }
 
-  const std::string& get_service() const {
+  const std::string& get_service_description() const {
     return _service.service_description();
   }
 
@@ -319,6 +398,8 @@ class check : public std::enable_shared_from_this<check> {
 
   const std::string& get_timezone() const { return _service.timezone(); }
 
+  const Service& get_service() const { return _service; }
+
   void increment_cur_attempt() { ++_current_attempt; }
   int get_current_attempt() const { return _current_attempt; }
   void set_current_attempt(int attempt) { _current_attempt = attempt; }
@@ -326,10 +407,21 @@ class check : public std::enable_shared_from_this<check> {
   bool get_status_confirmed() const { return _status_confirmed; }
   void set_status_confirmed(bool status) { _status_confirmed = status; }
 
-  int get_last_status() const { return _last_status; }
-  void set_last_status(int status) { _last_status = status; }
+  unsigned get_last_status() const { return _last_status; }
+  void set_last_status(unsigned status) { _last_status = status; }
 
   void calcul_status_confirmation(unsigned status);
+
+  std::shared_ptr<common::crypto::aes256> get_credentials_decrypt() const {
+    return _credentials_decrypt;
+  }
+
+  static void decrypt_command_line(
+      std::string& command_line,
+      const std::shared_ptr<common::crypto::aes256>& credentials_decrypt);
+
+  void set_event_handler_checker(bool value) { _event_handler_checker = value; }
+  bool get_event_handler_checker() const { return _event_handler_checker; }
 };
 
 }  // namespace com::centreon::agent

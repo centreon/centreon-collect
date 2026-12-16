@@ -68,11 +68,11 @@ downtime* find_service_downtime(uint64_t downtime_id) {
 service_downtime::~service_downtime() {
   comment::delete_comment(_get_comment_id());
   /* send data to event broker */
-  broker_downtime_data(
-      NEBTYPE_DOWNTIME_DELETE, NEBATTR_NONE, downtime::service_downtime,
-      host_id(), service_id(), _entry_time, get_author().c_str(),
-      get_comment().c_str(), get_start_time(), get_end_time(), is_fixed(),
-      get_triggered_by(), get_duration(), get_downtime_id());
+  broker_downtime_data(NEBTYPE_DOWNTIME_DELETE, NEBATTR_NONE,
+                       downtime::service_downtime, host_id(), service_id(),
+                       _entry_time, get_author().c_str(), get_comment().c_str(),
+                       get_start_time(), get_end_time(), is_fixed(),
+                       get_triggered_by(), get_duration(), get_downtime_id());
 }
 
 /**
@@ -110,14 +110,6 @@ bool service_downtime::is_stale() const {
  */
 void service_downtime::retention(std::ostream& os) const {
   auto p = engine::get_host_and_service_names(host_id(), service_id());
-  // If p.first starts with "_Module_BAM_" and p.second starts with 'ba_', we
-  // skip this downtime.
-  // The idea here is to avoid downtimes coming from BA, because broker already
-  // sends them.
-  if (p.first.compare(0, 12, "_Module_BAM_") == 0 &&
-      p.second.compare(0, 3, "ba_") == 0)
-    return;
-
   os << "servicedowntime {"
         "\nhost_name="
      << p.first << "\nservice_description=" << p.second
@@ -133,14 +125,6 @@ void service_downtime::retention(std::ostream& os) const {
 
 void service_downtime::print(std::ostream& os) const {
   auto p = engine::get_host_and_service_names(host_id(), service_id());
-  // If p.first starts with "_Module_BAM_" and p.second starts with 'ba_', we
-  // skip this downtime.
-  // The idea here is to avoid downtimes coming from BA, because broker already
-  // sends them.
-  if (p.first.compare(0, 12, "_Module_BAM_") == 0 &&
-      p.second.compare(0, 3, "ba_") == 0)
-    return;
-
   os << "servicedowntime {\n"
         "\thost_name="
      << p.first
@@ -195,11 +179,11 @@ int service_downtime::unschedule() {
    */
   if (is_in_effect()) {
     /* send data to event broker */
-    broker_downtime_data(
-        NEBTYPE_DOWNTIME_STOP, NEBATTR_DOWNTIME_STOP_CANCELLED, get_type(),
-        host_id(), service_id(), _entry_time, get_author().c_str(),
-        get_comment().c_str(), get_start_time(), get_end_time(), is_fixed(),
-        get_triggered_by(), get_duration(), get_downtime_id());
+    broker_downtime_data(NEBTYPE_DOWNTIME_STOP, NEBATTR_DOWNTIME_STOP_CANCELLED,
+                         get_type(), host_id(), service_id(), _entry_time,
+                         get_author().c_str(), get_comment().c_str(),
+                         get_start_time(), get_end_time(), is_fixed(),
+                         get_triggered_by(), get_duration(), get_downtime_id());
 
     found->second->dec_scheduled_downtime_depth();
     found->second->update_status(service::STATUS_DOWNTIME_DEPTH);
@@ -471,11 +455,11 @@ int service_downtime::handle() {
   /* else we are just starting the scheduled downtime */
   else {
     /* send data to event broker */
-    broker_downtime_data(
-        NEBTYPE_DOWNTIME_START, NEBATTR_NONE, get_type(), host_id(),
-        service_id(), _entry_time, get_author().c_str(), get_comment().c_str(),
-        get_start_time(), get_end_time(), is_fixed(), get_triggered_by(),
-        get_duration(), get_downtime_id());
+    broker_downtime_data(NEBTYPE_DOWNTIME_START, NEBATTR_NONE, get_type(),
+                         host_id(), service_id(), _entry_time,
+                         get_author().c_str(), get_comment().c_str(),
+                         get_start_time(), get_end_time(), is_fixed(),
+                         get_triggered_by(), get_duration(), get_downtime_id());
 
     if (found->second->get_scheduled_downtime_depth() == 0) {
       engine_logger(dbg_downtime, basic)
@@ -558,9 +542,8 @@ void service_downtime::schedule() {
   SPDLOG_LOGGER_TRACE(functions_logger, "service_downtime::schedule()");
 
   /* send data to event broker */
-  broker_downtime_data(NEBTYPE_DOWNTIME_LOAD, NEBATTR_NONE,
-                       downtime::service_downtime, host_id(), service_id(),
-                       _entry_time, _author.c_str(), _comment.c_str(),
-                       _start_time, _end_time, _fixed, _triggered_by, _duration,
-                       _downtime_id);
+  broker_downtime_data(
+      NEBTYPE_DOWNTIME_LOAD, NEBATTR_NONE, downtime::service_downtime,
+      host_id(), service_id(), _entry_time, _author.c_str(), _comment.c_str(),
+      _start_time, _end_time, _fixed, _triggered_by, _duration, _downtime_id);
 }

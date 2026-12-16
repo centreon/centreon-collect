@@ -1,0 +1,7 @@
+# Configuration of this repository for centreon/github-actions/lint/workflows,
+# inherited after the one of the organisation.
+paths:
+  # a configuration file of gorgone, not a GitHub action
+  "gorgone/packaging/configuration/action.yaml":
+    ignore:
+      - action-syntax

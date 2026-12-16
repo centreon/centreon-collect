@@ -281,6 +281,33 @@ def ctn_check_pl_command(arg: str):
         return "/tmp/var/lib/centreon-engine/check.pl " + arg
 
 
+def ctn_event_handler_command(to_write: str) -> str:
+    """
+    ctn_event_handler_command
+    return an event handler command usable by testing agent OS that appends
+    to_write as a new line of the file given by ctn_event_handler_output_file
+    Args:
+        to_write: text to append, engine and agent macros are allowed
+    """
+    if environ.get("RUN_ENV", "") == "WSL":
+        return '"' + environ.get('PWSH_PATH') + '"' + " -NoProfile -Command \"Add-Content -Path C:/Users/Public/event_handler.log -Value '" + to_write + "'\""
+    else:
+        return '/bin/sh -c "echo ' + to_write + ' >> ' + VAR_ROOT + '/lib/centreon-engine/event_handler.log"'
+
+
+def ctn_event_handler_output_file() -> str:
+    """
+    ctn_event_handler_output_file
+    return the path, readable by robot, of the file written by the command
+    given by ctn_event_handler_command
+    """
+    if environ.get("RUN_ENV", "") == "WSL":
+        # the agent runs on the windows host, whose C: drive is seen by wsl
+        return "/mnt/c/Users/Public/event_handler.log"
+    else:
+        return VAR_ROOT + "/lib/centreon-engine/event_handler.log"
+
+
 def ctn_get_drive_names():
     """
     ctn_get_drive_names
@@ -312,6 +339,39 @@ def ctn_get_drive_statistics(drive_name_format: str, drive_names: list = None):
             if drive['Free'] is not None:
                 drive_dict[drive_name_format.format(drive['Name'])] = (
                     100 * drive['Free']) / (drive['Used'] + drive['Free'])
+        return drive_dict
+    else:
+        return None
+
+
+def ctn_get_drive_space_statistics(metric: str, drive_names: list = None):
+    """
+    ctn_get_drive_space_statistics
+    return a dictionary of the expected values of the <drive>:#<metric> perfdata
+    of the storage check, indexed by perfdata names (C:#storage.space.free.bytes...)
+    Args:
+        metric: storage.space.free.bytes, storage.space.usage.bytes or
+            storage.space.usage.percentage
+        drive_names: if not None, only these drive letters are returned
+    """
+    if environ.get("RUN_ENV", "") == "WSL":
+        drive_dict = {}
+        json_test_args = environ.get("JSON_TEST_PARAMS")
+        test_args = json.loads(json_test_args)
+        for drive in test_args["drive"]:
+            if drive_names is not None and drive['Name'] not in drive_names:
+                continue
+            if drive['Free'] is None:
+                continue
+            if metric == "storage.space.free.bytes":
+                value = drive['Free']
+            elif metric == "storage.space.usage.bytes":
+                value = drive['Used']
+            elif metric == "storage.space.usage.percentage":
+                value = (100 * drive['Used']) / (drive['Used'] + drive['Free'])
+            else:
+                raise ValueError(f"unknown storage metric: {metric}")
+            drive_dict[f"{drive['Name']}:#{metric}"] = value
         return drive_dict
     else:
         return None

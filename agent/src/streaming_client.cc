@@ -200,6 +200,8 @@ void streaming_client::on_incomming_request(
 /**
  * @brief called by _reactor when something was wrong
  * Then we wait 10s to reconnect to engine
+ * Only the current reactor triggers a reconnection: a second error of the
+ * same reactor or an error of a replaced one is ignored
  *
  * @param caller
  */

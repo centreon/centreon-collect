@@ -95,7 +95,7 @@ jobs:
 
       - name: Parse distrib name
         id: parse-distrib
-        uses: ./.github/actions/parse-distrib
+        uses: centreon/github-actions/packaging/parse-distrib@packaging/v1
         with:
           distrib: ${{ inputs.distrib }}
 
@@ -246,23 +246,22 @@ jobs:
 
       - name: Package centreon-monitoring-agent
         if: ${{ inputs.only_robot_cma }}
-        uses: ./.github/actions/package
+        uses: centreon/github-actions/packaging/nfpm@packaging/v1
         with:
           nfpm_file_pattern: "packaging/centreon-monitoring-agent/*.yaml"
-          module_name: "centreon-monitoring-agent"
           distrib: ${{ inputs.distrib }}
-          package_extension: ${{ steps.parse-distrib.outputs.package_extension }}
           major_version: ${{ inputs.cma_major_version }}
           minor_version: ${{ inputs.cma_minor_version }}
           release: ${{ inputs.release }}
           arch: ${{ inputs.arch }}
           commit_hash: ${{ inputs.commit_hash }}
+          deb_copyright: "true"
           cache_key: ${{ github.run_id }}-${{ github.sha }}-${{ steps.parse-distrib.outputs.package_extension }}-centreon-monitoring-agent-${{ steps.parse-distrib.outputs.repo_distrib_name }}-${{ inputs.arch }}-${{ github.head_ref || github.ref_name }}
           rpm_gpg_key: ${{ secrets.rpm_gpg_key }}
           rpm_gpg_signing_key_id: ${{ secrets.rpm_gpg_signing_key_id }}
           rpm_gpg_signing_passphrase: ${{ secrets.rpm_gpg_signing_passphrase }}
-          stability: ${{ inputs.stability }}
           upload_artifacts: ${{ inputs.packages_in_artifact && 'true' || 'false' }}
+          artifact_name: centreon-monitoring-agent-packages-${{ inputs.distrib }}-${{ inputs.arch }}-${{ inputs.stability }}
 
       - name: Delete packaging files not needed by cma
         if: ${{ inputs.only_robot_cma }}
@@ -271,23 +270,22 @@ jobs:
         shell: bash
 
       - name: Package centreon-collect
-        uses: ./.github/actions/package
+        uses: centreon/github-actions/packaging/nfpm@packaging/v1
         with:
           nfpm_file_pattern: "packaging/centreon-collect/*.yaml"
-          module_name: "centreon-collect"
           distrib: ${{ inputs.distrib }}
-          package_extension: ${{ steps.parse-distrib.outputs.package_extension }}
           major_version: ${{ inputs.major_version }}
           minor_version: ${{ inputs.minor_version }}
           release: ${{ inputs.release }}
           arch: ${{ inputs.arch }}
           commit_hash: ${{ inputs.commit_hash }}
+          deb_copyright: "true"
           cache_key: ${{ github.run_id }}-${{ github.sha }}-${{ steps.parse-distrib.outputs.package_extension }}-centreon-collect-${{ steps.parse-distrib.outputs.repo_distrib_name }}-${{ inputs.arch }}-${{ github.head_ref || github.ref_name }}
           rpm_gpg_key: ${{ secrets.rpm_gpg_key }}
           rpm_gpg_signing_key_id: ${{ secrets.rpm_gpg_signing_key_id }}
           rpm_gpg_signing_passphrase: ${{ secrets.rpm_gpg_signing_passphrase }}
-          stability: ${{ inputs.stability }}
           upload_artifacts: ${{ inputs.packages_in_artifact && 'true' || 'false' }}
+          artifact_name: centreon-collect-packages-${{ inputs.distrib }}-${{ inputs.arch }}-${{ inputs.stability }}
 
       - name: Cleaning not needed packages
         env:

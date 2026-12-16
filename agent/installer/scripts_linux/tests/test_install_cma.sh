@@ -484,6 +484,159 @@ test_unknown_arguments() {
     run_test_with_message "Typo in option" 1 "Unknown option" \
         -e "localhost:4317" -t "token" --encription full -d
 }
+
+test_version() {
+    print_section "16. VERSION TESTS"
+
+    run_test "Version series" 0 \
+        -e "localhost:4317" -t "token" -v 25.10 -d
+    run_test "Version series with -latest" 0 \
+        -e "localhost:4317" -t "token" -v 25.10-latest -d
+    run_test_with_message "Version without minor" 1 "Invalid version" \
+        -e "localhost:4317" -t "token" -v 26 -d
+    run_test_with_message "Full agent version instead of a series" 1 "Invalid version" \
+        -e "localhost:4317" -t "token" -v 26.10.1 -d
+    run_test_with_message "Default version in help" 0 "(default: 26.10)" -h
+}
+
+#===============================================================================
+# Test GitHub version lookup (curl stubbed, no network)
+#===============================================================================
+
+# Print a GitHub tags page holding the given tag names
+tags_page() {
+    local names=("$@")
+    local i
+    local separator
+    echo "["
+    for ((i = 0; i < ${#names[@]}; i++)); do
+        separator=","
+        [[ $((i + 1)) -eq ${#names[@]} ]] && separator=""
+        echo "  {\"name\": \"${names[i]}\", \"commit\": {\"sha\": \"0\"}}${separator}"
+    done
+    echo "]"
+}
+
+# Write a page of 100 tags that match no agent series
+write_full_page() {
+    local file="$1"
+    local names=()
+    local i
+    for ((i = 0; i < 100; i++)); do
+        names+=("centreon-collect-20.04.${i}")
+    done
+    tags_page "${names[@]}" > "${file}"
+}
+
+# Run get_latest_cma_version of the sourced script, the way install_cma_agent
+# calls it, with curl replaced by a stub that serves
+# ${STUB_DIR}/page<N>.status (HTTP status, default 200) and page<N>.json
+# (body), or fails like a network error when page<N>.curl_exit exists.
+# Args: test_name, expected_exit, expected_message, unexpected_message,
+#       series, stub_dir [, github_token]
+run_lookup_test() {
+    local test_name="$1"
+    local expected_exit="$2"
+    local expected_message="$3"
+    local unexpected_message="$4"
+    local series="$5"
+    local stub_dir="$6"
+    local github_token="${7:-}"
+
+    TESTS_RUN=$((TESTS_RUN + 1))
+
+    echo -e "${BLUE}[TEST ${TESTS_RUN}]${NC} ${test_name}"
+
+    local output
+    local actual_exit
+    output=$(STUB_DIR="${stub_dir}" GITHUB_TOKEN="${github_token}" bash -c '
+        source "$1"
+        curl() {
+            local url="${!#}"
+            local page="${url##*page=}"
+            if [[ -f "${STUB_DIR}/page${page}.curl_exit" ]]; then
+                return "$(cat "${STUB_DIR}/page${page}.curl_exit")"
+            fi
+            cat "${STUB_DIR}/page${page}.json" 2> /dev/null || echo "[]"
+            printf "\n%s" "$(cat "${STUB_DIR}/page${page}.status" 2> /dev/null || echo 200)"
+        }
+        version=$(get_latest_cma_version "$2") || exit 1
+        echo "RESULT=${version}"
+    ' _ "${SCRIPT_UNDER_TEST}" "${series}" 2>&1)
+    actual_exit=$?
+
+    local exit_match=false
+    if [[ ${expected_exit} -eq 0 && ${actual_exit} -eq 0 ]] || \
+       [[ ${expected_exit} -ne 0 && ${actual_exit} -ne 0 ]]; then
+        exit_match=true
+    fi
+
+    if [[ "${exit_match}" == "true" && "${output}" == *"${expected_message}"* ]] && \
+       [[ -z "${unexpected_message}" || "${output}" != *"${unexpected_message}"* ]]; then
+        echo -e "  ${GREEN}✓ PASSED${NC} (exit: ${actual_exit}, found '${expected_message}')"
+        TESTS_PASSED=$((TESTS_PASSED + 1))
+        return 0
+    fi
+
+    echo -e "  ${RED}✗ FAILED${NC} (expected exit: ${expected_exit}, actual: ${actual_exit})"
+    echo -e "  Expected message: ${expected_message}"
+    if [[ -n "${unexpected_message}" ]]; then
+        echo -e "  Unexpected message: ${unexpected_message}"
+    fi
+    echo -e "  Output: ${output}"
+    TESTS_FAILED=$((TESTS_FAILED + 1))
+    return 1
+}
+
+test_github_lookup() {
+    print_section "17. GITHUB VERSION LOOKUP TESTS"
+
+    local dir
+
+    dir="${TEST_TEMP_DIR}/lookup_ok"
+    mkdir -p "${dir}"
+    tags_page centreon-monitoring-agent-26.10.1 centreon-monitoring-agent-26.10.0 \
+        centreon-monitoring-agent-25.10.11 centreon-monitoring-agent-25.10.10 \
+        centreon-monitoring-agent-25.10.9 centreon-monitoring-agent-25.10.12-rc1 \
+        25.10-latest > "${dir}/page1.json"
+    run_lookup_test "Highest numeric patch of the series" 0 \
+        "RESULT=centreon-monitoring-agent-25.10.11" "" 25.10 "${dir}"
+    run_lookup_test "Series prefix matched exactly" 1 \
+        "No centreon-monitoring-agent-25.1.<patch> tag found" "RESULT=" 25.1 "${dir}"
+
+    dir="${TEST_TEMP_DIR}/lookup_page2"
+    mkdir -p "${dir}"
+    write_full_page "${dir}/page1.json"
+    tags_page centreon-monitoring-agent-24.10.21 centreon-monitoring-agent-24.10.20 \
+        > "${dir}/page2.json"
+    run_lookup_test "Tag found on the second page" 0 \
+        "RESULT=centreon-monitoring-agent-24.10.21" "" 24.10 "${dir}"
+
+    dir="${TEST_TEMP_DIR}/lookup_rate_limit"
+    mkdir -p "${dir}"
+    echo '{"message": "API rate limit exceeded for 192.0.2.1."}' > "${dir}/page1.json"
+    echo 403 > "${dir}/page1.status"
+    run_lookup_test "Rate limit stops the install" 1 \
+        "60 unauthenticated API calls per hour" "No centreon-monitoring-agent" 26.10 "${dir}"
+    run_lookup_test "Rate limit reports the status and message" 1 \
+        "(HTTP 403): API rate limit exceeded" "RESULT=" 26.10 "${dir}"
+    run_lookup_test "Rate limit with a token" 1 \
+        "Check that GITHUB_TOKEN is valid" "60 unauthenticated" 26.10 "${dir}" "dummy"
+
+    dir="${TEST_TEMP_DIR}/lookup_server_error"
+    mkdir -p "${dir}"
+    write_full_page "${dir}/page1.json"
+    echo '{"message": "Server Error"}' > "${dir}/page2.json"
+    echo 502 > "${dir}/page2.status"
+    run_lookup_test "Server error on a later page stops the install" 1 \
+        "page=2 (HTTP 502): Server Error" "No centreon-monitoring-agent" 26.10 "${dir}"
+
+    dir="${TEST_TEMP_DIR}/lookup_network"
+    mkdir -p "${dir}"
+    echo 6 > "${dir}/page1.curl_exit"
+    run_lookup_test "Network failure stops the install" 1 \
+        "no response, curl exit code 6" "No centreon-monitoring-agent" 26.10 "${dir}"
+}
 #===============================================================================
 # Test JSON Output Generation
 #===============================================================================
@@ -737,7 +890,9 @@ main() {
     test_custom_check_file
     test_hostname
     test_unknown_arguments
-    
+    test_version
+    test_github_lookup
+
     test_output_config_generation
     
     # Print summary

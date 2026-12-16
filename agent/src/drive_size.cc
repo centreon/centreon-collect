@@ -440,6 +440,22 @@ void drive_size_thread::async_get_fs_stats(
  *              check_drive_size
  *********************************************************************************/
 
+/**
+ * @brief Construct a new check_drive_size object
+ *
+ * @param io_context
+ * @param logger
+ * @param first_start_expected start expected
+ * @param serv service
+ * @param args native check arguments
+ * @param cnf agent configuration
+ * @param handler completion handler
+ * @param stat statistics of the checks
+ * @param credentials_decrypt key used to decrypt the encrypted event
+ * handler command lines, null when command lines are not encrypted
+ * @param cmd_executor function called to run the expanded event handler
+ * command lines
+ */
 check_drive_size::check_drive_size(
     const std::shared_ptr<asio::io_context>& io_context,
     const std::shared_ptr<spdlog::logger>& logger,
@@ -448,14 +464,18 @@ check_drive_size::check_drive_size(
     const rapidjson::Value& args,
     const engine_to_agent_request_ptr& cnf,
     check::completion_handler&& handler,
-    const checks_statistics::pointer& stat)
+    const checks_statistics::pointer& stat,
+    const std::shared_ptr<common::crypto::aes256>& credentials_decrypt,
+    command_executor&& cmd_executor)
     : check(io_context,
             logger,
             first_start_expected,
             serv,
             cnf,
             std::move(handler),
-            stat),
+            stat,
+            credentials_decrypt,
+            std::move(cmd_executor)),
       _filter(std::make_shared<check_drive_size_detail::filter>(args)),
       _prct_threshold(false),
       _free_threshold(false),
@@ -632,6 +652,11 @@ void check_drive_size::_completion_handler(
   std::string output;
   std::list<com::centreon::common::perfdata> perfs;
 
+  centreon::common::perfdata& perf_count = perfs.emplace_back();
+  perf_count.name("count");
+  perf_count.min(0);
+  perf_count.value(result.size());
+
   for (const auto& fs : result) {
     e_status fs_status = (this->*_fs_test)(fs);
     if (fs_status > status) {
@@ -656,8 +681,10 @@ void check_drive_size::_completion_handler(
       }
     }
 
+    std::string mount_point = fs.mount_point.empty() ? fs.fs : fs.mount_point;
+
     centreon::common::perfdata& perf = perfs.emplace_back();
-    perf.name((_free_threshold ? "free_" : "used_") + fs.mount_point);
+    perf.name((_free_threshold ? "free_" : "used_") + mount_point);
 
     if (_prct_threshold) {
       perf.unit("%");
@@ -674,10 +701,46 @@ void check_drive_size::_completion_handler(
       _critical.set_pref_details_c(perf);
       perf.value(_free_threshold ? (fs.total - fs.used) : fs.used);
     }
+
+    // remove last \ in order to print C:#storage.space.free.bytes
+    if (mount_point.size() > 1 && mount_point.back() == '\\')
+      mount_point.pop_back();
+    centreon::common::perfdata& perf_free = perfs.emplace_back();
+    perf_free.unit("B");
+    perf_free.name(mount_point + "#storage.space.free.bytes");
+    perf_free.value(fs.total - fs.used);
+    perf_free.min(0);
+    perf_free.max(fs.total);
+    if (_free_threshold && !_prct_threshold) {
+      _warning.set_pref_details_w(perf_free);
+      _critical.set_pref_details_c(perf_free);
+    }
+
+    centreon::common::perfdata& perf_used = perfs.emplace_back();
+    perf_used.unit("B");
+    perf_used.name(mount_point + "#storage.space.usage.bytes");
+    perf_used.value(fs.used);
+    perf_used.min(0);
+    perf_used.max(fs.total);
+    if (!_free_threshold && !_prct_threshold) {
+      _warning.set_pref_details_w(perf_used);
+      _critical.set_pref_details_c(perf_used);
+    }
+
+    centreon::common::perfdata& prct_perf_used = perfs.emplace_back();
+    prct_perf_used.unit("%");
+    prct_perf_used.name(mount_point + "#storage.space.usage.percentage");
+    prct_perf_used.min(0);
+    prct_perf_used.max(100.0);
+    prct_perf_used.value(fs.get_used_prct());
+    if (!_free_threshold && _prct_threshold) {
+      _warning.set_pref_details_w(prct_perf_used, 1 / 100.0);
+      _critical.set_pref_details_c(prct_perf_used, 1 / 100.0);
+    }
   }
   if (output.empty()) {
     using namespace std::literals;
-    if (perfs.empty()) {
+    if (result.empty()) {
       output = "No storage found (filters issue)"sv;
       status = e_status::critical;
     } else {
@@ -768,6 +831,10 @@ void check_drive_size::help(std::ostream& help_stream) {
   Examples of output:
     WARNING: C:\ Total: 322G Used: 39.54% Free: 60.46% CRITICAL: D:\ Total: 5G Used: 50.60% Free: 49.40%
   Metrics:
+    count=2;;;0;
+    C:#storage.space.free.bytes=7394013184B;;;0;105088212992
+    C:#storage.space.usage.bytes=97694199808B;;;0;105088212992
+    C:#storage.space.usage.percentage=12.04%;;;0;100
     if free flag = true
       free_C:\
       free_D:\

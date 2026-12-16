@@ -77,7 +77,7 @@ One `asio::io_context` (`g_io_context`) runs on the main thread: scheduler, chec
 | Other thread | Boundary |
 |---|---|
 | gRPC callbacks (`bireactor::OnReadDone`, `OnWriteDone`, `OnDone`) | Post incoming requests and the reactor release to the `io_context` |
-| Reversed mode: `streaming_server::Import`, `server_reactor::on_error` (gRPC threads) | `Import` creates the `server_reactor`, its scheduler (`scheduler::load` arms the first timers) and the JWT timer on the gRPC thread; `on_error`, called from `OnReadDone` / `OnWriteDone`, runs `shutdown()`, which stops the scheduler on that thread under `_protect` |
+| Reversed mode: `streaming_server::Import`, `server_reactor::on_error` (gRPC threads) | `Import` creates the `server_reactor`, its scheduler and the JWT timer on the gRPC thread; the scheduler posts its first `update()`, which builds the checks and arms the timers, to the `io_context`; `on_error`, called from `OnReadDone` / `OnWriteDone`, runs `shutdown()`, which stops the scheduler on that thread under `_protect` |
 | `drive_size_thread` (`src/drive_size.cc`), `check_files_thread` (Windows) | Run blocking file-system calls, post results back |
 | Windows Event Log subscription callback | Fills `event_container` under `absl::Mutex` |
 | Child processes | Complete through asio (`common/process`) |
@@ -140,7 +140,7 @@ Every check derives from `com::centreon::agent::check` (`enable_shared_from_this
 `scheduler::default_check_builder` turns `Service.command_line` into a check:
 
 1. `encrypt::` prefix with a key present: decrypted; failure → `check_dummy`.
-2. Valid JSON: native check chosen by `"check"`: `cpu_percentage`, `health`, `custom`; on Windows also `uptime`, `storage`, `memory`, `service`, `counter`, `tasksched`, `files`, `eventlog_nscp`, `process_nscp`. `args.timeout` sets the timeout. Unknown type or constructor exception → `check_dummy`.
+2. Valid JSON: native check chosen by `"check"`: `cpu_percentage`, `health`, `custom`; on Windows also `uptime`, `storage`, `memory`, `service`, `network`, `counter`, `tasksched`, `files`, `eventlog_nscp`, `process_nscp`. `args.timeout` sets the timeout. Unknown type or constructor exception → `check_dummy`.
 3. Anything else: `check_exec`, a plugin process run by `common::process`, with a process timeout of check timeout + 100 ms so that the check's timer fires first.
 
 `check_dummy` reports a configuration error as a CRITICAL result, so that a broken service shows in Centreon instead of only in agent logs. `check_custom` resolves `{"name": ..., "ARGn": ...}` against the local custom checks file. The running index protects against late results: a job captures it at start, and `on_completion` drops a result whose index is no longer current (after a timeout, for instance).

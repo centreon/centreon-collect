@@ -2383,6 +2383,23 @@ def ctn_remove_service_kpi(id_ba: int, host: str, svc: str):
     dbconf.ctn_remove_service_kpi(id_ba, host, svc)
 
 
+def ctn_update_service_kpi(id_ba: int, host: str, svc: str, new_host: str, new_svc: str):
+    """
+    Make a service KPI of a BA point to another service. The KPI keeps its id
+    and its other columns, as when the KPI is modified in the Centreon Web
+    form.
+
+    Args:
+        id_ba: The BA ID.
+        host: the host name of the service the KPI points to.
+        svc: the description of the service the KPI points to.
+        new_host: the host name of the service the KPI must point to.
+        new_svc: the description of the service the KPI must point to.
+    """
+    global dbconf
+    dbconf.ctn_update_service_kpi(id_ba, host, svc, new_host, new_svc)
+
+
 def ctn_get_service_command_id(service: int):
     """
     Get the command ID of the service with the given ID.
@@ -3047,20 +3064,82 @@ def ctn_process_host_check_result(hst: str, state: int, output: str):
 
 
 @ctn_external_command
-def ctn_schedule_service_downtime(hst: str, svc: str, duration: int):
+def ctn_enable_event_handlers():
     """
-    Schedule a downtime on a service.
+    Enable event handlers on a program-wide basis (ENABLE_EVENT_HANDLERS).
+    """
+    return "ENABLE_EVENT_HANDLERS\n"
+
+
+@ctn_external_command
+def ctn_disable_event_handlers():
+    """
+    Disable event handlers on a program-wide basis (DISABLE_EVENT_HANDLERS).
+    """
+    return "DISABLE_EVENT_HANDLERS\n"
+
+
+@ctn_external_command
+def ctn_enable_svc_event_handler(hst: str, svc: str):
+    """
+    Enable the event handler of a service (ENABLE_SVC_EVENT_HANDLER).
+
+    Args:
+        hst: Host name of the service.
+        svc: Service description.
+    """
+    return f"ENABLE_SVC_EVENT_HANDLER;{hst};{svc}\n"
+
+
+@ctn_external_command
+def ctn_disable_svc_event_handler(hst: str, svc: str):
+    """
+    Disable the event handler of a service (DISABLE_SVC_EVENT_HANDLER).
+
+    Args:
+        hst: Host name of the service.
+        svc: Service description.
+    """
+    return f"DISABLE_SVC_EVENT_HANDLER;{hst};{svc}\n"
+
+
+@ctn_external_command
+def ctn_schedule_service_downtime(hst: str, svc: str, duration: int, window: int = 0):
+    """
+    Schedule a flexible downtime on a service.
 
     Args:
         hst (str): Host name of the service.
         svc (str): Service description of the service.
         duration (int): Expected duration in seconds.
+        window (int): Length in seconds of the window in which the downtime
+            may start; the duration when 0.
 
     Returns:
         0 on success.
     """
     now = int(time.time())
-    return f"SCHEDULE_SVC_DOWNTIME;{hst};{svc};{now};{now+int(duration)};0;0;{duration};admin;Downtime set by admin\n"
+    end = now + int(window if int(window) else duration)
+    return f"SCHEDULE_SVC_DOWNTIME;{hst};{svc};{now};{end};0;0;{duration};admin;Downtime set by admin\n"
+
+
+@ctn_external_command
+def ctn_delete_service_downtime_by_id(downtime_id: int):
+    """
+    Delete a service downtime by its Engine id.
+
+    Args:
+        downtime_id (int): The internal id of the downtime.
+    """
+    return f"DEL_SVC_DOWNTIME;{downtime_id}\n"
+
+
+@ctn_external_command
+def ctn_save_state_information():
+    """
+    Ask Engine to write its retention file now.
+    """
+    return "SAVE_STATE_INFORMATION\n"
 
 
 @ctn_external_command
@@ -4281,6 +4360,27 @@ def ctn_modify_retention_dat_host(poller, host, key, value):
         with open(
                 f"{VAR_ROOT}/log/centreon-engine/config{poller}/retention.dat", "w") as ff:
             ff.writelines(lines)
+
+
+def ctn_rename_host_in_retention_dat(poller: int, old_name: str, new_name: str):
+    """
+    Replace the host name old_name by new_name in every block of the
+    retention.dat file of an Engine (hosts, services, comments, downtimes).
+
+    Args:
+        poller (int): ID of the chosen poller.
+        old_name (str): Host name to replace.
+        new_name (str): New host name.
+    """
+    filename = f"{VAR_ROOT}/log/centreon-engine/config{poller}/retention.dat"
+    with open(filename, "r") as ff:
+        lines = ff.readlines()
+
+    lines = [f"host_name={new_name}\n" if line == f"host_name={old_name}\n" else line
+             for line in lines]
+
+    with open(filename, "w") as ff:
+        ff.writelines(lines)
 
 
 def ctn_get_engine_process_stat(port, timeout=10):
