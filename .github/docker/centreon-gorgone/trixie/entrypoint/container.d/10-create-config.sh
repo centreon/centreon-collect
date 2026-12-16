@@ -3,8 +3,9 @@
 # env vars (GORGONE_UID, GORGONE_TOKEN, CENTRAL_HOST, CENTRAL_PORT) — nothing
 # to do here.
 # TYPE=central: writes config.d/{30-centreon,31-centreon-api,40-gorgoned,
-# 41-autodiscovery}.yaml at startup, same !include config.d/*.yaml path as
-# TYPE=poller. tpapi (31-centreon-api.yaml) can't use a GORGONE__ override:
+# 41-autodiscovery,50-centreon-audit}.yaml at startup, same !include
+# config.d/*.yaml path as TYPE=poller. These are the central-only files of the
+# centreon-gorgone-centreon-config package: never baked into the image. tpapi (31-centreon-api.yaml) can't use a GORGONE__ override:
 # load_env_config crashes on GORGONE__GORGONE__TPAPI__* (only `modules` gets
 # the array-search-by-name handling tpapi would need).
 
@@ -116,7 +117,7 @@ EOF
 #     would hit core.pm:649's self-nulling shortcut on REMOTECOPY/COMMAND.
 #   - proxy.httpserver binds 0.0.0.0: httpd reaches this over the network.
 #   - no `register` module: `nodes`' DB sync registers id 1 like any poller.
-# Not yet included: `engine`, `statistics`, `audit`.
+# Not yet included: `engine`, `statistics` (`audit` is in 50-centreon-audit.yaml).
 #
 # allowed_hosts.subnets defaults to this repo's own e2e bridge range — not
 # universal. GORGONE__ can't override a nested array, so it's configurable
@@ -181,5 +182,36 @@ EOF
 # Dockerfile) already provides it — declaring it again here duplicate-loads
 # the module and logs "Package ... already loaded".
 
-echo "✓ Central config.d written (30/31/40/41 + cron.d)"
+# Same content as gorgone/packaging/configuration/centreon-audit.yaml
+# (centreon-gorgone-centreon-config package, central only).
+cat > "$CONFIGD/50-centreon-audit.yaml" <<'EOF'
+gorgone:
+  modules:
+    - name: audit
+      package: "gorgone::modules::centreon::audit::hooks"
+      enable: true
+EOF
+
+# /var/cache/centreon/{backup,config/*}: shared with the web side (central
+# only). Created in the image as centreon:centreon 02775 like centreon-common
+# does (a named volume mounted there is seeded from it); centreon-gorgone
+# writes through its centreon group membership. A bind mount or a volume
+# populated elsewhere must provide them writable: fail fast otherwise.
+for central_config_cache_dir in /var/cache/centreon/backup \
+    /var/cache/centreon/config /var/cache/centreon/config/engine \
+    /var/cache/centreon/config/broker /var/cache/centreon/config/export \
+    /var/cache/centreon/config/vmware; do
+    if [ ! -d "$central_config_cache_dir" ]; then
+        # Best effort (empty mount): owner stays centreon-gorgone, group centreon.
+        { mkdir -p "$central_config_cache_dir" \
+            && chgrp centreon "$central_config_cache_dir" \
+            && chmod 2775 "$central_config_cache_dir"; } 2>/dev/null || true
+    fi
+    if [ ! -w "$central_config_cache_dir" ]; then
+        echo "ERROR: $central_config_cache_dir is missing or not writable by $(id -un) (expected centreon:centreon 2775)" >&2
+        exit 1
+    fi
+done
+
+echo "✓ Central config.d written (30/31/40/41/50 + cron.d)"
 echo ""

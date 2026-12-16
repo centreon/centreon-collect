@@ -1,0 +1,14 @@
+# Packages removed from the nfpm-declared deb depends before apt install.
+# One package per line, followed by `# reason`.
+
+# Internal packages: their content comes from the repo sources copied into the image.
+centreon-common             # users/groups/dirs recreated in the Dockerfile
+centreon-perl-libs-common   # perl-libs/lib/centreon/common copied from sources
+
+# Deny-list: deps of centreon-perl-libs-common not used by centreon::common::* nor
+# gorgone (verified by grep). TODO: drop them from
+# perl-libs/packaging/centreon-perl-libs-common.yaml in a packaging cleanup.
+libgd-perl                  # GD: unused
+libconfig-inifiles-perl     # Config::IniFiles: unused
+libcrypt-des-perl           # Crypt::DES: unused
+libdigest-hmac-perl         # Digest::HMAC: unused

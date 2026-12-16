@@ -1,0 +1,14 @@
+# Files (relative to /usr/share/perl5) skipped by perl-modules-check.pl.
+# One path per line, followed by `# reason`. An excluded file that loads fails
+# the build, so this list cannot go stale silently.
+
+# newtest plugin module: needs SOAP::Lite (libsoap-lite-perl), not a dependency
+# of the centreon-gorgone package either; module is not enabled by default.
+gorgone/modules/plugins/newtest/libs/stubs/ManagementConsoleService.pm  # use SOAP::Lite
+gorgone/modules/plugins/newtest/class.pm                                # requires the stub above
+gorgone/modules/plugins/newtest/hooks.pm                                # requires class.pm above
+
+# scom plugin module: does not compile in any install (source bug, undeclared
+# $self in periodic_exec, class.pm:479, since b011f03ec8); not enabled by default.
+gorgone/modules/plugins/scom/class.pm                                   # compile error
+gorgone/modules/plugins/scom/hooks.pm                                   # requires class.pm above
