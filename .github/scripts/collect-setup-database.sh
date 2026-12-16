@@ -28,7 +28,7 @@ if [ $database_type == 'mysql' ]; then
 
 else
     echo "########################### Start MariaDB ######################################"
-    if [ "$distrib" = "ALMALINUX" ]; then
+    if [ "$distrib" = "ALMALINUX" ] || [ "${distrib#OPENSUSE}" != "$distrib" ]; then
       mysql_install_db --user=root --basedir=/usr --datadir=/var/lib/mysql
       mariadbd --socket=/var/lib/mysql/mysql.sock --user=root > /dev/null 2>&1 &
     else

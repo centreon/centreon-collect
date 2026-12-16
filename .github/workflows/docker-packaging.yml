@@ -57,6 +57,8 @@ jobs:
           - runner: centreon-ubuntu-26.04-xlarge
             distrib: alma10
           - runner: centreon-ubuntu-26.04-xlarge
+            distrib: opensuse-leap16
+          - runner: centreon-ubuntu-26.04-xlarge
             distrib: trixie
           - runner: centreon-ubuntu-26.04-arm-xlarge
             distrib: trixie
