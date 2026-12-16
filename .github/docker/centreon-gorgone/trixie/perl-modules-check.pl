@@ -30,12 +30,15 @@ close($fh);
 
 my @files;
 foreach my $dir (@dirs) {
+    die "ERROR: scan directory $root/$dir does not exist\n" if (!-d "$root/$dir");
+    my $before = scalar(@files);
     find({ no_chdir => 1, wanted => sub {
         return if ($File::Find::name !~ /\.pm$/ || !-f $File::Find::name);
         my $rel = $File::Find::name;
         $rel =~ s{^\Q$root\E/}{};
         push @files, $rel;
     } }, "$root/$dir");
+    die "ERROR: no .pm file found under $root/$dir\n" if (scalar(@files) == $before);
 }
 @files = sort @files;
 

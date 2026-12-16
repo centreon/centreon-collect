@@ -21,13 +21,14 @@ COPY gorgone/packaging/centreon-gorgone.yaml \
 
 WORKDIR /workdir
 
-# - strip comments, `(version)` constraints and whitespace
+# - strip comments, `(version)` constraints and whitespace; for `a | b`
+#   alternatives keep the first one
 # - drop the internal packages and the deny-list (packages.docker-exclude)
 # - add the image-only packages (packages.docker-extra)
 # hadolint ignore=DL4006
 RUN <<'EOF'
 set -euo pipefail
-strip() { sed -e '/^---$/d' -e 's/#.*//' -e 's/([^)]*)//g' -e 's/[[:space:]]//g' -e '/^$/d'; }
+strip() { sed -e '/^---$/d' -e 's/#.*//' -e 's/|.*//' -e 's/([^)]*)//g' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d'; }
 yq '... comments="" | .overrides.deb.depends[]' centreon-gorgone.yaml centreon-perl-libs-common.yaml \
   | strip | sort -u > /tmp/nfpm.list
 strip < packages.docker-exclude | sort -u > /tmp/exclude.list
