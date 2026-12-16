@@ -29,12 +29,24 @@ set -e
 mysql -h ${MYSQL_HOST} -u root -ppassword -e "CREATE DATABASE \`centreon\`"
 mysql -h ${MYSQL_HOST} -u root -ppassword -e "CREATE DATABASE \`centreon-storage\`"
 mysql -h ${MYSQL_HOST} -u root -ppassword -e "CREATE DATABASE \`centreon-remote\`"
-mysql -h ${MYSQL_HOST} -u root -ppassword -e "GRANT ALL PRIVILEGES ON centreon.* TO 'centreon'@'%'"
-mysql -h ${MYSQL_HOST} -u root -ppassword -e "GRANT ALL PRIVILEGES ON  \`centreon-storage\`.* TO 'centreon'@'%'"
-mysql -h ${MYSQL_HOST} -u root -ppassword -e "GRANT ALL PRIVILEGES ON  \`centreon-remote\`.* TO 'centreon'@'%'"
+# Two database accounts:
+# - robottest is used by the robot tests to prepare and check the data, always in clear;
+# - gorgone is the account of every gorgone started by the tests (see GORGONE_DBUSER in resources.resource). It
+#   requires TLS when the tests run in a TLS mode (DB_TLS_MODE), so that a gorgone connecting in clear fails.
+gorgone_require_tls=""
+if [[ "${DB_TLS_MODE:-none}" != "none" ]]; then
+  gorgone_require_tls=" REQUIRE SSL"
+fi
+mysql -h ${MYSQL_HOST} -u root -ppassword -e "CREATE USER 'robottest'@'%' IDENTIFIED BY 'password'"
+mysql -h ${MYSQL_HOST} -u root -ppassword -e "CREATE USER 'gorgone'@'%' IDENTIFIED BY 'password'${gorgone_require_tls}"
+for db_user in robottest gorgone; do
+  mysql -h ${MYSQL_HOST} -u root -ppassword -e "GRANT ALL PRIVILEGES ON centreon.* TO '${db_user}'@'%'"
+  mysql -h ${MYSQL_HOST} -u root -ppassword -e "GRANT ALL PRIVILEGES ON  \`centreon-storage\`.* TO '${db_user}'@'%'"
+  mysql -h ${MYSQL_HOST} -u root -ppassword -e "GRANT ALL PRIVILEGES ON  \`centreon-remote\`.* TO '${db_user}'@'%'"
+done
 mysql -h ${MYSQL_HOST} -u root -ppassword 'centreon' < /usr/local/src/centreon/centreon/www/install/createTables.sql
 mysql -h ${MYSQL_HOST} -u root -ppassword 'centreon-remote' < /usr/local/src/centreon/centreon/www/install/createTables.sql
 mysql -h ${MYSQL_HOST} -u root -ppassword 'centreon-storage' < /usr/local/src/centreon/centreon/www/install/createTablesCentstorage.sql
 
 echo "##### Starting tests #####"
-robot -v 'DBHOST:mariadb' -v 'DBNAME:centreon' -v 'DBNAME_STORAGE:centreon-storage' -v 'DBUSER:centreon' ${test_file}
+robot -v 'DBHOST:mariadb' -v 'DBNAME:centreon' -v 'DBNAME_STORAGE:centreon-storage' -v 'DBUSER:robottest' ${test_file}

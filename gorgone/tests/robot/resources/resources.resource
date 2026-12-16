@@ -24,8 +24,18 @@ ${DBPORT}                   3306
 ${DBNAME_REMOTE}            centreon-remote
 ${DBNAME}                   centreon_gorgone_test
 ${DBNAME_STORAGE}           centreon-storage
-${DBUSER}                   centreon
+# database account of the robot tests, to prepare and check the data. It never uses TLS.
+${DBUSER}                   robottest
+# database account of every gorgone started by Setup Gorgone Config (@DBUSER@ of the configuration files).
+# It requires TLS when DB_TLS_MODE is not none, see .github/scripts/gorgone-test-robot.sh.
+${GORGONE_DBUSER}           gorgone
 ${DBPASSWORD}               password
+
+# TLS between gorgone and the database, for every gorgone started by Setup Gorgone Config:
+# none, tls-no-verify (mysql_ssl=1) or tls-verify (mysql_ssl=1 with the CA file and the host verification).
+# Can be set with the environment (see .github/docker/docker-compose.db-tls.yml) or with -v DB_TLS_MODE:...
+${DB_TLS_MODE}              %{DB_TLS_MODE=none}
+${DB_TLS_CA_FILE}           %{DB_TLS_CA_FILE=/db-tls/ca.pem}
 
 # central gorgone rest api port. there can be remote server in some tests, but the central gorgone rest api is always present.
 ${Capi_port}                8085
@@ -147,6 +157,7 @@ Setup Gorgone Config
     FOR    ${old}    ${new}    IN ZIP    ${replace_from}    ${replace_to}
         ${dynamic_expr}    Catenate    SEPARATOR=    ${dynamic_expr} -e 's/${old}/${new}/g'
     END
+    ${db_tls_options}    Get Database TLS DSN Options
     ${CMD}    Catenate
     ...    sed -i -e 's/@KEYTHUMBPRINT@/${key_thumbprint}/g'
     ...     ${dynamic_expr}
@@ -154,13 +165,25 @@ Setup Gorgone Config
     ...    -e 's/@DBNAME_STORAGE@/${DBNAME_STORAGE}/g'
     ...    -e 's/@DBHOST@/${DBHOST}/g'
     ...    -e 's/@DBPASSWORD@/${DBPASSWORD}/g'
-    ...    -e 's/@DBUSER@/${DBUSER}/g'
+    ...    -e 's/@DBUSER@/${GORGONE_DBUSER}/g'
+    ...    -e 's|@DBTLSOPTIONS@|${db_tls_options}|g'
     ...    -e 's/@PULLWSS_PORT@/${Ccom_port}/g'
     ...    -e 's/@POLLERID@/2/g'
     ...    -e 's/@UNIQ_ID_FROM_ROBOT_TESTING_CONFIG_FILE@/${gorgone_name}/g'
     ...    /etc/centreon-gorgone/${gorgone_name}/config.d/*.yaml
 
     ${result2}    Run    ${CMD}
+
+Get Database TLS DSN Options
+    [Documentation]    DSN options added to the gorgone database connections for the TLS mode ${DB_TLS_MODE}.
+    IF    '${DB_TLS_MODE}' == 'none'
+        RETURN    ${EMPTY}
+    ELSE IF    '${DB_TLS_MODE}' == 'tls-no-verify'
+        RETURN    ;mysql_ssl=1
+    ELSE IF    '${DB_TLS_MODE}' == 'tls-verify'
+        RETURN    ;mysql_ssl=1;mysql_ssl_ca_file=${DB_TLS_CA_FILE};mysql_ssl_verify_server_cert=1
+    END
+    Fail    Unknown DB_TLS_MODE ${DB_TLS_MODE}, use none, tls-no-verify or tls-verify.
 
 Check Poller Is Connected
     [Arguments]    ${port}=    ${expected_nb}=    ${api_port}=8085

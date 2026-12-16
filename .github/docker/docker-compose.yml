@@ -24,6 +24,4 @@ services:
           cpus: '0.25'
           memory: 100M
     environment:
-      MARIADB_USER: centreon
-      MARIADB_PASSWORD: password
       MARIADB_ROOT_PASSWORD: password
