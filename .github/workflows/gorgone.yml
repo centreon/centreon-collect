@@ -1008,25 +1008,53 @@ jobs:
           version: v0.22.1
 
       # A slower run of an older develop commit must not move develop-XX.YY/develop
-      # back over the image of a newer commit: only the current develop head promotes.
-      - name: Check this commit is still the head of develop
+      # back over the image of a newer one. Commits pushed to develop since this
+      # one only block the promotion when they touch a gorgone image path (same
+      # set as on.push.paths): those start their own run, which will promote.
+      # Unrelated merges (engine, broker...) do not start a gorgone run, so they
+      # must not block it.
+      - name: Check no newer develop commit will promote the develop tags
         id: race-guard
         if: needs.dockerize-image.outputs.promote_image_tag == 'true'
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: |
-          head_sha=$(git ls-remote "https://github.com/${REPOSITORY}.git" refs/heads/develop | cut -f1)
-          if [[ ! "$head_sha" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::Unable to resolve the head of develop"
-            exit 1
-          fi
-          if [[ "$head_sha" == "$SHA" ]]; then
-            echo "is_head=true" >> "$GITHUB_OUTPUT"
+          compare=$(curl -fsSL \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GITHUB_TOKEN" \
+            "https://api.github.com/repos/${REPOSITORY}/compare/${SHA}...develop")
+          status=$(jq -r '.status' <<< "$compare")
+          head_sha=$(jq -r '.commits[-1].sha // ""' <<< "$compare")
+          is_head=false
+          if [[ "$status" == "identical" ]]; then
+            is_head=true
+          elif [[ "$status" == "ahead" ]]; then
+            files_count=$(jq '.files | length' <<< "$compare")
+            if [[ "$files_count" -ge 300 ]]; then
+              echo "::notice::develop moved by $files_count+ files since $SHA: develop tags are left to the next run."
+            else
+              blocking=""
+              while IFS= read -r file; do
+                case "$file" in
+                  .version|.version.centreon-gorgone|gorgone/*|perl-libs/*|.github/docker/centreon-gorgone/*|.github/scripts/gorgone-docker-*)
+                    blocking="$file"
+                    break
+                    ;;
+                esac
+              done < <(jq -r '.files[].filename' <<< "$compare")
+              if [[ -z "$blocking" ]]; then
+                is_head=true
+                echo "::notice::develop moved to $head_sha without gorgone image changes: promoting $SHA."
+              else
+                echo "::notice::develop moved to $head_sha with gorgone image changes ($blocking): develop tags are left to the newer run."
+              fi
+            fi
           else
-            echo "::notice::$SHA is no longer the head of develop ($head_sha): develop tags are left to the newer run."
-            echo "is_head=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::$SHA is $status compared to develop: develop tags are not promoted."
           fi
+          echo "is_head=$is_head" >> "$GITHUB_OUTPUT"
         shell: bash
 
       - name: Promote validated tags (retag by digest, no rebuild)
