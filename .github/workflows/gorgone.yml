@@ -553,6 +553,7 @@ jobs:
           RAW_REF: ${{ github.head_ref || github.ref_name }}
           MAJOR_VERSION: ${{ needs.get-environment.outputs.major_version }}
           MINOR_VERSION: ${{ needs.get-environment.outputs.minor_version }}
+          REF_TYPE: ${{ github.ref_type }}
         run: |
           # Every tag that QA or a later promotion consumes (develop-XX.YY,
           # develop, XX.YY, release/hotfix-XX.YY-next, the testing bundle tag,
@@ -566,6 +567,11 @@ jobs:
           # Computed once here so a re-run of only the failed jobs keeps
           # pointing at the same candidate.
           candidate_tag="ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          # Only a real git tag is a testing bundle: a branch with the same name is a feature branch.
+          is_testing_tag=false
+          if [[ "$REF_TYPE" == "tag" && "$RAW_REF" =~ ^testing-(cloud|onprem)-(release|hotfix)-[0-9]{8}-[0-9]{2}\.[0-9]{2}-[1-9][0-9]*$ ]]; then
+            is_testing_tag=true
+          fi
           if [[ "$RAW_REF" == "develop" ]]; then
             tag="develop-${MAJOR_VERSION}"
             additional_tag="develop"
@@ -589,7 +595,7 @@ jobs:
             fi
             additional_tag=""
             guard_ref=""
-            if [[ "$RAW_REF" =~ ^testing-(cloud|onprem)-(release|hotfix)-[0-9]{8}-[0-9]{2}\.[0-9]{2}-[1-9][0-9]*$ ]]; then
+            if [[ "$is_testing_tag" == "true" ]]; then
               candidate=true
             else
               candidate=false
@@ -598,6 +604,7 @@ jobs:
               if [[ "$tag" =~ ^develop(-[0-9]+\.[0-9]+)?$ ||
                     "$tag" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ||
                     "$tag" =~ ^(release|hotfix)-[0-9]+\.[0-9]+-next$ ||
+                    "$tag" =~ ^testing-(cloud|onprem)- ||
                     "$tag" =~ ^ci- ]]; then
                 echo "::error::Ref '$RAW_REF' gives the Docker tag '$tag', which is reserved for validated or candidate images. Rename the branch."
                 exit 1
@@ -625,7 +632,7 @@ jobs:
           # promote-docker-tag, after robot-test and the docker tests passed, so
           # this candidate is validated before it can ever be promoted to stable.
           if [[ "$RAW_REF" =~ ^(release|hotfix)-[0-9]+\.[0-9]+-next$ ||
-                "$RAW_REF" =~ ^testing-(cloud|onprem)-(release|hotfix)-[0-9]{8}-[0-9]{2}\.[0-9]{2}-[1-9][0-9]*$ ]]; then
+                "$is_testing_tag" == "true" ]]; then
             echo "version_tag=${MAJOR_VERSION}.${MINOR_VERSION}" >> "$GITHUB_OUTPUT"
           else
             echo "version_tag=" >> "$GITHUB_OUTPUT"
@@ -633,7 +640,8 @@ jobs:
 
           # Testing bundle tag: also move the line tag (release-XX.YY-next / hotfix-XX.YY-next),
           # so the latest validated image of the line is reachable whichever bundle built it.
-          if [[ "$RAW_REF" =~ ^testing-(cloud|onprem)-(release|hotfix)-[0-9]{8}-([0-9]{2}\.[0-9]{2})-[1-9][0-9]*$ ]]; then
+          if [[ "$is_testing_tag" == "true" &&
+                "$RAW_REF" =~ ^testing-(cloud|onprem)-(release|hotfix)-[0-9]{8}-([0-9]{2}\.[0-9]{2})-[1-9][0-9]*$ ]]; then
             echo "line_tag=${BASH_REMATCH[2]}-${BASH_REMATCH[3]}-next" >> "$GITHUB_OUTPUT"
           else
             echo "line_tag=" >> "$GITHUB_OUTPUT"
