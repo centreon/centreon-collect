@@ -40,6 +40,7 @@ use Getopt::Long;
 use Pod::Usage;
 use centreon::common::logger;
 use centreon::common::db;
+use centreon::common::dbconfig;
 use centreon::common::lock;
 
 use vars qw($centreon_config);
@@ -57,6 +58,7 @@ sub new {
     my %defaults = 
       (
        config_file => "/etc/centreon/conf.pm",
+       database_config_file => undef,
        log_file => undef,
        centreon_db_conn => 0,
        centstorage_db_conn => 0,
@@ -99,25 +101,44 @@ sub init {
     
     if ($self->{centreon_db_conn}) {
         $self->{cdb} = centreon::common::db->new
-          (db => $self->{centreon_config}->{centreon_db},
-           host => $self->{centreon_config}->{db_host},
-           port => $self->{centreon_config}->{db_port},
-           user => $self->{centreon_config}->{db_user},
-           password => $self->{centreon_config}->{db_passwd},
+          ($self->db_options('centreon'),
            logger => $self->{logger});
         $self->{lock} = centreon::common::lock::sql->new($self->{name}, dbc => $self->{cdb});
         $self->{lock}->set();
     }
     if ($self->{centstorage_db_conn}) {
         $self->{csdb} = centreon::common::db->new
-          (db => $self->{centreon_config}->{centstorage_db},
-           host => $self->{centreon_config}->{db_host},
-           port => $self->{centreon_config}->{db_port},
-           user => $self->{centreon_config}->{db_user},
-           password => $self->{centreon_config}->{db_passwd},
+          ($self->db_options('centstorage'),
            logger => $self->{logger});
     }
     $self->{instance_mode} = $instance_mode;
+}
+
+# Options of centreon::common::db to connect to the 'centreon' (configuration) or 'centstorage' (real-time) database.
+# They come from the file Gorgone reads its database configuration from, /etc/centreon/config.d/10-database.yaml
+# (database_config_file), so that all the tools connect with the same configuration, and from the legacy
+# configuration file of the tools (conf.pm) where there is no such file.
+sub db_options {
+    my ($self, $database) = @_;
+
+    if (!$self->{database_config_loaded}) {
+        my ($status, $config) = centreon::common::dbconfig::load(
+            file => $self->{database_config_file},
+            logger => $self->{logger}
+        );
+        if ($status == -1) {
+            $self->{logger}->writeLogError($config);
+            die("Quit");
+        }
+        $self->{database_config} = $config;
+        $self->{database_config_loaded} = 1;
+    }
+
+    return centreon::common::dbconfig::db_options(
+        config => $self->{database_config},
+        centreon_config => $self->{centreon_config},
+        database => $database
+    );
 }
 
 sub DESTROY {

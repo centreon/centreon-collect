@@ -761,11 +761,7 @@ sub run {
         $self->{logger}->writeLogError("Arguments missing.");
         exit(1);
     }
-    $self->{centreon_dbc} = centreon::common::db->new(db => $self->{centreon_config}->{centreon_db},
-                                                      host => $self->{centreon_config}->{db_host},
-                                                      port => $self->{centreon_config}->{db_port},
-                                                      user => $self->{centreon_config}->{db_user},
-                                                      password => $self->{centreon_config}->{db_passwd},
+    $self->{centreon_dbc} = centreon::common::db->new($self->db_options('centreon'),
                                                       force => 0,
                                                       logger => $self->{logger});
     if ($self->{centreon_dbc}->connect() == -1) {

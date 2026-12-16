@@ -105,16 +105,15 @@ sub reload {
     }
     $self->{logger}->redirect_output();
     
-    my ($status, $status_cdb, $status_csdb) = centreon::common::misc::reload_db_config($self->{logger}, $self->{config_file},
-                                                                                       $self->{dbcentstorage}, $self->{cdb});
-
-    if ($status_csdb == 1) {
-        $self->{dbcentstorage}->disconnect();
-        $self->{dbcentstorage}->connect();
-    }
-    if ($status_cdb == 1) {
-        $self->{cdb}->disconnect();
-        $self->{cdb}->connect();
+    # In central mode, dbcentstorage is the connection to the 'centstorage' database. In poller mode, it is a SQLite
+    # database that is not configured by the files of the central server.
+    if ($self->{centreontrapd_config}->{mode} == 0) {
+        my ($status, $status_cdb, $status_csdb) = centreon::common::misc::reload_db_config($self->{logger}, $self->{config_file},
+                                                                                           undef, $self->{dbcentstorage});
+        if (defined($status_csdb) && $status_csdb == 1) {
+            $self->{dbcentstorage}->disconnect();
+            $self->{dbcentstorage}->connect();
+        }
     }
     if ($self->{centreontrapd_config}->{mode} == 0) {
         centreon::common::misc::check_debug($self->{logger}, "debug_centreontrapd", $self->{cdb}, "centreontrapd logdb process");

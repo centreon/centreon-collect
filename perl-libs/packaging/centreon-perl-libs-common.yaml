@@ -28,20 +28,25 @@ overrides:
       - perl(Crypt::OpenSSL::AES)
       - perl(JSON::XS)
       - perl(DBI)
+      - perl(DBD::mysql)
       - perl(FindBin)
       - perl(IO::Handle)
       - perl(POSIX)
       - perl(Pod::Usage)
       - perl(Sys::Syslog)
+      - perl(YAML::XS)
+      - perl(IO::Socket::SSL)
       - perl-Crypt-URandom
     provides:
       - perl-centreon-base
       - perl(centreon::common::db)
+      - perl(centreon::common::dbconfig)
       - perl(centreon::common::lock)
       - perl(centreon::common::lock::file)
       - perl(centreon::common::lock::sql)
       - perl(centreon::common::logger)
       - perl(centreon::common::misc)
+      - perl(centreon::common::mysqltls)
   deb:
     depends:
       - libconfig-inifiles-perl
@@ -54,6 +59,10 @@ overrides:
       - libdigest-sha-perl
       - libgd-perl
       - libcrypt-urandom-perl
+      - libdbi-perl
+      - libdbd-mysql-perl (>= 4.055) # TLS with certificate verification, see libdbd-mysql-perl.yml workflow
+      - libyaml-libyaml-perl
+      - libio-socket-ssl-perl
     replaces:
       - centreon-perl-libs (<< 25.10.0)
 

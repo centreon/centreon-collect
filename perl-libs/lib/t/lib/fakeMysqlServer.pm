@@ -1,4 +1,4 @@
-package tests::unit::lib::fakeMysqlServer;
+package t::lib::fakeMysqlServer;
 
 # Minimal MySQL server for the unit tests: it sends a protocol 10 handshake, and if TLS is offered,
 # accepts the SSLRequest and the TLS handshake with a self-signed certificate created on the fly.
