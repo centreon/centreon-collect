@@ -23,7 +23,7 @@ WORKDIR /workdir
 
 # - strip comments, `(version)` constraints and whitespace; for `a | b`
 #   alternatives keep the first one
-# - drop the internal packages and the deny-list (packages.docker-exclude)
+# - drop the internal packages (packages.docker-exclude)
 # - add the image-only packages (packages.docker-extra)
 # hadolint ignore=DL4006
 RUN <<'EOF'
