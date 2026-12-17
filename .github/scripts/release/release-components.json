@@ -24,7 +24,8 @@
         "vcpkg.json",
         ".version",
         "common",
-        "tests"
+        ".github/docker/centreon-engine",
+        ".github/docker/centreon-broker"
       ],
       "exclude": [
         "broker/test",
@@ -54,7 +55,8 @@
         "gorgone",
         ".version.centreon-gorgone",
         ".version",
-        "perl-libs"
+        "perl-libs",
+        ".github/docker/centreon-gorgone"
       ],
       "exclude": [
         "gorgone/tests"

@@ -49,9 +49,7 @@ on:
       - connectors/**
       - custom-triplets/**
       - engine/**
-      - grpc/**
       - packaging/centreon-collect/**
-      - cmake.sh
       - cmake-vcpkg.sh
       - CMakeLists.txt
       - CMakeListsLinux.txt
@@ -79,9 +77,7 @@ on:
       - connectors/**
       - custom-triplets/**
       - engine/**
-      - grpc/**
       - packaging/centreon-collect/**
-      - cmake.sh
       - cmake-vcpkg.sh
       - CMakeLists.txt
       - CMakeListsLinux.txt
@@ -161,9 +157,7 @@ jobs:
         "connectors/**"
         "custom-triplets/**"
         "engine/**"
-        "grpc/**"
         "packaging/centreon-collect/**"
-        "cmake.sh"
         "cmake-vcpkg.sh"
         "CMakeLists.txt"
         "CMakeListsLinux.txt"
