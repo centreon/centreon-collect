@@ -106,3 +106,30 @@ TEST_F(applier_timeperiod_test, exclusions_are_linked_by_name) {
   EXPECT_EQ(exclusions[1],
             com::centreon::engine::timeperiods.at("night").get());
 }
+
+/* Given "work" excluding "night" and "night" excluding "work",
+ * when all the time periods are resolved and their exclusions checked,
+ * then the check throws, so that a reload is refused, one error is counted
+ * and the time period found in the cycle has its exclusions cleared. */
+TEST_F(applier_timeperiod_test, exclusion_cycle_is_refused) {
+  configuration::applier::timeperiod aplyr;
+  configuration::Timeperiod work = new_timeperiod("work");
+  work.mutable_exclude()->add_data("night");
+  configuration::Timeperiod night = new_timeperiod("night");
+  night.mutable_exclude()->add_data("work");
+  aplyr.add_object(work);
+  aplyr.add_object(night);
+
+  configuration::error_cnt err;
+  aplyr.resolve_object(work, err);
+  aplyr.resolve_object(night, err);
+  ASSERT_EQ(err.config_errors, 0u);
+
+  EXPECT_THROW(
+      configuration::applier::timeperiod::check_cycles_or_clear_exclusions(err),
+      std::exception);
+  EXPECT_EQ(err.config_errors, 1u);
+  EXPECT_TRUE(
+      com::centreon::engine::timeperiods.at("work")->get_exclusions().empty() ||
+      com::centreon::engine::timeperiods.at("night")->get_exclusions().empty());
+}

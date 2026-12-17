@@ -21,6 +21,7 @@
 #include <fmt/ranges.h>
 #include <spdlog/logger.h>
 
+#include "absl/container/flat_hash_set.h"
 #include "absl/time/civil_time.h"
 #include "com/centreon/exceptions/msg_fmt.hh"
 #include "common/timeperiods/timeperiod.hh"
@@ -774,8 +775,7 @@ bool timeperiod::check_time_against_period(time_t test_time,
                                            const absl::TimeZone& tz,
                                            spdlog::logger* logger) const {
   // Faked next valid time must be tested time.
-  time_t next_valid_time =
-      get_next_valid_time(test_time, false, tz, nullptr, logger);
+  time_t next_valid_time = get_next_valid_time(test_time, false, tz, logger);
   if (logger)
     SPDLOG_LOGGER_TRACE(logger, "check_time_against_period {} ret={}", _name,
                         next_valid_time == test_time);
@@ -799,8 +799,7 @@ bool timeperiod::check_time_against_period_for_notif(
     const absl::TimeZone& tz,
     spdlog::logger* logger) const {
   // Faked next valid time must be tested time.
-  time_t next_valid_time =
-      get_next_valid_time(test_time, true, tz, nullptr, logger);
+  time_t next_valid_time = get_next_valid_time(test_time, true, tz, logger);
   if (logger)
     SPDLOG_LOGGER_TRACE(logger, "check_time_against_period_for_notif {} ret={}",
                         _name, next_valid_time == test_time);
@@ -820,20 +819,15 @@ bool timeperiod::check_time_against_period_for_notif(
  *  @param[in]     preferred_time   The preferred time to check.
  *  @param[in]     notif_timeperiod If called for the notification logic.
  *  @param[in]     tz               Timezone the period is evaluated in.
- *  @param[in,out] chain            Periods already being evaluated up the call
- *                                  stack (cyclic-exclusion guard); nullptr at
- *                                  the top level.
  *  @param[in]     logger           Logger tracing the search, nullptr for
  *                                  none; passed down to the exclusions.
  *
  *  @return The next invalid time.
  */
-time_t timeperiod::get_next_invalid_time(
-    time_t preferred_time,
-    bool notif_timeperiod,
-    const absl::TimeZone& tz,
-    absl::flat_hash_set<const timeperiod*>* chain,
-    spdlog::logger* logger) const {
+time_t timeperiod::get_next_invalid_time(time_t preferred_time,
+                                         bool notif_timeperiod,
+                                         const absl::TimeZone& tz,
+                                         spdlog::logger* logger) const {
   // Compute time information for preferred_time.
   time_info ti;
   ti.preferred_time = preferred_time;
@@ -898,24 +892,15 @@ time_t timeperiod::get_next_invalid_time(
     return preferred_time;
 
   // An exclusion that becomes valid within the current day and before the end
-  // of the current window cuts it short. Mark this period in the chain while we
-  // recurse so a cyclic exclusion does not loop forever; erase it afterwards so
-  // a diamond (non-cyclic) exclusion graph is still evaluated on every path.
+  // of the current window cuts it short. The exclusions form no cycle
+  // (check_cycle_or_clear_exclusions()), so this recursion always ends.
   time_t next_exclusion = (time_t)-1;
-  absl::flat_hash_set<const timeperiod*> local_chain;
-  if (!chain)
-    chain = &local_chain;
-  // A period with no exclusion is a leaf: nothing to recurse into, and it can
-  // never be part of an exclusion cycle, so skip the chain bookkeeping.
-  if (!_exclusions.empty() && chain->insert(this).second) {
-    for (const timeperiod* excluded : _exclusions) {
-      time_t valid = excluded->get_next_valid_time(
-          preferred_time, notif_timeperiod, tz, chain, logger);
-      if ((valid != (time_t)-1) &&
-          (((time_t)-1 == next_exclusion) || (valid < next_exclusion)))
-        next_exclusion = valid;
-    }
-    chain->erase(this);
+  for (const timeperiod* excluded : _exclusions) {
+    time_t valid = excluded->get_next_valid_time(preferred_time,
+                                                 notif_timeperiod, tz, logger);
+    if ((valid != (time_t)-1) &&
+        (((time_t)-1 == next_exclusion) || (valid < next_exclusion)))
+      next_exclusion = valid;
   }
 
   if ((next_exclusion != (time_t)-1) &&
@@ -971,24 +956,15 @@ time_t get_next_valid_time_in_timeranges(time_t preferred_time,
  *  @param[in]     preferred_time   The preferred time to check.
  *  @param[in]     notif_timeperiod If called for the notification logic.
  *  @param[in]     tz               Timezone the period is evaluated in.
- *  @param[in,out] chain            Periods already being evaluated up the call
- *                                  stack (cyclic-exclusion guard); nullptr at
- *                                  the top level.
  *  @param[in]     logger           Logger tracing the search, nullptr for
  *                                  none; passed down to the exclusions.
  *
  *  @return The next valid time, or (time_t)-1 (see notif_timeperiod).
  */
-time_t timeperiod::get_next_valid_time(
-    time_t preferred_time,
-    bool notif_timeperiod,
-    const absl::TimeZone& tz,
-    absl::flat_hash_set<const timeperiod*>* chain,
-    spdlog::logger* logger) const {
-  absl::flat_hash_set<const timeperiod*> local_chain;
-  if (!chain)
-    chain = &local_chain;
-
+time_t timeperiod::get_next_valid_time(time_t preferred_time,
+                                       bool notif_timeperiod,
+                                       const absl::TimeZone& tz,
+                                       spdlog::logger* logger) const {
   // If no time can be found, the original preferred time will be set
   // in valid_time at the end of the loop.
   time_t original_preferred_time = preferred_time;
@@ -1106,23 +1082,18 @@ time_t timeperiod::get_next_valid_time(
       }
     }
 
-    // Check exclusions. Mark this period in the chain while we recurse so a
-    // cyclic exclusion does not loop forever; erase it afterwards so a diamond
-    // (non-cyclic) exclusion graph is still evaluated on every path.
+    // Check exclusions. They form no cycle
+    // (check_cycle_or_clear_exclusions()), so
+    // this recursion always ends.
     bool skipped = false;
     if (earliest_time != (time_t)-1) {
       time_t max_invalid = (time_t)-1;
-      // A period with no exclusion is a leaf: nothing to recurse into, and it
-      // can never be part of an exclusion cycle, so skip the chain bookkeeping.
-      if (!_exclusions.empty() && chain->insert(this).second) {
-        for (const timeperiod* excluded : _exclusions) {
-          time_t invalid = excluded->get_next_invalid_time(
-              earliest_time, notif_timeperiod, tz, chain, logger);
-          if ((invalid != (time_t)-1) &&
-              (((time_t)-1 == max_invalid) || (invalid > max_invalid)))
-            max_invalid = invalid;
-        }
-        chain->erase(this);
+      for (const timeperiod* excluded : _exclusions) {
+        time_t invalid = excluded->get_next_invalid_time(
+            earliest_time, notif_timeperiod, tz, logger);
+        if ((invalid != (time_t)-1) &&
+            (((time_t)-1 == max_invalid) || (invalid > max_invalid)))
+          max_invalid = invalid;
       }
       if ((max_invalid != (time_t)-1) && (max_invalid != earliest_time)) {
         earliest_time = (time_t)-1;
@@ -1182,7 +1153,7 @@ time_t timeperiod::get_next_valid_time(time_t pref_time,
 
   // First check for possible timeperiod exclusions before getting a
   // valid_time.
-  return get_next_valid_time(preferred_time, false, tz, nullptr, logger);
+  return get_next_valid_time(preferred_time, false, tz, logger);
 }
 
 /**
@@ -1207,12 +1178,10 @@ uint32_t timeperiod::duration_intersect(time_t start_time,
   uint32_t duration = 0;
   time_t current_end = start_time;
   while (true) {
-    time_t current_start =
-        get_next_valid_time(current_end, true, tz, nullptr, logger);
+    time_t current_start = get_next_valid_time(current_end, true, tz, logger);
     if (current_start == (time_t)-1 || current_start > end_time)
       break;
-    current_end =
-        get_next_invalid_time(current_start, true, tz, nullptr, logger);
+    current_end = get_next_invalid_time(current_start, true, tz, logger);
     // Both searches must agree that current_start is valid; if they do not,
     // move on by one second so that the walk always ends.
     if (current_end != (time_t)-1 && current_end <= current_start) {
@@ -1244,6 +1213,48 @@ void timeperiod::_unresolved_exclusions(const std::vector<std::string>& missing,
       "Cannot resolve time period '{}': excluded time period(s) '{}' not "
       "defined anywhere",
       _name, fmt::join(missing, "', '"));
+}
+
+namespace {
+/**
+ * @brief Depth-first walk of the exclusions of tp, looking for target.
+ *
+ * @param tp The timeperiod whose exclusions are walked.
+ * @param target The timeperiod looked for.
+ * @param[in,out] visited The timeperiods already walked, each one only once.
+ *
+ * @return true if target is excluded by tp, directly or not.
+ */
+bool excludes(const timeperiod* tp,
+              const timeperiod* target,
+              absl::flat_hash_set<const timeperiod*>& visited) {
+  for (const timeperiod* excluded : tp->get_exclusions()) {
+    if (excluded == target)
+      return true;
+    if (visited.insert(excluded).second && excludes(excluded, target, visited))
+      return true;
+  }
+  return false;
+}
+}  // namespace
+
+/**
+ * @brief Check that this timeperiod does not exclude itself, directly or
+ * through other timeperiods: the searches would never end. If it does, its
+ * exclusions are cleared, which breaks the cycle: the other timeperiods of the
+ * same cycle are then accepted. To be called on every timeperiod once they
+ * are all resolved, since the walk follows the exclusions of the others. The
+ * caller reports the error.
+ *
+ * @return true if this timeperiod does not exclude itself, false if it did and
+ * its exclusions were cleared.
+ */
+bool timeperiod::check_cycle_or_clear_exclusions() {
+  absl::flat_hash_set<const timeperiod*> visited;
+  if (!excludes(this, this, visited))
+    return true;
+  _exclusions.clear();
+  return false;
 }
 
 /**

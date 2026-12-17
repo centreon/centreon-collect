@@ -1,5 +1,5 @@
 /**
- * Copyright 2014-2015,2017, 2021 Centreon
+ * Copyright 2014-2015,2017, 2021-2026 Centreon
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -532,6 +532,17 @@ void reporting_stream::_load_timeperiods() {
           "be resolved, it is ignored: {}",
           id, tp->get_name(), e.what());
     }
+  }
+  // The searches assume exclusions without cycle; they can only be checked
+  // once all the timeperiods are resolved. A timeperiod in a cycle has its
+  // exclusions cleared, which breaks the cycle.
+  for (auto& [id, _] : exclusions) {
+    timeperiod_ptr tp = _timeperiods.get_timeperiod(id);
+    if (tp && !tp->check_cycle_or_clear_exclusions())
+      SPDLOG_LOGGER_ERROR(_logger,
+                          "BAM-BI: timeperiod {} ('{}') excludes itself, its "
+                          "exclusions are ignored",
+                          id, tp->get_name());
   }
 
   // Load BA/timeperiods relations.
