@@ -490,16 +490,8 @@ jobs:
       registry_username: ${{ secrets.HARBOR_CENTREON_PULL_USERNAME }}
       registry_password: ${{ secrets.HARBOR_CENTREON_PULL_TOKEN }}
 
-  # The centreon-gorgone-trixie product image (MON-207531), built from the
-  # sources of this commit (MON-220313): it no longer consumes the .deb of the
-  # "package" job, so it starts right after get-environment/changes, in
-  # parallel with unit tests and packaging. Named "dockerize-image" (not
-  # "dockerize") to avoid colliding with the internal gorgone-testing-* image
-  # job above. On develop, dev-*.x, release/hotfix-*-next and testing tags the
-  # build only pushes an immutable candidate tag (ci-<run_id>-<run_attempt>);
-  # the floating tags are only applied by promote-docker-tag, by digest, once
-  # robot-test and the docker tests below have validated this exact image, and
-  # cleanup-docker-candidate then removes the ci-* tag.
+  # Product image built from sources. Candidate refs push ci-<run_id>-<attempt> only;
+  # promote-docker-tag applies floating tags after tests, cleanup-docker-candidate drops ci-*.
   dockerize-image:
     needs: [get-environment, changes]
     if: |
@@ -555,19 +547,9 @@ jobs:
           MINOR_VERSION: ${{ needs.get-environment.outputs.minor_version }}
           REF_TYPE: ${{ github.ref_type }}
         run: |
-          # Every tag that QA or a later promotion consumes (develop-XX.YY,
-          # develop, XX.YY, release/hotfix-XX.YY-next, the testing bundle tag,
-          # version_tag, line_tag) is only applied by promote-docker-tag, by
-          # digest, once robot-test and the docker tests validated this image:
-          # on those refs the build only pushes an immutable candidate tag
-          # (candidate=true). Decided by ref name, not by event, so a PR whose
-          # head is release-XX.YY-next and a dispatch on it behave the same.
-          # guard_ref: branch whose newer gorgone commits must win the floating
-          # tags (none for testing tags, which are immutable).
-          # Computed once here so a re-run of only the failed jobs keeps
-          # pointing at the same candidate.
+          # Floating tags on candidate refs are applied only by promote-docker-tag. Computed once so
+          # a re-run of failed jobs keeps the same candidate.
           candidate_tag="ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          # Only a real git tag is a testing bundle: a branch with the same name is a feature branch.
           is_testing_tag=false
           if [[ "$REF_TYPE" == "tag" && "$RAW_REF" =~ ^testing-(cloud|onprem)-(release|hotfix)-[0-9]{8}-[0-9]{2}\.[0-9]{2}-[1-9][0-9]*$ ]]; then
             is_testing_tag=true
@@ -599,8 +581,7 @@ jobs:
               candidate=true
             else
               candidate=false
-              # A feature branch pushes its own tag at build time: it must never
-              # overwrite a tag reserved for validated or candidate images.
+              # Feature branch tags must not overwrite reserved tags.
               if [[ "$tag" =~ ^develop(-[0-9]+\.[0-9]+)?$ ||
                     "$tag" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ||
                     "$tag" =~ ^(release|hotfix)-[0-9]+\.[0-9]+-next$ ||
@@ -624,13 +605,7 @@ jobs:
             echo "guard_ref=${guard_ref}"
           } >> "$GITHUB_OUTPUT"
 
-          # On a release/hotfix branch or a testing bundle tag (stability 'testing'), also
-          # tag with the deterministic target version (e.g. 26.10.5). promote-docker-to-ghcr
-          # pulls this exact tag on the eventual stable event — computed the same
-          # way from the same version file, so no release_type reconstruction is
-          # needed to find the candidate to promote. It is only applied by
-          # promote-docker-tag, after robot-test and the docker tests passed, so
-          # this candidate is validated before it can ever be promoted to stable.
+          # Deterministic target version, looked up by promote-docker-to-ghcr on the stable event.
           if [[ "$RAW_REF" =~ ^(release|hotfix)-[0-9]+\.[0-9]+-next$ ||
                 "$is_testing_tag" == "true" ]]; then
             echo "version_tag=${MAJOR_VERSION}.${MINOR_VERSION}" >> "$GITHUB_OUTPUT"
@@ -638,8 +613,7 @@ jobs:
             echo "version_tag=" >> "$GITHUB_OUTPUT"
           fi
 
-          # Testing bundle tag: also move the line tag (release-XX.YY-next / hotfix-XX.YY-next),
-          # so the latest validated image of the line is reachable whichever bundle built it.
+          # Testing bundle tag: also move the line tag (release/hotfix-XX.YY-next).
           if [[ "$is_testing_tag" == "true" &&
                 "$RAW_REF" =~ ^testing-(cloud|onprem)-(release|hotfix)-[0-9]{8}-([0-9]{2}\.[0-9]{2})-[1-9][0-9]*$ ]]; then
             echo "line_tag=${BASH_REMATCH[2]}-${BASH_REMATCH[3]}-next" >> "$GITHUB_OUTPUT"
@@ -670,16 +644,10 @@ jobs:
           platforms: linux/amd64,linux/arm64
           pull: true
           push: true
-          # Disabled: BuildKit's own attestation manifests would make this
-          # digest diverge from the ghcr.io one docker-push-to-ghcr.sh
-          # reconstructs later, and resolve-docker-candidate rejects them.
+          # Disabled: attestation manifests change the digest checked by resolve-docker-candidate.
           provenance: false
           sbom: false
-          # develop-XX.YY/develop, version_tag and line_tag are deliberately NOT
-          # pushed here: they are only applied by promote-docker-tag below, once
-          # robot-test and the docker tests have validated this exact digest.
-          # Pushing them here would expose an unvalidated image to QA or let
-          # promote-docker-to-ghcr pick it up on a later stable run.
+          # Floating, version and line tags are applied by promote-docker-tag only.
           tags: |
             ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/centreon-gorgone-${{ matrix.operating_system }}:${{ steps.compute-tag.outputs.push_tag }}
 
@@ -996,19 +964,7 @@ jobs:
         shell: bash
 
   promote-docker-tag:
-    # Applies every validated tag of the candidate built by dockerize-image, by
-    # digest and without rebuild. On candidate refs (develop, dev-*.x,
-    # release/hotfix-*-next, testing tags) the build only pushed
-    # ci-<run_id>-<run_attempt>, so image_tag (develop-XX.YY, XX.YY,
-    # release-XX.YY-next, testing tag) is applied here, with additional_tag
-    # (develop), version_tag (release/hotfix branches and testing tags) and
-    # line_tag (testing tags). promote-docker-to-ghcr/promote-docker-to-pulp
-    # look up version_tag on the eventual stable release (a separate, later
-    # run), so it must never point at an image whose robot-test or container
-    # tests failed.
-    # Explicit result checks: robot-test must have succeeded (not skipped) for
-    # every promotable ref. Feature branches never reach this job (their tag is
-    # pushed at build time), so a skipped robot-test there blocks nothing.
+    # Applies validated tags by digest, no rebuild. Explicit result checks: robot-test must succeed.
     needs:
       [
         get-environment,
@@ -1051,14 +1007,7 @@ jobs:
         with:
           version: v0.22.1
 
-      # A slower run of an older commit must not move the floating tags of a
-      # branch back over the image of a newer one. Commits pushed to the branch
-      # since this one only block the promotion when they touch a gorgone image
-      # path (same set as on.push.paths): those start their own run, which will
-      # promote. Unrelated merges (engine, broker...) do not start a gorgone
-      # run, so they must not block it. On a pull request the image is built
-      # from the merge ref, so the PR head sha is what is compared to the
-      # branch. Testing tags are immutable: no guard.
+      # Do not move floating tags back if a newer commit touching gorgone image paths exists.
       - name: Check no newer commit of the branch will promote its tags
         id: race-guard
         if: needs.dockerize-image.outputs.guard_ref != ''
@@ -1153,9 +1102,7 @@ jobs:
         shell: bash
 
       - name: Attest build provenance (deterministic candidate only)
-        # Only for builds whose version_tag was promoted (real promotion
-        # candidates), on the validated digest. push-to-registry:false since
-        # ghcr.io doesn't have this image yet; discoverable later by digest.
+        # Only for promoted version_tag builds; ghcr.io does not have the image yet.
         if: steps.promote.outputs.promoted_version == 'true'
         continue-on-error: true
         id: attest-build-provenance
@@ -1207,12 +1154,7 @@ jobs:
           overwrite: true
 
   cleanup-docker-candidate:
-    # Removes the ci-<run_id>-<run_attempt> TAG once the candidate is promoted,
-    # rejected or abandoned, so candidate tags don't pile up in Harbor. Only the
-    # tag is deleted through the Harbor API, never the artifact: the validated
-    # tags share the same manifest (crane delete would drop them all). A
-    # rejected candidate is left untagged, for Harbor garbage collection
-    # ("delete untagged artifacts"). Best effort: a failure here only warns.
+    # Deletes only the ci-* tag (crane delete would drop the shared manifest). Best effort.
     needs:
       [
         dockerize-image,
@@ -1245,8 +1187,7 @@ jobs:
           CANDIDATE_TAG: ${{ needs.dockerize-image.outputs.push_tag }}
           DIGEST: ${{ needs.dockerize-image.outputs.digest }}
         run: |
-          # REGISTRY_URL is <host>/<project>[/<path>]: the Harbor repository is
-          # <path>/<image>, with '/' encoded twice in the API path.
+          # Repository path is double URL-encoded in the Harbor API.
           registry="${REGISTRY_URL#*://}"
           registry="${registry%/}"
           host="${registry%%/*}"

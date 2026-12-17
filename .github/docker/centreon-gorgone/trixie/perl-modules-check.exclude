@@ -1,8 +1,4 @@
-# Files (relative to /usr/share/perl5) skipped by perl-modules-check.pl.
-# One path per line, followed by `# reason`. An excluded file that loads fails
-# the build, so this list cannot go stale silently.
-
-# scom plugin module: does not compile in any install (source bug, undeclared
-# $self in periodic_exec, class.pm:479, since b011f03ec8, MON-220323); not enabled by default.
+# Skipped by perl-modules-check.pl (relative to /usr/share/perl5). A file that loads fails the build.
+# scom: compile error at class.pm:479 (MON-220323), off by default.
 gorgone/modules/plugins/scom/class.pm                                   # compile error
 gorgone/modules/plugins/scom/hooks.pm                                   # requires class.pm above

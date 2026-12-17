@@ -1,7 +1,4 @@
-# Packages removed from the nfpm-declared deb depends before apt install.
-# One package per line, followed by `# reason`.
-
-# Internal packages: their content comes from the repo sources copied into the image.
+# Removed from the nfpm depends: content copied from sources. One per line, `# reason`.
 centreon-common             # users/groups/dirs recreated in the Dockerfile
 centreon-perl-libs-common   # perl-libs/lib/centreon/common copied from sources
 

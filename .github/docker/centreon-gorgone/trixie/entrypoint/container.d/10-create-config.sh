@@ -4,8 +4,7 @@
 # to do here.
 # TYPE=central: writes config.d/{30-centreon,31-centreon-api,40-gorgoned,
 # 41-autodiscovery,50-centreon-audit}.yaml at startup, same !include
-# config.d/*.yaml path as TYPE=poller. These are the central-only files of the
-# centreon-gorgone-centreon-config package: never baked into the image. tpapi (31-centreon-api.yaml) can't use a GORGONE__ override:
+# config.d/*.yaml path as TYPE=poller. tpapi (31-centreon-api.yaml) can't use a GORGONE__ override:
 # load_env_config crashes on GORGONE__GORGONE__TPAPI__* (only `modules` gets
 # the array-search-by-name handling tpapi would need).
 
@@ -182,8 +181,7 @@ EOF
 # Dockerfile) already provides it — declaring it again here duplicate-loads
 # the module and logs "Package ... already loaded".
 
-# Same content as gorgone/packaging/configuration/centreon-audit.yaml
-# (centreon-gorgone-centreon-config package, central only).
+# Same as gorgone/packaging/configuration/centreon-audit.yaml.
 cat > "$CONFIGD/50-centreon-audit.yaml" <<'EOF'
 gorgone:
   modules:
@@ -192,17 +190,12 @@ gorgone:
       enable: true
 EOF
 
-# /var/cache/centreon/{backup,config/*}: shared with the web side (central
-# only). Created in the image as centreon:centreon 02775 like centreon-common
-# does (a named volume mounted there is seeded from it); centreon-gorgone
-# writes through its centreon group membership. A bind mount or a volume
-# populated elsewhere must provide them writable: fail fast otherwise.
+# Shared with the web side: must be writable (centreon group), fail fast otherwise.
 for central_config_cache_dir in /var/cache/centreon/backup \
     /var/cache/centreon/config /var/cache/centreon/config/engine \
     /var/cache/centreon/config/broker /var/cache/centreon/config/export \
     /var/cache/centreon/config/vmware; do
     if [ ! -d "$central_config_cache_dir" ]; then
-        # Best effort (empty mount): owner stays centreon-gorgone, group centreon.
         { mkdir -p "$central_config_cache_dir" \
             && chgrp centreon "$central_config_cache_dir" \
             && chmod 2775 "$central_config_cache_dir"; } 2>/dev/null || true

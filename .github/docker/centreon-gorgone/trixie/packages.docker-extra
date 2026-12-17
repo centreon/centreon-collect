@@ -1,8 +1,4 @@
-# Debian packages installed in the centreon-gorgone image on top of the
-# nfpm-declared deb depends of gorgone/packaging/centreon-gorgone.yaml and
-# perl-libs/packaging/centreon-perl-libs-common.yaml (extracted at build time).
-# Only what the image needs on top of the packages (container tooling, shims).
-# One package per line, followed by `# reason`.
+# Image-only apt packages, added to the nfpm depends. One per line, `# reason`.
 perl                        # full interpreter (nfpm only declares perl-base/perl-modules)
 libprotocol-http2-perl      # grpc-signal.pl (systemctl shim -> centengine SignalProcess)
 curl                        # container.d/13-pullwss-token-fetch.sh

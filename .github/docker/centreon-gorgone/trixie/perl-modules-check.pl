@@ -1,15 +1,6 @@
 #!/usr/bin/perl
-# Build-time check: require every .pm shipped under the given library roots
-# (e.g. /usr/share/perl5/gorgone and /usr/share/perl5/centreon/common) so a
-# Perl dependency missing from the apt list fails the image build instead of
-# a module failing at runtime.
-#
 # Usage: perl-modules-check.pl <exclude-file> <lib-root> <dir>...
-#   <lib-root>     @INC root the files are required relative to (/usr/share/perl5)
-#   <dir>          directories under <lib-root> to scan
-#   <exclude-file> one path (relative to <lib-root>) per line, `# reason` comments
-# Fails if a non-excluded file does not load, or if an excluded file now loads
-# (stale exclusion).
+# Requires every .pm under <dir>; fails on a load error or a stale exclusion.
 
 use strict;
 use warnings;
@@ -42,12 +33,7 @@ foreach my $dir (@dirs) {
 }
 @files = sort @files;
 
-# Load modules the way gorgoned does (gorgone::class::core::load_module):
-# gorgone::class::script installs a global $SIG{__DIE__} that prints and
-# exit()s, and core.pm requires each module under `local $SIG{__DIE__} =
-# 'IGNORE'` so optional requires guarded by eval (e.g. IO::Compress::Xz in
-# Archive::Tar) don't kill the process. Preload it first, then mimic that.
-# exit() is turned into die so a module calling it is reported, not fatal.
+# Load like gorgone::class::core::load_module (local $SIG{__DIE__}='IGNORE'); exit() becomes die.
 BEGIN { *CORE::GLOBAL::exit = sub { die "exit(" . ($_[0] // 0) . ") called while loading\n" }; }
 local $SIG{__WARN__} = sub {};
 {

@@ -1,15 +1,9 @@
 # syntax=docker/dockerfile:1
 
-# centreon-gorgone product image, built from the repository sources (no .deb).
-# One image for both modes: TYPE=poller|central is selected at runtime by
-# container.d/10-create-config.sh. Nothing central-only is baked in.
-# Build context: repository root.
+# Built from sources (no .deb), context = repo root. TYPE=poller|central selected at runtime.
 
 #############################################
-# Stage 1: apt dependency list
-# Derived from the nfpm deb depends of centreon-gorgone and
-# centreon-perl-libs-common, so a dependency added to the packages is picked
-# up by the image too. Runs on the build platform only (plain text output).
+# Stage 1: apt dependency list from the nfpm deb depends
 #############################################
 FROM --platform=$BUILDPLATFORM mikefarah/yq:4.55.1@sha256:fa87b3ad7c976c0bed64906caf15d7038da29b47d70259a613aa7694de6dc71b AS apt-deps
 
@@ -21,10 +15,7 @@ COPY gorgone/packaging/centreon-gorgone.yaml \
 
 WORKDIR /workdir
 
-# - strip comments, `(version)` constraints and whitespace; for `a | b`
-#   alternatives keep the first one
-# - drop the internal packages (packages.docker-exclude)
-# - add the image-only packages (packages.docker-extra)
+# nfpm depends (first alternative, no version) - docker-exclude + docker-extra
 # hadolint ignore=DL4006
 RUN <<'EOF'
 set -euo pipefail
@@ -66,10 +57,7 @@ ENV TYPE= \
     MYSQL_USER=centreon \
     MYSQL_PASSWORD=
 
-# Users and groups, mirroring the packaging scripts:
-# centreon-common preinstall (centreon <-> centreon-engine/centreon-broker) and
-# centreon-gorgone postinstall (engine/broker/centreon in centreon-gorgone,
-# centreon-gorgone in centreon).
+# Users and groups, as in centreon-common preinstall and centreon-gorgone postinstall.
 RUN bash -e <<EOF
 groupadd -g 33 www-data 2>/dev/null || true
 groupadd -g 900 centreon
@@ -95,9 +83,7 @@ APT::Install-Recommends "false";
 APT::Install-Suggests "false";
 EOF
 
-# Centreon plugins-stable repository (pre-built Perl modules for amd64 and
-# arm64: libzmq-ffi-perl, libnet-curl-perl, libssh-session-perl, ...), then the
-# package list computed by the apt-deps stage.
+# Centreon plugins-stable repo (Perl modules), then the apt-deps package list.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     --mount=type=bind,from=apt-deps,source=/tmp/packages.list,target=/run/apt-deps/packages.list \
@@ -114,12 +100,7 @@ apt-get autoremove -y
 rm -rf /tmp/* /var/tmp/* /usr/share/doc/* /usr/share/man/*
 EOF
 
-# Create directory structure.
-# /var/cache/centreon/{backup,config/*} mirror centreon-common (centreon:centreon,
-# setgid 02775 on config/*). Only used in TYPE=central, but created here (empty,
-# harmless on a poller) because the non-root entrypoint cannot give them the
-# centreon owner, and a named volume mounted on /var/cache/centreon is seeded
-# from them.
+# /var/cache/centreon/* (central only) created here: the non-root entrypoint cannot chown them.
 RUN bash -e <<EOF
 mkdir -p /etc/centreon/config.d/ \
          /etc/centreon-gorgone/config.d/cron.d \
@@ -172,9 +153,7 @@ chmod 0755 /var/lib/centreon-broker
 rm -f /bin/systemctl
 EOF
 
-# Gorgone daemon and Perl modules, from the repository sources.
-# Only centreon::common is shipped from perl-libs: gorgone uses
-# centreon::common::{logger,centreonvault}, nothing else under centreon::.
+# Gorgone and centreon::common (the only perl-libs part gorgone uses), from sources.
 COPY --link --chmod=755 gorgone/gorgoned /usr/bin/gorgoned
 COPY --link gorgone/gorgone/ /usr/share/perl5/gorgone/
 COPY --link perl-libs/lib/centreon/common/ /usr/share/perl5/centreon/common/
@@ -193,10 +172,7 @@ COPY --chown=centreon-gorgone:centreon-gorgone --chmod=775 \
      .github/docker/centreon-gorgone/trixie/config/40-gorgoned.yaml \
      /etc/centreon-gorgone/config.d/40-gorgoned.yaml
 
-# TYPE=central's config.d files (30-centreon, 31-centreon-api, 40-gorgoned,
-# 41-autodiscovery, 50-centreon-audit) are not baked into the image — they're
-# written by container.d/10-create-config.sh at startup (heredocs, env vars
-# expand naturally); its 40-gorgoned.yaml replaces the poller one baked above.
+# TYPE=central config.d files are written at startup by container.d/10-create-config.sh.
 
 # Entrypoint, systemctl shim and sudoers
 COPY --link --chmod=755 .github/docker/centreon-gorgone/trixie/systemctl /usr/bin/systemctl
@@ -212,8 +188,7 @@ COPY --link --chmod=755 gorgone/contrib/gorgone_install_plugins.pl /usr/bin/gorg
 # Perl library path for Debian
 ENV PERL5LIB=/usr/share/perl5:/usr/lib/perl5
 
-# Build-time module check (runs for every target platform): every shipped .pm
-# must load, so a dependency missing from the apt list fails the build.
+# Every shipped .pm must load: a missing apt dependency fails the build.
 RUN --mount=type=bind,source=.github/docker/centreon-gorgone/trixie/perl-modules-check.pl,target=/tmp/perl-modules-check.pl \
     --mount=type=bind,source=.github/docker/centreon-gorgone/trixie/perl-modules-check.exclude,target=/tmp/perl-modules-check.exclude \
     bash -e <<'EOF'
