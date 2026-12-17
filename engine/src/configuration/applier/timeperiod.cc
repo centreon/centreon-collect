@@ -27,6 +27,7 @@
 #include "com/centreon/engine/globals.hh"
 #include "com/centreon/engine/logging/logger.hh"
 #include "com/centreon/engine/utils.hh"
+#include "com/centreon/exceptions/msg_fmt.hh"
 #include "common/timeperiods/timeperiod.hh"
 
 using namespace com::centreon::engine;
@@ -144,12 +145,16 @@ void applier::timeperiod::remove_object(ssize_t idx) {
 }
 
 /**
- *  @brief Resolve a time period object.
+ *  @brief Resolve a time period object: check its name and bind its exclusions
+ *  to the live time periods. Both problems are logged and counted before
+ *  throwing, so that a configuration check reports them together.
  *
- *  This method does nothing because a time period object does not rely
- *  on any external object.
+ *  @param[in]     obj The time period configuration.
+ *  @param[in,out] err Warnings and errors counters.
  *
- *  @param[in] obj Unused.
+ *  @throw engine_error if the time period does not exist.
+ *  @throw msg_fmt if an exclusion is not defined or if the name contains
+ *  illegal characters.
  */
 void applier::timeperiod::resolve_object(const configuration::Timeperiod& obj,
                                          error_cnt& err) {
@@ -163,7 +168,9 @@ void applier::timeperiod::resolve_object(const configuration::Timeperiod& obj,
                          << "time period '" << obj.timeperiod_name() << "'";
 
   // The library does not know the forbidden characters of Engine.
-  if (contains_illegal_object_chars(obj.timeperiod_name().c_str())) {
+  const bool illegal_name =
+      contains_illegal_object_chars(obj.timeperiod_name().c_str());
+  if (illegal_name) {
     config_logger->error(
         "Error: The name of time period '{}' contains one or more illegal "
         "characters.",
@@ -171,7 +178,12 @@ void applier::timeperiod::resolve_object(const configuration::Timeperiod& obj,
     ++err.config_errors;
   }
 
-  // Resolve time period.
+  // Throws itself if an exclusion is missing, after counting it.
   it->second->resolve(obj.exclude().data(), engine::timeperiods,
                       err.config_warnings, err.config_errors);
+
+  if (illegal_name)
+    throw com::centreon::exceptions::msg_fmt(
+        "Cannot resolve time period '{}': illegal characters in its name",
+        obj.timeperiod_name());
 }
