@@ -24,7 +24,8 @@
         "vcpkg.json",
         ".version",
         "common",
-        "tests"
+        ".github/docker/centreon-engine",
+        ".github/docker/centreon-broker"
       ]
     },
     "centreon-common": {
@@ -44,7 +45,8 @@
         "gorgone",
         ".version.centreon-gorgone",
         ".version",
-        "perl-libs"
+        "perl-libs",
+        ".github/docker/centreon-gorgone"
       ]
     },
     "centreon-monitoring-agent": {
