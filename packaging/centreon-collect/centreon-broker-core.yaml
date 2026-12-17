@@ -53,6 +53,7 @@ overrides:
       - gnutls >= 3.6.0
       - mariadb-connector-c >= 3.1.10
       - rrdtool
+      - openssl-libs
     conflicts:
       - centreon-broker-storage
       - centreon-broker-core-devel

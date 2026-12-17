@@ -25,10 +25,13 @@ overrides:
   rpm:
     depends:
       - perl-interpreter
+      - libstdc++
+      - openssl-libs
   deb:
     depends:
       - perl
       - libssl1.1 | libssl3
+      - libstdc++6
 
 rpm:
   summary: Centreon Connector Perl provide embedded perl for Centreon-Engine.
