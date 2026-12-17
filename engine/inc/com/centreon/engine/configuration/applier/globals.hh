@@ -21,9 +21,8 @@
 
 #include "common/engine_conf/state_helper.hh"
 
-namespace com::centreon::engine::configuration {
+namespace com::centreon::engine::configuration::applier {
 
-namespace applier {
 /**
  *  @class globals globals.hh
  *  @brief Simple configuration applier for globals class.
@@ -45,8 +44,6 @@ class globals {
   static globals& instance();
   void clear();
 };
-}  // namespace applier
-
-}  // namespace com::centreon::engine::configuration
+}  // namespace com::centreon::engine::configuration::applier
 
 #endif  // !CCE_CONFIGURATION_APPLIER_GLOBALS_HH
