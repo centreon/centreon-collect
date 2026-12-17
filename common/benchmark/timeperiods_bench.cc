@@ -43,7 +43,6 @@
 #include <absl/container/flat_hash_map.h>
 
 #include "com/centreon/common/check_timeperiod.hh"
-#include "com/centreon/common/timeperiod_utils.hh"
 #include "common/engine_conf/timeperiod_helper.hh"
 #include "common/log_v2/log_v2.hh"
 #include "common/timeperiods/timeperiod.hh"

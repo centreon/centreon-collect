@@ -22,7 +22,6 @@
 #include "com/centreon/engine/configuration/applier/globals.hh"
 #include "com/centreon/engine/configuration/applier/timeperiod.hh"
 #include "com/centreon/engine/globals.hh"
-#include "common/engine_conf/message_helper.hh"
 #include "common/engine_conf/timeperiod_helper.hh"
 #include "helper.hh"
 

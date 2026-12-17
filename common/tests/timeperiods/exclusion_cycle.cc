@@ -24,7 +24,6 @@
 
 #include <absl/container/flat_hash_map.h>
 
-#include "common/engine_conf/timeperiod_helper.hh"
 #include "common/timeperiods/timeperiod.hh"
 
 namespace cfg = com::centreon::engine::configuration;
