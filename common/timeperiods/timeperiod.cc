@@ -59,7 +59,7 @@ inline time_t civil_midnight(absl::CivilDay d, const absl::TimeZone& tz) {
 }
 
 // Maps a tm_wday (0 = Sunday) to the corresponding absl::Weekday.
-constexpr absl::Weekday kWeekday[7] = {
+constexpr absl::Weekday k_weekday[7] = {
     absl::Weekday::sunday,    absl::Weekday::monday,   absl::Weekday::tuesday,
     absl::Weekday::wednesday, absl::Weekday::thursday, absl::Weekday::friday,
     absl::Weekday::saturday};
@@ -267,7 +267,7 @@ time_t calculate_time_from_weekday_of_month(int year,
                                             const absl::TimeZone& tz) {
   const int y = year + 1900;
   const int m = month + 1;
-  const absl::Weekday wd = kWeekday[weekday];
+  const absl::Weekday wd = k_weekday[weekday];
 
   // Positive offset (3rd thursday): first occurrence on/after the 1st, then
   // advance whole weeks. No more than 5 weekly occurrences are possible.
@@ -306,6 +306,8 @@ struct time_info {
   time_t midnight;
 };
 
+namespace {
+
 /**
  *  Fill the day of ti.preferred_time in ti from one civil conversion: the date
  *  fields of preftime (year, month, day, week day, year day; time fields at 0)
@@ -314,7 +316,7 @@ struct time_info {
  *  @param[in,out] ti  Time information whose preferred_time is set.
  *  @param[in]     tz  Timezone the day is expressed in.
  */
-static void _set_day(time_info& ti, const absl::TimeZone& tz) {
+void set_day(time_info& ti, const absl::TimeZone& tz) {
   const absl::CivilDay day =
       absl::ToCivilDay(absl::FromTimeT(ti.preferred_time), tz);
   ti.preftime = tm{};
@@ -338,11 +340,11 @@ static void _set_day(time_info& ti, const absl::TimeZone& tz) {
  *
  *  @return True on success, otherwise false.
  */
-static bool _daterange_calendar_date_to_time_t(daterange const& r,
-                                               time_info const& ti,
-                                               time_t& start,
-                                               time_t& end,
-                                               const absl::TimeZone& tz) {
+bool daterange_calendar_date_to_time_t(daterange const& r,
+                                       time_info const& ti,
+                                       time_t& start,
+                                       time_t& end,
+                                       const absl::TimeZone& tz) {
   (void)ti;
 
   // smon/emon are tm_mon (0-based); CivilDay months are 1-based.
@@ -375,11 +377,11 @@ static bool _daterange_calendar_date_to_time_t(daterange const& r,
  *
  *  @return True on success, otherwise false.
  */
-static bool _daterange_month_date_to_time_t(daterange const& r,
-                                            time_info const& ti,
-                                            time_t& start,
-                                            time_t& end,
-                                            const absl::TimeZone& tz) {
+bool daterange_month_date_to_time_t(daterange const& r,
+                                    time_info const& ti,
+                                    time_t& start,
+                                    time_t& end,
+                                    const absl::TimeZone& tz) {
   // End before start ?
   bool end_before_start =
       r.get_smon() > r.get_emon() ||
@@ -414,11 +416,11 @@ static bool _daterange_month_date_to_time_t(daterange const& r,
  *
  *  @return True on success, otherwise false.
  */
-static bool _daterange_month_day_to_time_t(daterange const& r,
-                                           time_info const& ti,
-                                           time_t& start,
-                                           time_t& end,
-                                           const absl::TimeZone& tz) {
+bool daterange_month_day_to_time_t(daterange const& r,
+                                   time_info const& ti,
+                                   time_t& start,
+                                   time_t& end,
+                                   const absl::TimeZone& tz) {
   // Check if there is a month decay between start and end. A negative day
   // counts from the end of the month: compare both days in the current month,
   // so that "day -1 - 2" goes from the last day of a month to the 2nd of the
@@ -506,11 +508,11 @@ static bool _daterange_month_day_to_time_t(daterange const& r,
  *
  *  @return True on success, otherwise false.
  */
-static bool _daterange_month_week_day_to_time_t(daterange const& r,
-                                                time_info const& ti,
-                                                time_t& start,
-                                                time_t& end,
-                                                const absl::TimeZone& tz) {
+bool daterange_month_week_day_to_time_t(daterange const& r,
+                                        time_info const& ti,
+                                        time_t& start,
+                                        time_t& end,
+                                        const absl::TimeZone& tz) {
   // Check if there is a year decay between start and end.
   bool decay = r.get_smon() > r.get_emon();
 
@@ -568,11 +570,11 @@ static bool _daterange_month_week_day_to_time_t(daterange const& r,
  *
  *  @return True on success, otherwise false.
  */
-static bool _daterange_week_day_to_time_t(daterange const& r,
-                                          time_info const& ti,
-                                          time_t& start,
-                                          time_t& end,
-                                          const absl::TimeZone& tz) {
+bool daterange_week_day_to_time_t(daterange const& r,
+                                  time_info const& ti,
+                                  time_t& start,
+                                  time_t& end,
+                                  const absl::TimeZone& tz) {
   // What year/month should we use ?
   int year;
   int month;
@@ -642,20 +644,20 @@ static bool _daterange_week_day_to_time_t(daterange const& r,
  *
  *  @return True on success, otherwise false.
  */
-static bool _daterange_to_time_t(daterange const& r,
-                                 uint32_t type,
-                                 time_info const* ti,
-                                 time_t& start,
-                                 time_t& end,
-                                 const absl::TimeZone& tz) {
+bool daterange_to_time_t(daterange const& r,
+                         uint32_t type,
+                         time_info const* ti,
+                         time_t& start,
+                         time_t& end,
+                         const absl::TimeZone& tz) {
   typedef bool (*pfunc)(daterange const&, time_info const&, time_t&, time_t&,
                         const absl::TimeZone&);
   static pfunc tabfunc[] = {
-      &_daterange_calendar_date_to_time_t,   // 2009-08-11
-      &_daterange_month_date_to_time_t,      // january 1
-      &_daterange_month_day_to_time_t,       // day 3
-      &_daterange_month_week_day_to_time_t,  // thursday 2 april
-      &_daterange_week_day_to_time_t         // wednesday 1
+      &daterange_calendar_date_to_time_t,   // 2009-08-11
+      &daterange_month_date_to_time_t,      // january 1
+      &daterange_month_day_to_time_t,       // day 3
+      &daterange_month_week_day_to_time_t,  // thursday 2 april
+      &daterange_week_day_to_time_t         // wednesday 1
   };
 
   if (type >= sizeof(tabfunc) / sizeof(*tabfunc))
@@ -698,11 +700,11 @@ static bool _daterange_to_time_t(daterange const& r,
  *
  *  @return Earliest midnight, or -1 when the range ends before it.
  */
-static time_t _earliest_midnight_in_daterange(time_t preferred_time,
-                                              const daterange& drange,
-                                              time_t drange_start_time,
-                                              time_t drange_end_time,
-                                              const absl::TimeZone& tz) {
+time_t earliest_midnight_in_daterange(time_t preferred_time,
+                                      const daterange& drange,
+                                      time_t drange_start_time,
+                                      time_t drange_end_time,
+                                      const absl::TimeZone& tz) {
   if (drange_end_time != (time_t)-1 && drange_start_time >= drange_end_time)
     return (time_t)-1;
   if (preferred_time < drange_start_time)
@@ -736,11 +738,11 @@ static time_t _earliest_midnight_in_daterange(time_t preferred_time,
  *  (00:00-00:00, or a range that a DST gap squeezes to one instant) holds no
  *  valid time: as an exception, it makes the whole day invalid.
  */
-static bool _timerange_to_time_t(const timerange& trange,
-                                 struct tm const* midnight,
-                                 time_t& range_start,
-                                 time_t& range_end,
-                                 const absl::TimeZone& tz) {
+bool timerange_to_time_t(const timerange& trange,
+                         struct tm const* midnight,
+                         time_t& range_start,
+                         time_t& range_end,
+                         const absl::TimeZone& tz) {
   // The instant at a seconds-since-midnight offset on `midnight`'s day, built
   // directly in civil time. Like the former mktime path, only the hour and
   // minute of the offset are used (the seconds come from `midnight`), and an
@@ -756,6 +758,8 @@ static bool _timerange_to_time_t(const timerange& trange,
   range_end = at(trange.get_range_end());
   return range_start < range_end;
 }
+
+}  // namespace
 
 /**
  *  See if the specified time falls into a valid time range in this time period.
@@ -833,7 +837,7 @@ time_t timeperiod::get_next_invalid_time(
   // Compute time information for preferred_time.
   time_info ti;
   ti.preferred_time = preferred_time;
-  _set_day(ti, tz);
+  set_day(ti, tz);
 
   time_t earliest_time = (time_t)-1;
 
@@ -849,22 +853,21 @@ time_t timeperiod::get_next_invalid_time(
     for (auto& dr : exceptions[daterange_type]) {
       time_t daterange_start_time = (time_t)-1;
       time_t daterange_end_time = (time_t)-1;
-      if (!_daterange_to_time_t(dr, daterange_type, &ti, daterange_start_time,
-                                daterange_end_time, tz) ||
+      if (!daterange_to_time_t(dr, daterange_type, &ti, daterange_start_time,
+                               daterange_end_time, tz) ||
           (daterange_end_time != (time_t)-1 &&
            preferred_time >= daterange_end_time))
         continue;
       // Only an exception active on the day of preferred_time matters.
-      if (_earliest_midnight_in_daterange(
-              preferred_time, dr, daterange_start_time, daterange_end_time,
-              tz) != ti.midnight)
+      if (earliest_midnight_in_daterange(preferred_time, dr,
+                                         daterange_start_time,
+                                         daterange_end_time, tz) != ti.midnight)
         continue;
       day_overridden = true;
       for (const auto& tr : dr.get_timerange()) {
         time_t range_start = (time_t)-1;
         time_t range_end = (time_t)-1;
-        if (_timerange_to_time_t(tr, &ti.preftime, range_start, range_end,
-                                 tz) &&
+        if (timerange_to_time_t(tr, &ti.preftime, range_start, range_end, tz) &&
             (preferred_time >= range_start) && (preferred_time < range_end)) {
           earliest_time = range_end;
           break;
@@ -881,7 +884,7 @@ time_t timeperiod::get_next_invalid_time(
     for (auto& tr : days[ti.preftime.tm_wday]) {
       time_t range_start = (time_t)-1;
       time_t range_end = (time_t)-1;
-      if (_timerange_to_time_t(tr, &ti.preftime, range_start, range_end, tz) &&
+      if (timerange_to_time_t(tr, &ti.preftime, range_start, range_end, tz) &&
           (preferred_time >= range_start) && (preferred_time < range_end)) {
         earliest_time = range_end;
         break;
@@ -922,6 +925,8 @@ time_t timeperiod::get_next_invalid_time(
   return earliest_time;
 }
 
+namespace {
+
 /**
  *  Get the next valid time from timeranges.
  *
@@ -931,16 +936,15 @@ time_t timeperiod::get_next_invalid_time(
  *
  *  @return The next valid time found within the day.
  */
-static time_t _get_next_valid_time_in_timeranges(
-    time_t preferred_time,
-    const timerange_list& timeranges,
-    const struct tm& midnight,
-    const absl::TimeZone& tz) {
+time_t get_next_valid_time_in_timeranges(time_t preferred_time,
+                                         const timerange_list& timeranges,
+                                         const struct tm& midnight,
+                                         const absl::TimeZone& tz) {
   time_t earliest_time = (time_t)-1;
   for (auto& tr : timeranges) {
     time_t range_start = (time_t)-1;
     time_t range_end = (time_t)-1;
-    if (_timerange_to_time_t(tr, &midnight, range_start, range_end, tz)) {
+    if (timerange_to_time_t(tr, &midnight, range_start, range_end, tz)) {
       // Time range is in the future.
       if (range_start >= preferred_time) {
         if ((earliest_time == (time_t)-1) || (range_start < earliest_time))
@@ -953,6 +957,8 @@ static time_t _get_next_valid_time_in_timeranges(
   }
   return earliest_time;
 }
+
+}  // namespace
 
 /**
  *  Get the next valid time within this time period, at or after
@@ -1017,7 +1023,7 @@ time_t timeperiod::get_next_valid_time(
   for (time_t in_one_year = ti.preferred_time + 366 * 24 * 60 * 60;
        (earliest_time == (time_t)-1) && (ti.preferred_time < in_one_year);) {
     // Compute time information.
-    _set_day(ti, tz);
+    set_day(ti, tz);
 
     // Browse all date range types in precedence order.
     bool skip_this_day = false;
@@ -1042,8 +1048,8 @@ time_t timeperiod::get_next_valid_time(
         // Get next range limits and check that we are within bounds.
         time_t daterange_start_time = (time_t)-1;
         time_t daterange_end_time = (time_t)-1;
-        if (!_daterange_to_time_t(dr, daterange_type, &ti, daterange_start_time,
-                                  daterange_end_time, tz)) {
+        if (!daterange_to_time_t(dr, daterange_type, &ti, daterange_start_time,
+                                 daterange_end_time, tz)) {
           one_range_over = true;
           continue;
         }
@@ -1055,7 +1061,7 @@ time_t timeperiod::get_next_valid_time(
           // Only test today. An higher precedence exception might have
           // been skipped because it was not valid on the current day
           // but could be valid tomorrow.
-          time_t potential_time = _get_next_valid_time_in_timeranges(
+          time_t potential_time = get_next_valid_time_in_timeranges(
               ti.preferred_time, dr.get_timerange(), ti.preftime, tz);
 
           // Potential time found.
@@ -1091,7 +1097,7 @@ time_t timeperiod::get_next_valid_time(
       // Try the weekly schedule only if no valid time was found in
       // exceptions for this day.
       if (earliest_time == (time_t)-1) {
-        time_t potential_time = _get_next_valid_time_in_timeranges(
+        time_t potential_time = get_next_valid_time_in_timeranges(
             ti.preferred_time, this->days[ti.preftime.tm_wday], ti.preftime,
             tz);
         if ((potential_time != (time_t)-1) &&
