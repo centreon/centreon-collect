@@ -566,18 +566,6 @@ static std::ostream& operator<<(
 }
 
 static bool operator==(
-    const std::set<std::string>& excl1,
-    const std::unordered_multimap<
-        std::string,
-        com::centreon::common::timeperiods::timeperiod*>& excl2) {
-  if (excl1.size() != excl2.size()) {
-    std::cerr << "Exclude arrays have not the same size." << std::endl;
-    return false;
-  }
-  return true;
-}
-
-static bool operator==(
     const std::array<std::list<configuration::Timerange>, 7>& timerange1,
     const std::array<std::list<com::centreon::common::timeperiods::timerange>,
                      7>& timerange2) {
@@ -840,10 +828,10 @@ bool time_period_comparator::is_result_equal() const {
     return false;
   }
 
-  if (!(_exclude == _result->get_exclusions())) {
-    std::cerr << "exception exclude" << std::endl;
-    std::cerr << "_exclude=" << _exclude << std::endl;
-    std::cerr << "_conf_tp.exclude=" << _conf_tp.exclude() << std::endl;
+  // The exclusions are only linked by resolve_object(): add_object() leaves
+  // none. Their names are checked against the configuration by is_equal().
+  if (!_result->get_exclusions().empty()) {
+    std::cerr << "exclusions set before resolve" << std::endl;
     return false;
   }
 

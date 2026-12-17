@@ -144,6 +144,12 @@ extern uint32_t instance_heartbeat_interval;
 extern std::unique_ptr<com::centreon::common::crypto::aes256>
     credentials_decrypt;
 
+/* Timeperiods by name, as Engine identifies them. */
+typedef absl::flat_hash_map<
+    std::string,
+    std::shared_ptr<com::centreon::common::timeperiods::timeperiod>>
+    timeperiod_map;
+
 namespace com::centreon::engine {
 /* Live timeperiods, keyed by name. Only the timeperiod applier inserts into or
  * erases from it. */

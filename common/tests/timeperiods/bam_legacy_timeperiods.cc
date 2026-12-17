@@ -39,6 +39,7 @@
 #include <string>
 #include <vector>
 
+#include "absl/container/flat_hash_map.h"
 #include "absl/strings/ascii.h"
 #include "common/engine_conf/timeperiod_helper.hh"
 #include "common/timeperiods/timeperiod.hh"
@@ -48,9 +49,9 @@ using com::centreon::common::timeperiods::timeperiod;
 
 namespace {
 
-std::string trim(std::string_view s) {
-  return std::string{absl::StripAsciiWhitespace(s)};
-}
+/* The fixtures name their timeperiods, as Engine does. */
+using timeperiod_map =
+    absl::flat_hash_map<std::string, std::shared_ptr<timeperiod>>;
 
 /* IANA zone from a name optionally prefixed by ':' (the TZ-env form used in the
  * fixtures, e.g. ":Europe/Paris"). Empty → the process local zone (the test
@@ -58,7 +59,7 @@ std::string trim(std::string_view s) {
 absl::TimeZone load_zone(std::string name) {
   if (!name.empty() && name.front() == ':')
     name.erase(0, 1);
-  name = trim(name);
+  absl::StripAsciiWhitespace(&name);
   if (name.empty())
     return absl::LocalTimeZone();
   absl::TimeZone tz;
@@ -79,8 +80,9 @@ bool parse_time(const std::string& value, time_t& out) {
     tz = load_zone(value.substr(zpos + 1));
   }
   int y = 0, mo = 0, d = 0, h = 0, mi = 0, s = 0;
-  if (sscanf(trim(dt).c_str(), "%4d-%2d-%2d %2d:%2d:%2d", &y, &mo, &d, &h, &mi,
-             &s) != 6)
+  absl::StripAsciiWhitespace(&dt);
+  if (sscanf(dt.c_str(), "%4d-%2d-%2d %2d:%2d:%2d", &y, &mo, &d, &h, &mi, &s) !=
+      6)
     return false;
   out = absl::ToTimeT(tz.At(absl::CivilSecond(y, mo, d, h, mi, s)).pre);
   return true;
@@ -117,16 +119,18 @@ bool parse_fixture(const std::string& path, fixture& out) {
   if (!in.is_open())
     return false;
   block cur;
-  std::string raw;
-  while (std::getline(in, raw)) {
-    std::string line = trim(raw);
+  std::string line;
+  while (std::getline(in, line)) {
+    absl::StripAsciiWhitespace(&line);
     if (line.empty() || line[0] == '#')
       continue;
     size_t eq = line.find('=');
     if (eq == std::string::npos)
       return false;
-    std::string key = trim(line.substr(0, eq));
-    std::string value = trim(line.substr(eq + 1));
+    std::string_view key =
+        absl::StripAsciiWhitespace(std::string_view(line).substr(0, eq));
+    std::string value(
+        absl::StripAsciiWhitespace(std::string_view(line).substr(eq + 1)));
 
     if (key == "preferred_time") {
       if (!parse_time(value, out.preferred_time))
@@ -143,16 +147,19 @@ bool parse_fixture(const std::string& path, fixture& out) {
       int idx = weekday_index(day);
       if (idx < 0)
         continue;  // broker silently ignores a non-weekday first token.
-      std::string range =
-          (sp == std::string::npos) ? "" : trim(value.substr(sp));
+      std::string_view range =
+          (sp == std::string::npos)
+              ? std::string_view()
+              : absl::StripAsciiWhitespace(std::string_view(value).substr(sp));
       if (!cfg::add_timeperiod_directive(cur.tp, day, range))
         return false;
     } else if (key == "speday") {
       size_t sp = value.find_first_of(" \t");
       if (sp == std::string::npos)
         return false;
-      if (!cfg::add_timeperiod_directive(cur.tp, value.substr(0, sp),
-                                         trim(value.substr(sp))))
+      if (!cfg::add_timeperiod_directive(
+              cur.tp, value.substr(0, sp),
+              absl::StripAsciiWhitespace(std::string_view(value).substr(sp))))
         return false;
     } else if (key == "exclusion") {
       cur.tp.mutable_exclude()->add_data(value);
@@ -182,8 +189,8 @@ void check_fixture(const std::string& path) {
     all[tp->get_name()] = tp;
   }
   uint32_t w = 0, e = 0;
-  for (auto& [name, tp] : all)
-    tp->resolve(all, w, e);
+  for (const block& b : fx.blocks)
+    all[b.tp.timeperiod_name()]->resolve(b.tp.exclude().data(), all, w, e);
 
   // The "main" timeperiod is the last block; evaluate from max(preferred,
   // current) like broker's checkPeriod. notif=true reproduces broker's "return

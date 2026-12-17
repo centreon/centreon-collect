@@ -55,14 +55,14 @@ constexpr std::array<std::string_view, 7> weekdays{
     "sunday",   "monday", "tuesday", "wednesday",
     "thursday", "friday", "saturday"};
 
-/* Starts the configuration of the timeperiod id. Its name is the id, unique in
- * mod_bam_reporting_timeperiods (the name column is not): exclusions are
- * resolved on it. The name of the table is kept as alias. */
+/* Starts the configuration of the timeperiod id. BAM identifies its
+ * timeperiods by id (exclusions included), the name is only displayed: the id
+ * stands for it when the table has none, as the library needs one. */
 cfg::Timeperiod new_timeperiod_proto(uint32_t id, const std::string& name) {
   cfg::Timeperiod proto;
-  std::string key = std::to_string(id);
-  proto.set_alias(name.empty() ? key : name);
-  proto.set_timeperiod_name(std::move(key));
+  std::string display = name.empty() ? fmt::to_string(id) : name;
+  proto.set_alias(display);
+  proto.set_timeperiod_name(std::move(display));
   return proto;
 }
 
@@ -423,9 +423,11 @@ void reporting_stream::_load_timeperiods() {
   _timeperiods.clear();
 
   // The shared library builds a timeperiod from a single configuration
-  // protobuf, so accumulate one proto per id across the three queries (weekly
-  // schedule, exceptions, exclusions) and build them all at the end.
+  // protobuf, so accumulate one proto per id across the two queries (weekly
+  // schedule, exceptions) and build them all at the end. Exclusions are kept
+  // apart, by id, and resolved once every timeperiod is built.
   absl::btree_map<uint32_t, cfg::Timeperiod> protos;
+  absl::btree_map<uint32_t, std::vector<uint32_t>> exclusions;
 
   // Load timeperiods (weekly schedule).
   {
@@ -480,8 +482,7 @@ void reporting_stream::_load_timeperiods() {
     }
   }
 
-  // Load exclusions (the shared library resolves them by name, here the id
-  // of the excluded timeperiod).
+  // Load exclusions.
   {
     std::string query(
         "SELECT timeperiod_id, excluded_timeperiod_id"
@@ -503,35 +504,33 @@ void reporting_stream::_load_timeperiods() {
               "timeperiod {}: at least one timeperiod does not exist",
               excluded_id, id);
         else
-          found->second.mutable_exclude()->add_data(
-              std::to_string(excluded_id));
+          exclusions[id].push_back(excluded_id);
       }
     } catch (std::exception const& e) {
       throw msg_fmt("BAM-BI: could not load exclusions from DB: {} ", e.what());
     }
   }
 
-  // Build the shared-library timeperiods, then resolve exclusions by name (the
-  // id). A timeperiod that cannot be built is skipped, and an exclusion of it
-  // is ignored by the timeperiods excluding it.
-  ::timeperiod_map by_name;
+  // Build the shared-library timeperiods, then resolve their exclusions by id.
+  // A timeperiod that cannot be built is skipped, and an exclusion of it is
+  // ignored by the timeperiods excluding it.
   for (auto& [id, proto] : protos) {
-    auto tp = build_timeperiod(id, proto, _logger);
-    if (!tp)
-      continue;
-    _timeperiods.add_timeperiod(id, tp);
-    by_name[tp->get_name()] = tp;
+    if (auto tp = build_timeperiod(id, proto, _logger))
+      _timeperiods.add_timeperiod(id, std::move(tp));
   }
   uint32_t warnings = 0, errors = 0;
-  for (auto& [name, tp] : by_name) {
+  for (auto& [id, excluded] : exclusions) {
+    timeperiod_ptr tp = _timeperiods.get_timeperiod(id);
+    if (!tp)
+      continue;
     try {
-      tp->resolve(by_name, warnings, errors);
+      tp->resolve(excluded, _timeperiods.get_timeperiods(), warnings, errors);
     } catch (const std::exception& e) {
       SPDLOG_LOGGER_ERROR(
           _logger,
           "BAM-BI: timeperiod {} ('{}'): an exclusion could not "
           "be resolved, it is ignored: {}",
-          name, tp->get_alias(), e.what());
+          id, tp->get_name(), e.what());
     }
   }
 
@@ -771,7 +770,7 @@ struct dimension_kpi_binder {
       else if (!dk.meta_service_name.empty())
         kpi_name = dk.meta_service_name;
       std::string sz_kpi_ba_id =
-          dk.kpi_ba_id ? std::to_string(dk.kpi_ba_id) : "NULL";
+          dk.kpi_ba_id ? fmt::to_string(dk.kpi_ba_id) : "NULL";
       SPDLOG_LOGGER_DEBUG(logger,
                           "BAM-BI: processing declaration of KPI {} ('{}')",
                           dk.kpi_id, kpi_name);
@@ -827,7 +826,7 @@ struct dimension_kpi_binder {
       else if (!dk.meta_service_name().empty())
         kpi_name = dk.meta_service_name();
       std::string sz_kpi_ba_id =
-          dk.kpi_ba_id() ? std::to_string(dk.kpi_ba_id()) : "NULL";
+          dk.kpi_ba_id() ? fmt::to_string(dk.kpi_ba_id()) : "NULL";
       SPDLOG_LOGGER_DEBUG(logger,
                           "BAM-BI: processing declaration of KPI {} ('{}')",
                           dk.kpi_id(), kpi_name);
@@ -922,7 +921,7 @@ struct kpi_event_update_binder {
       const KpiEvent& ke =
           std::static_pointer_cast<bam::pb_kpi_event const>(event)->obj();
       std::string sz_ke_time =
-          ke.end_time() <= 0 ? "NULL" : std::to_string(ke.end_time());
+          ke.end_time() <= 0 ? "NULL" : fmt::to_string(ke.end_time());
       return fmt::format("({},{},{},{},{},{})", sz_ke_time, int(ke.status()),
                          int(ke.in_downtime()), ke.impact_level(), ke.kpi_id(),
                          ke.start_time());
