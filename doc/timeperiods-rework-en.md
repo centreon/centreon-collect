@@ -63,7 +63,7 @@ All three options require writing the recurrence engine ourselves; they differ b
 
 - `timeperiod`: the value class and recurrence engine;
 - `daterange`, `timerange`: exceptions and time ranges;
-- `timezone`: `string_to_timezone()`, which turns a time zone directive (`:Europe/Paris`, `Europe/Paris`) into an `absl::TimeZone`, and `local_timezone()`, the daemon's local time zone, resolved once.
+- `timezone`: `string_to_timezone()`, which turns a time zone directive (`:Europe/Paris`, `Europe/Paris`) into an `absl::TimeZone` (`std::nullopt` for a name that cannot be loaded, the caller reports it and falls back to the local zone), and `local_timezone()`, the daemon's local time zone, resolved once.
 
 The library does not index the timeperiods: each consumer stores them under its own key.
 
@@ -81,7 +81,7 @@ A `timeperiod` is built from the `engine_conf` protobuf message `Timeperiod`. Th
 
 ## 6. Consumers
 
-- **`Engine`**: the collection is `engine::timeperiods` (`timeperiod_map`, by name, both declared in `globals.hh`). Only the timeperiod applier adds or removes elements. Hosts, services, contacts and escalations keep pointers to these objects and pass their time zone to each computation (`string_to_timezone(get_timezone())`).
+- **`Engine`**: the collection is `engine::timeperiods` (`timeperiod_map`, by name, both declared in `globals.hh`). Only the timeperiod applier adds or removes elements. Hosts, services, contacts and escalations keep pointers to these objects and pass their time zone to each computation. Hosts, services and contacts load it once, when it is set (`get_resolved_timezone()`), and keep the configured string for macros and Broker.
 - **BAM**: `reporting_stream` builds its timeperiods from the reporting tables (events `dimension_timeperiod`, `dimension_timeperiod_exception`, `dimension_timeperiod_exclusion`). The database text is converted to protobuf by `add_timeperiod_directive`. Timeperiods are stored by id (`bam::timeperiod_map`), and their exclusions, read as ids, are resolved against it. The name is only displayed; the id stands for it when the table gives none. An unreadable directive or a timeperiod that cannot be built is logged and dropped without stopping the module. `20-bam.so` links `timeperiods`.
 - **The agent** keeps `common/timeperiod_utils` (see §10).
 
