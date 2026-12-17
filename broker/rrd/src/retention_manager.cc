@@ -18,6 +18,12 @@
 
 #include "com/centreon/broker/rrd/retention_manager.hh"
 
+#include "bbdo/storage.pb.h"
+#include "rrd_retention.pb.h"
+
+#include "com/centreon/exceptions/msg_fmt.hh"
+#include "common/log_v2/log_v2.hh"
+
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -33,11 +39,6 @@
 #include <google/protobuf/io/coded_stream.h>
 #include <google/protobuf/io/zero_copy_stream_impl.h>
 #include <google/protobuf/wire_format_lite.h>
-
-#include "bbdo/storage.pb.h"
-#include "com/centreon/exceptions/msg_fmt.hh"
-#include "common/log_v2/log_v2.hh"
-#include "rrd_retention.pb.h"
 
 namespace com::centreon::broker::rrd {
 

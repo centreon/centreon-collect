@@ -18,20 +18,22 @@
 
 #include "com/centreon/broker/rrd/retention_manager.hh"
 
-#include <gtest/gtest.h>
+#include "com/centreon/broker/rrd/lib.hh"
+#include "test_rrd_files.hh"
+
+#include "bbdo/storage.pb.h"
+
+#include "com/centreon/exceptions/msg_fmt.hh"
+
 #include <unistd.h>
 
 #include <atomic>
 #include <fstream>
 #include <thread>
 
-#include "bbdo/storage.pb.h"
-#include "com/centreon/broker/rrd/lib.hh"
-#include "com/centreon/exceptions/msg_fmt.hh"
-#include "test_rrd_files.hh"
-
 #include <absl/cleanup/cleanup.h>
 #include <absl/synchronization/notification.h>
+#include <gtest/gtest.h>
 
 using namespace com::centreon::broker;
 using namespace com::centreon::broker::rrd;

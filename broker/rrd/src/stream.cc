@@ -18,23 +18,25 @@
 
 #include "com/centreon/broker/rrd/stream.hh"
 
-#include <absl/container/btree_set.h>
-#include <absl/strings/str_join.h>
-#include <fmt/format.h>
-#include <fmt/ranges.h>
-#include <fmt/std.h>
-
-#include <iterator>
-
-#include "bbdo/storage/metric.hh"
-#include "bbdo/storage/remove_graph.hh"
-#include "bbdo/storage/status.hh"
 #include "com/centreon/broker/bbdo2_to_bbdo3.hh"
 #include "com/centreon/broker/exceptions/shutdown.hh"
 #include "com/centreon/broker/rrd/exceptions/open.hh"
 #include "com/centreon/broker/rrd/exceptions/update.hh"
 #include "com/centreon/broker/rrd/internal.hh"
+
+#include "bbdo/storage/metric.hh"
+#include "bbdo/storage/remove_graph.hh"
+#include "bbdo/storage/status.hh"
+
 #include "com/centreon/common/pool.hh"
+
+#include <iterator>
+
+#include <absl/container/btree_set.h>
+#include <absl/strings/str_join.h>
+#include <fmt/format.h>
+#include <fmt/ranges.h>
+#include <fmt/std.h>
 
 namespace com::centreon::broker::rrd {
 

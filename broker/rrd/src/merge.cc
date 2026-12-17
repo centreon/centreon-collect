@@ -18,13 +18,13 @@
 
 #include "com/centreon/broker/rrd/merge.hh"
 
+#include "com/centreon/broker/rrd/exceptions/update.hh"
+#include "com/centreon/broker/rrd/lib.hh"
+
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <absl/cleanup/cleanup.h>
-
-#include "com/centreon/broker/rrd/exceptions/update.hh"
-#include "com/centreon/broker/rrd/lib.hh"
 
 namespace com::centreon::broker::rrd {
 

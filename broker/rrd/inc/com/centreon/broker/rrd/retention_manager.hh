@@ -19,16 +19,16 @@
 #ifndef CCB_RRD_RETENTION_MANAGER_HH
 #define CCB_RRD_RETENTION_MANAGER_HH
 
-#include <absl/container/flat_hash_set.h>
-#include <absl/synchronization/mutex.h>
-#include <boost/asio.hpp>
-#include <nlohmann/json.hpp>
+#include "com/centreon/broker/rrd/merge.hh"
 
 #include <atomic>
 #include <chrono>
 #include <deque>
 
-#include "com/centreon/broker/rrd/merge.hh"
+#include <absl/container/flat_hash_set.h>
+#include <absl/synchronization/mutex.h>
+#include <boost/asio.hpp>
+#include <nlohmann/json.hpp>
 
 namespace com::centreon::broker::rrd {
 
