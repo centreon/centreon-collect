@@ -450,7 +450,7 @@ The constructor of the `retention_manager` goes through `metrics_path` and `stat
 
 - the `*.rrd.tmp` and `*.rrd.to_merge` left by an interrupted merge are removed (INFO);
 - each `<id>.prot` becomes an empty buffer in memory, marked "on disk", **without loading its points**: `read_header()` goes through the field tags with a `CodedInputStream`, reads `interval`, reads only the length of the packed field of the values and skips it. The number of points follows: 8 bytes per value of a metric, 1 byte per state of a status. The start time thus does not depend on the volume of the buffers, and the memory stays bounded even after a backlog of several gigabytes;
-- an unreadable or truncated file is removed with an ERROR giving its path, its size, and the graph to rebuild (see § 7.4);
+- a file whose content can't be decoded (truncated, corrupted) is removed with an ERROR giving its path, its size, and the graph to rebuild (see § 7.4); a file that can't be opened is kept with an ERROR, and ignored until the next start;
 - the last activity of a buffer read back is the start time: it is not declared "end of episode" at once, since a stop often happens in the middle of a backlog, which the muxer and the pollers resume afterwards.
 
 The `rrd_len` and the type of a buffer read back are known only at the merge, when the file is read in full.
@@ -638,7 +638,7 @@ If the buffer was removed before the merge started, the merge does nothing. If i
 
 ### 9.5 Failures
 
-Possible causes: corrupted RRD file, permissions, full disk, failed rrdcached `FLUSH`. A failing buffer is never given up: its retry delay starts at 120 s (`retry_delay`) and doubles at each consecutive failure up to 3600 s (`max_retry_delay`): 120, 240, 480, 960, 1920, then 3600 s. It is reset after a success. The buffer thus resumes by itself when the cause disappears; a corrupted file costs only one attempt per hour, until the rebuild that removes it. The memory points of a failed merge are appended at once to the `.prot` file, after those of the disk, which stayed there: a crash before the next merge does not lose them, and a failing buffer no longer takes memory. If this write fails too (full disk), they stay in memory. New late points keep going to the buffer, bounded by the memory budget. A `.prot` file unreadable at merge time is removed with an ERROR, and the merge goes on with the points in memory.
+Possible causes: corrupted RRD file, permissions, full disk, failed rrdcached `FLUSH`. A failing buffer is never given up: its retry delay starts at 120 s (`retry_delay`) and doubles at each consecutive failure up to 3600 s (`max_retry_delay`): 120, 240, 480, 960, 1920, then 3600 s. It is reset after a success. The buffer thus resumes by itself when the cause disappears; a corrupted file costs only one attempt per hour, until the rebuild that removes it. The memory points of a failed merge are appended at once to the `.prot` file, after those of the disk, which stayed there: a crash before the next merge does not lose them, and a failing buffer no longer takes memory. If this write fails too (full disk), they stay in memory. New late points keep going to the buffer, bounded by the memory budget. A `.prot` file whose content can't be decoded at merge time is removed with an ERROR, and the merge goes on with the points in memory. A `.prot` file that can't be opened (too many open files, permissions) is kept: the merge fails and is retried like any other.
 
 ## 10. Concurrency
 
@@ -672,7 +672,8 @@ Logger `rrd`.
 | INFO | `RRD: all the retention buffers can be merged again` | End of the failures |
 | INFO | `RRD: … retention buffers found on disk` / `RRD: … retention buffers written to disk` | Start, stop |
 | INFO | `RRD: removing '…' left by an interrupted merge` | Start |
-| ERROR | `RRD: retention buffer '…' (… bytes) is unreadable, it is removed: …` | Unreadable `.prot` file; the message names the graph to rebuild |
+| ERROR | `RRD: retention buffer '…' (… bytes) is unreadable, it is removed: …` | `.prot` file whose content can't be decoded; the message names the graph to rebuild |
+| ERROR | `RRD: cannot open retention buffer '…': …, it is ignored until the next start` | `.prot` file that can't be opened at start; it is kept |
 | ERROR | `RRD: … retention buffers (… points) could not be written to disk, …` | Stop: buffers not written (full disk, permissions), points to recover with a rebuild |
 | ERROR | `RRD: could not open/stat/write/truncate retention buffer '…'` | Failed write of a `.prot` |
 | DEBUG | `RRD: memory limit of the retention reached, … buffers written to disk, … bytes left in memory` | Memory budget exceeded |

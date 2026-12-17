@@ -19,11 +19,13 @@
 #include "com/centreon/broker/rrd/retention_manager.hh"
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <fstream>
 
 #include "bbdo/storage.pb.h"
 #include "com/centreon/broker/rrd/lib.hh"
+#include "com/centreon/exceptions/msg_fmt.hh"
 #include "test_rrd_files.hh"
 
 using namespace com::centreon::broker;
@@ -193,6 +195,32 @@ TEST_F(rrd_retention_manager_test, truncated_buffer_file_removed) {
   auto m = _manager();
   ASSERT_EQ(m->buffer_points({1, false}), 0u);
   ASSERT_FALSE(std::filesystem::exists(path));
+}
+
+// A buffer file that can't be opened is not corrupted: it is kept, ignored
+// while it can't be read, and found again once it can.
+TEST_F(rrd_retention_manager_test, unopenable_buffer_file_kept) {
+  if (::geteuid() == 0)
+    GTEST_SKIP() << "root ignores the permissions of the files";
+  {
+    auto m = _manager();
+    for (uint64_t i = 0; i < 3; ++i)
+      m->add({1, false}, gauge, {t0 + i * 60, 1.5}, 0);
+  }
+  auto path = _metrics.path() / "1.prot";
+  std::filesystem::permissions(path, std::filesystem::perms::none);
+  ASSERT_THROW(retention_manager::read_header(path, false),
+               com::centreon::exceptions::msg_fmt);
+  {
+    auto m = _manager();
+    ASSERT_EQ(m->buffer_points({1, false}), 0u);
+  }
+  ASSERT_TRUE(std::filesystem::exists(path));
+
+  std::filesystem::permissions(path, std::filesystem::perms::owner_read |
+                                         std::filesystem::perms::owner_write);
+  auto m = _manager();
+  ASSERT_EQ(m->buffer_points({1, false}), 3u);
 }
 
 /* Files left by an interrupted merge are removed at start. */

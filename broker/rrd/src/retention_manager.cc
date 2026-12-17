@@ -21,6 +21,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cstring>
 #include <fstream>
 #include <limits>
 
@@ -34,12 +35,14 @@
 #include <google/protobuf/wire_format_lite.h>
 
 #include "bbdo/storage.pb.h"
+#include "com/centreon/exceptions/msg_fmt.hh"
 #include "common/log_v2/log_v2.hh"
 #include "rrd_retention.pb.h"
 
 namespace com::centreon::broker::rrd {
 
-using log_v2 = com::centreon::common::log_v2::log_v2;
+using com::centreon::common::log_v2::log_v2;
+using com::centreon::exceptions::msg_fmt;
 using google::protobuf::internal::WireFormatLite;
 
 namespace {
@@ -224,17 +227,22 @@ void retention_manager::_erase(absl::flat_hash_map<key, buffer>::iterator it) {
  * @param is_status True for a status buffer.
  *
  * @return The interval of the metric (the last one present) and the number of
- * points, nothing if the file can't be read or is not a buffer file.
+ * points, nothing if the content of the file is not a buffer file.
+ * @throw msg_fmt if the file can't be opened or its size read.
  */
 std::optional<retention_manager::buffer_header> retention_manager::read_header(
     const std::filesystem::path& path,
     bool is_status) {
   int fd = ::open(path.c_str(), O_RDONLY);
   if (fd < 0)
-    return std::nullopt;
+    throw msg_fmt("RRD: cannot open retention buffer '{}': {}", path.string(),
+                  std::strerror(errno));
   absl::Cleanup closer = [fd] { ::close(fd); };
   struct stat st;
-  if (::fstat(fd, &st) || st.st_size > std::numeric_limits<int>::max())
+  if (::fstat(fd, &st))
+    throw msg_fmt("RRD: cannot read the size of retention buffer '{}': {}",
+                  path.string(), std::strerror(errno));
+  if (st.st_size > std::numeric_limits<int>::max())
     return std::nullopt;
   google::protobuf::io::FileInputStream file(fd);
   google::protobuf::io::CodedInputStream input(&file);
@@ -302,7 +310,15 @@ void retention_manager::_load() {
       uint64_t id;
       if (!absl::SimpleAtoi(path.stem().string(), &id))
         continue;
-      std::optional<buffer_header> header = read_header(path, is_status);
+      std::optional<buffer_header> header;
+      try {
+        header = read_header(path, is_status);
+      } catch (const std::exception& e) {
+        // The file is kept: it is found again at the next start.
+        SPDLOG_LOGGER_ERROR(_logger, "{}, it is ignored until the next start",
+                            e.what());
+        continue;
+      }
       if (!header) {
         std::error_code size_ec;
         auto size = std::filesystem::file_size(path, size_ec);
@@ -601,56 +617,68 @@ bool retention_manager::_append_to_disk(
 }
 
 /**
- * @brief Read the points of the buffer file of a metric or status. An
- * unreadable file is removed.
+ * @brief Read the points of the buffer file of a metric or status. A file
+ * whose content can't be decoded is removed; a file that can't be opened is
+ * kept, so that its points are read again at the next try.
  *
- * @return The content of the file, nothing if it can't be read.
+ * @param k The metric or status of the buffer.
+ *
+ * @return The content of the file, nothing if there is no file or if its
+ * content can't be decoded.
+ * @throw msg_fmt if the file exists but can't be opened or its size read.
  */
 std::optional<retention_manager::disk_buffer> retention_manager::_read_disk(
     const key& k) {
   std::filesystem::path path = _buffer_path(k);
   std::error_code ec;
   auto size = std::filesystem::file_size(path, ec);
+  if (ec) {
+    if (ec == std::errc::no_such_file_or_directory)
+      return std::nullopt;
+    throw msg_fmt("RRD: cannot read the size of retention buffer '{}': {}",
+                  path.string(), ec.message());
+  }
+  std::ifstream in(path, std::ios::binary);
+  if (!in)
+    throw msg_fmt("RRD: cannot open retention buffer '{}': {}", path.string(),
+                  std::strerror(errno));
+
   disk_buffer retval;
   bool ok = false;
-  if (!ec) {
-    std::ifstream in(path, std::ios::binary);
-    if (k.is_status) {
-      StatusRetentionBatch batch;
-      if (in && batch.ParseFromIstream(&in) &&
-          batch.times_size() == batch.states_size()) {
-        retval.params.interval = batch.interval();
-        retval.params.rrd_len = batch.rrd_len();
-        retval.points.reserve(batch.times_size());
-        for (int i = 0; i < batch.times_size(); ++i)
-          retval.points.push_back(
-              {batch.times(i), static_cast<double>(batch.states(i))});
-        ok = true;
-      }
-    } else {
-      MetricRetentionBatch batch;
-      if (in && batch.ParseFromIstream(&in) &&
-          batch.times_size() == batch.values_size()) {
-        retval.params.interval = batch.interval();
-        retval.params.rrd_len = batch.rrd_len();
-        retval.params.value_type =
-            static_cast<Metric_ValueType>(batch.value_type());
-        retval.points.reserve(batch.times_size());
-        for (int i = 0; i < batch.times_size(); ++i)
-          retval.points.push_back({batch.times(i), batch.values(i)});
-        if (batch.has_primer_time() && batch.has_primer_value())
-          retval.primer =
-              retention_point{batch.primer_time(), batch.primer_value()};
-        ok = true;
-      }
+  if (k.is_status) {
+    StatusRetentionBatch batch;
+    if (batch.ParseFromIstream(&in) &&
+        batch.times_size() == batch.states_size()) {
+      retval.params.interval = batch.interval();
+      retval.params.rrd_len = batch.rrd_len();
+      retval.points.reserve(batch.times_size());
+      for (int i = 0; i < batch.times_size(); ++i)
+        retval.points.push_back(
+            {batch.times(i), static_cast<double>(batch.states(i))});
+      ok = true;
+    }
+  } else {
+    MetricRetentionBatch batch;
+    if (batch.ParseFromIstream(&in) &&
+        batch.times_size() == batch.values_size()) {
+      retval.params.interval = batch.interval();
+      retval.params.rrd_len = batch.rrd_len();
+      retval.params.value_type =
+          static_cast<Metric_ValueType>(batch.value_type());
+      retval.points.reserve(batch.times_size());
+      for (int i = 0; i < batch.times_size(); ++i)
+        retval.points.push_back({batch.times(i), batch.values(i)});
+      if (batch.has_primer_time() && batch.has_primer_value())
+        retval.primer =
+            retention_point{batch.primer_time(), batch.primer_value()};
+      ok = true;
     }
   }
   if (!ok) {
-    SPDLOG_LOGGER_ERROR(
-        _logger,
-        "RRD: retention buffer '{}' ({} bytes) is unreadable, it is "
-        "removed: {}",
-        path.string(), ec ? 0 : size, _rebuild_hint(k));
+    SPDLOG_LOGGER_ERROR(_logger,
+                        "RRD: retention buffer '{}' ({} bytes) is unreadable, "
+                        "it is removed: {}",
+                        path.string(), size, _rebuild_hint(k));
     std::filesystem::remove(path, ec);
     return std::nullopt;
   }

@@ -450,7 +450,7 @@ Le constructeur du `retention_manager` parcourt `metrics_path` et `status_path` 
 
 - les `*.rrd.tmp` et `*.rrd.to_merge` laissés par une fusion interrompue sont supprimés (INFO) ;
 - chaque `<id>.prot` devient un buffer vide en mémoire, marqué « sur disque », **sans que ses points soient chargés** : `read_header()` parcourt les étiquettes de champ avec un `CodedInputStream`, lit `interval`, lit seulement la longueur du champ packed des valeurs puis la saute. Le nombre de points s'en déduit : 8 octets par valeur d'une métrique, 1 octet par état d'un statut. Le temps de démarrage ne dépend donc pas du volume des buffers, et la mémoire reste bornée même après un arriéré de plusieurs gigaoctets ;
-- un fichier illisible ou tronqué est supprimé avec une ERROR qui donne son chemin, sa taille, et le graphe à reconstruire (voir § 7.4) ;
+- un fichier dont le contenu ne se décode pas (tronqué, corrompu) est supprimé avec une ERROR qui donne son chemin, sa taille, et le graphe à reconstruire (voir § 7.4) ; un fichier qui ne s'ouvre pas est gardé avec une ERROR, et ignoré jusqu'au prochain démarrage ;
 - la dernière activité d'un buffer relu vaut l'heure du démarrage : il n'est pas déclaré « fin d'épisode » d'office, car un arrêt survient souvent en plein arriéré, que le muxer et les pollers reprennent ensuite.
 
 `rrd_len` et le type d'un buffer relu ne sont connus qu'à la fusion, quand le fichier est lu en entier.
@@ -638,7 +638,7 @@ Si le buffer a été supprimé avant que la fusion commence, la fusion ne fait r
 
 ### 9.5 Échecs
 
-Causes possibles : fichier RRD corrompu, droits, disque plein, `FLUSH` rrdcached en échec. Un buffer en échec n'est jamais abandonné : son délai de réessai part de 120 s (`retry_delay`) et double à chaque échec consécutif jusqu'à 3600 s (`max_retry_delay`) : 120, 240, 480, 960, 1920, puis 3600 s. Il revient à zéro après un succès. Le buffer reprend donc seul quand la cause disparaît ; un fichier corrompu ne coûte qu'une tentative par heure, jusqu'au rebuild qui le supprime. Les points de mémoire d'une fusion en échec sont ajoutés tout de suite au fichier `.prot`, à la suite de ceux du disque, qui y sont restés : un plantage avant la fusion suivante ne les perd pas, et un buffer en échec n'occupe plus de mémoire. Si cette écriture échoue aussi (disque plein), ils restent en mémoire. Les nouveaux points en retard continuent d'aller au buffer, borné par le budget mémoire. Un fichier `.prot` illisible au moment de la fusion est supprimé avec une ERROR, et la fusion continue avec les points de la mémoire.
+Causes possibles : fichier RRD corrompu, droits, disque plein, `FLUSH` rrdcached en échec. Un buffer en échec n'est jamais abandonné : son délai de réessai part de 120 s (`retry_delay`) et double à chaque échec consécutif jusqu'à 3600 s (`max_retry_delay`) : 120, 240, 480, 960, 1920, puis 3600 s. Il revient à zéro après un succès. Le buffer reprend donc seul quand la cause disparaît ; un fichier corrompu ne coûte qu'une tentative par heure, jusqu'au rebuild qui le supprime. Les points de mémoire d'une fusion en échec sont ajoutés tout de suite au fichier `.prot`, à la suite de ceux du disque, qui y sont restés : un plantage avant la fusion suivante ne les perd pas, et un buffer en échec n'occupe plus de mémoire. Si cette écriture échoue aussi (disque plein), ils restent en mémoire. Les nouveaux points en retard continuent d'aller au buffer, borné par le budget mémoire. Un fichier `.prot` dont le contenu ne se décode pas au moment de la fusion est supprimé avec une ERROR, et la fusion continue avec les points de la mémoire. Un fichier `.prot` qui ne s'ouvre pas (trop de fichiers ouverts, droits) est gardé : la fusion échoue et est réessayée comme les autres.
 
 ## 10. Concurrence
 
@@ -672,7 +672,8 @@ Logger `rrd`.
 | INFO | `RRD: all the retention buffers can be merged again` | Fin des échecs |
 | INFO | `RRD: … retention buffers found on disk` / `RRD: … retention buffers written to disk` | Démarrage, arrêt |
 | INFO | `RRD: removing '…' left by an interrupted merge` | Démarrage |
-| ERROR | `RRD: retention buffer '…' (… bytes) is unreadable, it is removed: …` | Fichier `.prot` illisible ; le message nomme le graphe à reconstruire |
+| ERROR | `RRD: retention buffer '…' (… bytes) is unreadable, it is removed: …` | Fichier `.prot` dont le contenu ne se décode pas ; le message nomme le graphe à reconstruire |
+| ERROR | `RRD: cannot open retention buffer '…': …, it is ignored until the next start` | Fichier `.prot` qui ne s'ouvre pas au démarrage ; il est gardé |
 | ERROR | `RRD: … retention buffers (… points) could not be written to disk, …` | Arrêt : buffers non écrits (disque plein, droits), points à récupérer par un rebuild |
 | ERROR | `RRD: could not open/stat/write/truncate retention buffer '…'` | Écriture d'un `.prot` ratée |
 | DEBUG | `RRD: memory limit of the retention reached, … buffers written to disk, … bytes left in memory` | Budget mémoire dépassé |
