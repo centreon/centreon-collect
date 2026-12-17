@@ -52,6 +52,7 @@ if(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
     timeperiods/calculate_time_from_weekday_of_month.cc
     timeperiods/get_next_invalid_time.cc
     timeperiods/empty_timerange.cc
+    timeperiods/exclusion_cycle.cc
     timeperiods/exception_only_period.cc
     timeperiods/timeperiod_directive.cc
     timeperiods/timezone_database.cc

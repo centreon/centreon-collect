@@ -19,6 +19,9 @@
  */
 
 #include "com/centreon/engine/configuration/applier/timeperiod.hh"
+
+#include <spdlog/fmt/ranges.h>
+
 #include "com/centreon/engine/broker.hh"
 #include "com/centreon/engine/config.hh"
 #include "com/centreon/engine/configuration/applier/state.hh"
@@ -186,4 +189,33 @@ void applier::timeperiod::resolve_object(const configuration::Timeperiod& obj,
     throw com::centreon::exceptions::msg_fmt(
         "Cannot resolve time period '{}': illegal characters in its name",
         obj.timeperiod_name());
+}
+
+/**
+ * @brief Check that no timeperiod excludes itself, directly or through other
+ * timeperiods: the searches would never end. To be called once all the
+ * timeperiods are resolved. A timeperiod in a cycle has its exclusions
+ * cleared, so that the others of the same cycle are accepted and the cycle is
+ * reported once.
+ *
+ * @param[in,out] err Its error count is increased by one per cycle.
+ *
+ * @throw msg_fmt if a cycle is found, naming the timeperiods whose exclusions
+ * were cleared.
+ */
+void applier::timeperiod::check_cycles_or_clear_exclusions(error_cnt& err) {
+  std::vector<std::string_view> cyclic;
+  for (auto& [name, tp] : engine::timeperiods) {
+    if (!tp->check_cycle_or_clear_exclusions()) {
+      SPDLOG_LOGGER_ERROR(config_logger,
+                          "Error: time period '{}' excludes itself, its "
+                          "exclusions are ignored",
+                          name);
+      ++err.config_errors;
+      cyclic.push_back(name);
+    }
+  }
+  if (!cyclic.empty())
+    throw com::centreon::exceptions::msg_fmt(
+        "Time period(s) '{}' exclude themselves", fmt::join(cyclic, "', '"));
 }

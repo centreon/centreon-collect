@@ -56,7 +56,10 @@ class timeperiod {
   std::string _alias;
   /* Excluded timeperiods, filled by resolve() with those it found. Not owned:
    * they belong to the map given to resolve(), which is called again after
-   * every change of this map. */
+   * every change of this map. The searches assume they form no cycle, which
+   * check_cycle_or_clear_exclusions() guarantees once all the timeperiods
+   * are resolved.
+   */
   std::vector<const timeperiod*> _exclusions;
 
   void _unresolved_exclusions(const std::vector<std::string>& missing,
@@ -89,19 +92,15 @@ class timeperiod {
                              const absl::TimeZone& tz = local_timezone(),
                              spdlog::logger* logger = nullptr) const;
 
-  time_t get_next_valid_time(
-      time_t preferred_time,
-      bool notif_timeperiod,
-      const absl::TimeZone& tz = local_timezone(),
-      absl::flat_hash_set<const timeperiod*>* chain = nullptr,
-      spdlog::logger* logger = nullptr) const;
+  time_t get_next_valid_time(time_t preferred_time,
+                             bool notif_timeperiod,
+                             const absl::TimeZone& tz = local_timezone(),
+                             spdlog::logger* logger = nullptr) const;
 
-  time_t get_next_invalid_time(
-      time_t preferred_time,
-      bool notif_timeperiod,
-      const absl::TimeZone& tz = local_timezone(),
-      absl::flat_hash_set<const timeperiod*>* chain = nullptr,
-      spdlog::logger* logger = nullptr) const;
+  time_t get_next_invalid_time(time_t preferred_time,
+                               bool notif_timeperiod,
+                               const absl::TimeZone& tz = local_timezone(),
+                               spdlog::logger* logger = nullptr) const;
   uint32_t duration_intersect(time_t start_time,
                               time_t end_time,
                               const absl::TimeZone& tz = local_timezone(),
@@ -112,6 +111,7 @@ class timeperiod {
                const Map& all,
                uint32_t& w,
                uint32_t& e);
+  bool check_cycle_or_clear_exclusions();
 
   bool operator==(timeperiod const& obj) noexcept;
   bool operator!=(timeperiod const& obj) noexcept;

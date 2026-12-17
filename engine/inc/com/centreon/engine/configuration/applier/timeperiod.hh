@@ -48,6 +48,7 @@ class timeperiod {
                      const configuration::Timeperiod& new_object);
   void remove_object(ssize_t idx);
   void resolve_object(const configuration::Timeperiod& obj, error_cnt& err);
+  static void check_cycles_or_clear_exclusions(error_cnt& err);
 };
 }  // namespace applier
 }  // namespace com::centreon::engine::configuration

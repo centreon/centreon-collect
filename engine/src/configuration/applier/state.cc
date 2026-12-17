@@ -1441,6 +1441,16 @@ void applier::state::_processing(configuration::State& new_cfg,
         diff_timeperiods, err);
     _resolve<configuration::Timeperiod, applier::timeperiod>(
         pb_config.timeperiods(), err);
+    // The searches assume exclusions without cycle; they can only be checked
+    // once all the timeperiods are resolved. The errors are already counted.
+    try {
+      applier::timeperiod::check_cycles_or_clear_exclusions(err);
+    } catch (const std::exception& e) {
+      if (verify_config)
+        std::cout << e.what() << std::endl;
+      else
+        throw;
+    }
 
     // Apply connectors.
     _apply<configuration::Connector, std::string, applier::connector>(

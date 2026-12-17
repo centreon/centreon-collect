@@ -645,8 +645,8 @@ TEST_F(ApplierState, StateParsing) {
   EXPECT_EQ(cfg.services()[0].notification_options(), 0x3f);
   std::set<std::pair<uint64_t, uint16_t>> exp{{2, tag::servicegroup}};
   std::set<std::pair<uint64_t, uint16_t>> res;
+  uint16_t c;
   for (auto& t : cfg.services()[0].tags()) {
-    uint16_t c;
     switch (t.second()) {
       case TagType::tag_servicegroup:
         c = tag::servicegroup;
