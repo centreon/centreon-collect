@@ -18,6 +18,7 @@
 
 #include "common/timeperiods/timerange.hh"
 #include <fmt/ostream.h>
+#include <ostream>
 #include "com/centreon/exceptions/msg_fmt.hh"
 
 using com::centreon::exceptions::msg_fmt;

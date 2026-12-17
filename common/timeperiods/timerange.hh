@@ -18,6 +18,11 @@
 #ifndef CCC_TIMEPERIODS_TIMERANGE_HH
 #define CCC_TIMEPERIODS_TIMERANGE_HH
 
+#include <array>
+#include <cstdint>
+#include <iosfwd>
+#include <list>
+
 namespace com::centreon::common::timeperiods {
 class timerange {
   uint64_t _range_start;
