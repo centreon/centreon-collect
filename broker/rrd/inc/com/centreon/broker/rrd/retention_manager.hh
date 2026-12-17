@@ -219,8 +219,8 @@ class retention_manager {
   std::optional<job> _next_job(clock::time_point now)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
   void _post_job() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
-  void _run_job();
-  void _merge(job& j);
+  void _run_job() ABSL_LOCKS_EXCLUDED(_data_m);
+  void _merge(job& j) ABSL_LOCKS_EXCLUDED(_data_m, _merging_m);
   bool _not_busy() const ABSL_SHARED_LOCKS_REQUIRED(_data_m) { return !_busy; }
   void _summaries(clock::time_point now) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
   void _spill_if_needed() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
@@ -307,18 +307,19 @@ class retention_manager {
   bool has_buffers() const {
     return _buffer_count.load(std::memory_order_acquire) != 0;
   }
-  route_decision route(const key& k, uint64_t time) const;
-  void written(const key& k, uint64_t time);
+  route_decision route(const key& k, uint64_t time) const
+      ABSL_LOCKS_EXCLUDED(_data_m);
+  void written(const key& k, uint64_t time) ABSL_LOCKS_EXCLUDED(_data_m);
   void add(const key& k,
            const file_params& params,
            const retention_point& p,
            uint64_t last_update,
-           bool rebuilding = false);
-  void remove(const key& k);
-  rebuilt_points take_rebuilt(const key& k);
-  void evaluate();
-  void stop();
-  void statistics(nlohmann::json& tree) const;
+           bool rebuilding = false) ABSL_LOCKS_EXCLUDED(_data_m);
+  void remove(const key& k) ABSL_LOCKS_EXCLUDED(_data_m);
+  rebuilt_points take_rebuilt(const key& k) ABSL_LOCKS_EXCLUDED(_data_m);
+  void evaluate() ABSL_LOCKS_EXCLUDED(_data_m);
+  void stop() ABSL_LOCKS_EXCLUDED(_data_m);
+  void statistics(nlohmann::json& tree) const ABSL_LOCKS_EXCLUDED(_data_m);
 
   /// What the header of a buffer file gives without loading its points.
   struct buffer_header {
@@ -330,9 +331,9 @@ class retention_manager {
       bool is_status);
 
   /* For the tests. */
-  size_t buffer_points(const key& k) const;
-  uint64_t memory() const;
-  bool idle() const;
+  size_t buffer_points(const key& k) const ABSL_LOCKS_EXCLUDED(_data_m);
+  uint64_t memory() const ABSL_LOCKS_EXCLUDED(_data_m);
+  bool idle() const ABSL_LOCKS_EXCLUDED(_data_m);
 };
 
 }  // namespace com::centreon::broker::rrd
