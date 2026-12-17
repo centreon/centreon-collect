@@ -53,13 +53,20 @@ zypper -n install --no-recommends \
     mariadb \
     mariadb-client \
     ninja \
+    perl-App-cpanminus \
     perl-HTTP-Daemon \
+    perl-IO-Socket-SSL \
     perl-JSON \
     python3 \
     rrdtool-devel \
     zlib-devel
 
 zypper -n clean
+
+# HTTP::Daemon::SSL, used by the vault server of ut_common (common/http/test/vault-server.pl),
+# is not packaged on openSUSE (perl-HTTP-Daemon-SSL on Alma): pure perl, installed from CPAN
+cpanm --notest HTTP::Daemon::SSL@1.04
+rm -rf /root/.cpanm
 
 wget https://github.com/Kitware/CMake/releases/download/v4.3.3/cmake-4.3.3-linux-\$(arch).sh
 mkdir -p /opt/cmake-4.3.3
