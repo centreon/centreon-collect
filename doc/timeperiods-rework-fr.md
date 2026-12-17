@@ -110,16 +110,16 @@ Le programme fixe `TZ=:Europe/Paris`. Les instants de référence sont fixes et 
 
 | Scénario | Avant optimisations | Final |
 |---|---|---|
-| `BM_engine_check_24x7` | 230 ns | 94 ns |
-| `BM_engine_check_workhours_outside` | 510 ns | 273 ns |
-| `BM_engine_gnvt_workhours_search` (samedi → lundi) | 499 ns | 269 ns |
-| `BM_engine_gnvt_exceptions` (3ᵉ lundi du mois) | 521 ns | 321 ns |
-| `BM_engine_gnvt_exclusion` | 586 ns | 305 ns |
-| `BM_engine_gnvt_exclusion_chain/16` | 594 µs | 375 µs |
-| `BM_engine_gnvt_none` (timeperiod `none`) | 31 µs | 12 ns |
+| `BM_engine_check_24x7` | 230 ns | 82 ns |
+| `BM_engine_check_workhours_outside` | 510 ns | 250 ns |
+| `BM_engine_gnvt_workhours_search` (samedi → lundi) | 499 ns | 252 ns |
+| `BM_engine_gnvt_exceptions` (3ᵉ lundi du mois) | 521 ns | 305 ns |
+| `BM_engine_gnvt_exclusion` | 586 ns | 281 ns |
+| `BM_engine_gnvt_exclusion_chain/16` | 594 µs | 331 µs |
+| `BM_engine_gnvt_none` (timeperiod `none`) | 31 µs | 7 ns |
 | `BM_engine_gnvt_long_exception_excl` (exclusion d'une exception de 5 ans) | 298 µs | 1,4 µs |
-| `BM_bam_duration_intersect_month_24x7` | 10,3 µs | 5,7 µs |
-| `BM_bam_duration_intersect_month_exclusion` | 26,2 µs | 15,7 µs |
+| `BM_bam_duration_intersect_month_24x7` | 10,3 µs | 5,3 µs |
+| `BM_bam_duration_intersect_month_exclusion` | 26,2 µs | 14,8 µs |
 
 « Avant optimisations » est la bibliothèque une fois l'extraction faite, avant les derniers changements de performance :
 
@@ -127,9 +127,12 @@ Le programme fixe `TZ=:Europe/Paris`. Les instants de référence sont fixes et 
 - le fuseau local est résolu une seule fois ;
 - une seule conversion de jour civil par jour examiné ;
 - l'occurrence d'une exception est calculée directement au lieu de parcourir l'exception depuis son début ;
-- une timeperiod sans plage ni exception n'est pas parcourue.
+- une timeperiod sans plage ni exception n'est pas parcourue ;
+- les cycles d'exclusions sont vérifiés une fois, à la résolution des timeperiods, et les recherches ne tiennent plus l'ensemble des timeperiods en cours d'évaluation : 5 à 7 % de moins sur les chaînes d'exclusions (mesure A/B appariée), rien de mesurable avec une seule exclusion.
 
-Pour comparaison, l'agent, qui garde l'ancien algorithme, mesure 430 ns sur `BM_agent_in_period_inside` et 948 ns sur `BM_agent_next_valid_outside`, recherche par nom comprise, contre 93 ns et 269 ns pour les scénarios équivalents d'`Engine`.
+Pour comparaison, l'agent, qui garde l'ancien algorithme, mesure 418 ns sur `BM_agent_in_period_inside` et 905 ns sur `BM_agent_next_valid_outside`, recherche par nom comprise, contre 81 ns et 252 ns pour les scénarios équivalents d'`Engine`.
+
+**Fuseau d'un hôte, d'un service ou d'un contact.** `Engine` le chargeait depuis sa directive avant chaque calcul. Il le charge désormais une fois, quand la directive est définie (`get_resolved_timezone()`). `BM_engine_timezone_resolve_named` (`:Europe/Paris`, 13 ns) et `BM_engine_timezone_resolve_empty` (sans directive, 7 ns) mesurent ce chargement, c'est-à-dire le coût économisé par calcul : 8 à 16 % d'une vérification simple comme `BM_engine_check_24x7`.
 
 ## 9. Tests
 
