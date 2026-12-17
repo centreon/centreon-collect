@@ -63,7 +63,7 @@ Les trois options imposent d'écrire soi-même le moteur de récurrence ; la dif
 
 - `timeperiod` : la classe valeur et le moteur de récurrence ;
 - `daterange`, `timerange` : les exceptions et les plages horaires ;
-- `timezone` : `string_to_timezone()`, qui convertit une directive de fuseau (`:Europe/Paris`, `Europe/Paris`) en `absl::TimeZone`, et `local_timezone()`, le fuseau local du démon, résolu une fois.
+- `timezone` : `string_to_timezone()`, qui convertit une directive de fuseau (`:Europe/Paris`, `Europe/Paris`) en `absl::TimeZone` (`std::nullopt` pour un nom impossible à charger : l'appelant le signale et se rabat sur le fuseau local), et `local_timezone()`, le fuseau local du démon, résolu une fois.
 
 La bibliothèque n'indexe pas les timeperiods : chaque consommateur les range avec sa propre clé.
 
@@ -81,7 +81,7 @@ Une `timeperiod` se construit depuis le message protobuf `Timeperiod` d'`engine_
 
 ## 6. Les consommateurs
 
-- **`Engine`** : la collection est `engine::timeperiods` (`timeperiod_map`, par nom, déclarés dans `globals.hh`). Seul l'*applier* de timeperiods y ajoute ou en retire des éléments. Les hôtes, services, contacts et escalades gardent des pointeurs vers ces objets et passent leur fuseau à chaque calcul (`string_to_timezone(get_timezone())`).
+- **`Engine`** : la collection est `engine::timeperiods` (`timeperiod_map`, par nom, déclarés dans `globals.hh`). Seul l'*applier* de timeperiods y ajoute ou en retire des éléments. Les hôtes, services, contacts et escalades gardent des pointeurs vers ces objets et passent leur fuseau à chaque calcul. Les hôtes, services et contacts le chargent une fois, quand il est défini (`get_resolved_timezone()`), et gardent la chaîne configurée pour les macros et Broker.
 - **BAM** : `reporting_stream` construit ses timeperiods depuis les tables de reporting (événements `dimension_timeperiod`, `dimension_timeperiod_exception`, `dimension_timeperiod_exclusion`). Le texte de la base est converti en protobuf par `add_timeperiod_directive`. Les timeperiods sont rangées par identifiant (`bam::timeperiod_map`), et leurs exclusions, lues comme des identifiants, y sont résolues. Le nom ne sert qu'à l'affichage ; l'identifiant le remplace quand la table n'en donne pas. Une directive illisible ou une timeperiod impossible à construire est journalisée et écartée sans arrêter le module. `20-bam.so` est lié à `timeperiods`.
 - **L'agent** garde `common/timeperiod_utils` (voir §10).
 
