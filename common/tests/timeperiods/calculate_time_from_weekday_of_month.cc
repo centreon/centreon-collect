@@ -79,14 +79,14 @@ absl::TimeZone utc() {
 
 // Offset 1 selects the first occurrence: the 1st Monday of October 2016 is the
 // 3rd.
-TEST(CalculateTimeFromWeekdayOfMonth, FirstMonday) {
+TEST(calculate_time_from_weekday_of_month_test, first_monday) {
   EXPECT_EQ(
       calculate_time_from_weekday_of_month(k2016, kOctober, kMonday, 1, utc()),
       utc_midnight(2016, 10, 3));
 }
 
 // A middle offset: the 3rd Monday of October 2016 is the 17th.
-TEST(CalculateTimeFromWeekdayOfMonth, ThirdMonday) {
+TEST(calculate_time_from_weekday_of_month_test, third_monday) {
   EXPECT_EQ(
       calculate_time_from_weekday_of_month(k2016, kOctober, kMonday, 3, utc()),
       utc_midnight(2016, 10, 17));
@@ -94,14 +94,14 @@ TEST(CalculateTimeFromWeekdayOfMonth, ThirdMonday) {
 
 // A weekday that does occur five times: the 5th Monday of October 2016 is the
 // 31st (Mondays fall on 3, 10, 17, 24, 31).
-TEST(CalculateTimeFromWeekdayOfMonth, FifthMondayExists) {
+TEST(calculate_time_from_weekday_of_month_test, fifth_monday_exists) {
   EXPECT_EQ(
       calculate_time_from_weekday_of_month(k2016, kOctober, kMonday, 5, utc()),
       utc_midnight(2016, 10, 31));
 }
 
 // The first Saturday: October 1st 2016 is a Saturday.
-TEST(CalculateTimeFromWeekdayOfMonth, FirstSaturday) {
+TEST(calculate_time_from_weekday_of_month_test, first_saturday) {
   EXPECT_EQ(calculate_time_from_weekday_of_month(k2016, kOctober, kSaturday, 1,
                                                  utc()),
             utc_midnight(2016, 10, 1));
@@ -109,7 +109,8 @@ TEST(CalculateTimeFromWeekdayOfMonth, FirstSaturday) {
 
 // A requested occurrence that does not exist returns (time_t)-1: there is no
 // 5th Tuesday in October 2016 (Tuesdays are 4, 11, 18, 25 — only four).
-TEST(CalculateTimeFromWeekdayOfMonth, FifthTuesdayDoesNotExistIsInvalid) {
+TEST(calculate_time_from_weekday_of_month_test,
+     fifth_tuesday_does_not_exist_is_invalid) {
   constexpr int kTuesday = 2;
   EXPECT_EQ(
       calculate_time_from_weekday_of_month(k2016, kOctober, kTuesday, 5, utc()),
@@ -118,14 +119,14 @@ TEST(CalculateTimeFromWeekdayOfMonth, FifthTuesdayDoesNotExistIsInvalid) {
 
 // Offset -1 selects the last occurrence: the last Monday of October 2016 is the
 // 31st.
-TEST(CalculateTimeFromWeekdayOfMonth, LastMonday) {
+TEST(calculate_time_from_weekday_of_month_test, last_monday) {
   EXPECT_EQ(
       calculate_time_from_weekday_of_month(k2016, kOctober, kMonday, -1, utc()),
       utc_midnight(2016, 10, 31));
 }
 
 // The last Sunday of October 2016 is the 30th.
-TEST(CalculateTimeFromWeekdayOfMonth, LastSunday) {
+TEST(calculate_time_from_weekday_of_month_test, last_sunday) {
   EXPECT_EQ(
       calculate_time_from_weekday_of_month(k2016, kOctober, kSunday, -1, utc()),
       utc_midnight(2016, 10, 30));
@@ -133,7 +134,7 @@ TEST(CalculateTimeFromWeekdayOfMonth, LastSunday) {
 
 // Offset -2 selects the occurrence before the last: the 2nd-to-last Thursday of
 // October 2016 is the 20th (Thursdays are 6, 13, 20, 27).
-TEST(CalculateTimeFromWeekdayOfMonth, SecondToLastThursday) {
+TEST(calculate_time_from_weekday_of_month_test, second_to_last_thursday) {
   EXPECT_EQ(calculate_time_from_weekday_of_month(k2016, kOctober, kThursday, -2,
                                                  utc()),
             utc_midnight(2016, 10, 20));
@@ -143,7 +144,8 @@ TEST(CalculateTimeFromWeekdayOfMonth, SecondToLastThursday) {
 // weekly occurrences, so it is capped at the 5th. October 2016 has five Mondays
 // (3, 10, 17, 24, 31), so a "6th Monday" request is clamped to the 5th: the
 // 31st.
-TEST(CalculateTimeFromWeekdayOfMonth, OffsetBeyondFiveCapsToFifth) {
+TEST(calculate_time_from_weekday_of_month_test,
+     offset_beyond_five_caps_to_fifth) {
   EXPECT_EQ(
       calculate_time_from_weekday_of_month(k2016, kOctober, kMonday, 6, utc()),
       utc_midnight(2016, 10, 31));
@@ -153,7 +155,8 @@ TEST(CalculateTimeFromWeekdayOfMonth, OffsetBeyondFiveCapsToFifth) {
 // clamped to the first occurrence of the weekday. October 2016 has four
 // Tuesdays (4, 11, 18, 25); a "6th-from-last Tuesday" request is clamped to the
 // first Tuesday: the 4th.
-TEST(CalculateTimeFromWeekdayOfMonth, LargeNegativeOffsetClampsToFirst) {
+TEST(calculate_time_from_weekday_of_month_test,
+     large_negative_offset_clamps_to_first) {
   constexpr int kTuesday = 2;
   EXPECT_EQ(calculate_time_from_weekday_of_month(k2016, kOctober, kTuesday, -6,
                                                  utc()),

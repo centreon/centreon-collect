@@ -67,14 +67,15 @@ absl::TimeZone utc() {
 
 // A positive monthday is the day number itself: the 3rd of October 2016 is
 // 2016-10-03 at midnight.
-TEST(CalculateTimeFromDayOfMonth, PositiveDayIsThatDay) {
+TEST(calculate_time_from_day_of_month_test, positive_day_is_that_day) {
   EXPECT_EQ(calculate_time_from_day_of_month(k2016, kOctober, 3, utc()),
             utc_midnight(2016, 10, 3));
 }
 
 // The last representable positive day is honoured: October has 31 days, so day
 // 31 is valid and maps to 2016-10-31.
-TEST(CalculateTimeFromDayOfMonth, PositiveLastDayOfA31DayMonth) {
+TEST(calculate_time_from_day_of_month_test,
+     positive_last_day_of_a_31_day_month) {
   EXPECT_EQ(calculate_time_from_day_of_month(k2016, kOctober, 31, utc()),
             utc_midnight(2016, 10, 31));
 }
@@ -82,33 +83,35 @@ TEST(CalculateTimeFromDayOfMonth, PositiveLastDayOfA31DayMonth) {
 // A positive day that does not exist in the month overflows into the next
 // month; the helper detects this and returns (time_t)-1 (invalid) rather than
 // silently rolling over. November has 30 days, so day 31 is invalid.
-TEST(CalculateTimeFromDayOfMonth, PositiveDayOverflowingTheMonthIsInvalid) {
+TEST(calculate_time_from_day_of_month_test,
+     positive_day_overflowing_the_month_is_invalid) {
   EXPECT_EQ(calculate_time_from_day_of_month(k2016, kNovember, 31, utc()),
             static_cast<time_t>(-1));
 }
 
 // A negative monthday counts from the end of the month: -1 is the last day.
 // October 2016 has 31 days, so -1 is 2016-10-31.
-TEST(CalculateTimeFromDayOfMonth, NegativeMinusOneIsLastDay) {
+TEST(calculate_time_from_day_of_month_test, negative_minus_one_is_last_day) {
   EXPECT_EQ(calculate_time_from_day_of_month(k2016, kOctober, -1, utc()),
             utc_midnight(2016, 10, 31));
 }
 
 // -2 is the day before the last: 2016-10-30.
-TEST(CalculateTimeFromDayOfMonth, NegativeMinusTwoIsDayBeforeLast) {
+TEST(calculate_time_from_day_of_month_test,
+     negative_minus_two_is_day_before_last) {
   EXPECT_EQ(calculate_time_from_day_of_month(k2016, kOctober, -2, utc()),
             utc_midnight(2016, 10, 30));
 }
 
 // The last day of a month is computed from the actual calendar length: in a
 // leap year February has 29 days, so -1 yields 2016-02-29.
-TEST(CalculateTimeFromDayOfMonth, NegativeLastDayLeapFebruary) {
+TEST(calculate_time_from_day_of_month_test, negative_last_day_leap_february) {
   EXPECT_EQ(calculate_time_from_day_of_month(k2016, kFebruary, -1, utc()),
             utc_midnight(2016, 2, 29));
 }
 
 // And in a common year February has 28 days, so -1 yields 2015-02-28.
-TEST(CalculateTimeFromDayOfMonth, NegativeLastDayCommonFebruary) {
+TEST(calculate_time_from_day_of_month_test, negative_last_day_common_february) {
   EXPECT_EQ(calculate_time_from_day_of_month(2015 - 1900, kFebruary, -1, utc()),
             utc_midnight(2015, 2, 28));
 }
@@ -117,8 +120,8 @@ TEST(CalculateTimeFromDayOfMonth, NegativeLastDayCommonFebruary) {
 // clamped to the first day of the month (it cannot roll into the previous
 // month). October has 31 days, so the "31st day from the end" — and anything
 // beyond — is the 1st: 2016-10-01.
-TEST(CalculateTimeFromDayOfMonth,
-     NegativeOffsetBeyondMonthLengthClampsToFirst) {
+TEST(calculate_time_from_day_of_month_test,
+     negative_offset_beyond_month_length_clamps_to_first) {
   EXPECT_EQ(calculate_time_from_day_of_month(k2016, kOctober, -31, utc()),
             utc_midnight(2016, 10, 1));
   EXPECT_EQ(calculate_time_from_day_of_month(k2016, kOctober, -40, utc()),

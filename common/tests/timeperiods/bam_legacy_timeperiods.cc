@@ -210,7 +210,7 @@ void check_fixture(const std::string& path) {
 
 // Every BAM fixture's next valid time must match its (correct) reference
 // instant when evaluated by the shared library.
-TEST(BamLegacyTimeperiods, AllFixturesMatchReference) {
+TEST(bam_legacy_timeperiods_test, all_fixtures_match_reference) {
   namespace fs = std::filesystem;
   fs::path root(BAM_TP_CFG_DIR);
   ASSERT_TRUE(fs::exists(root)) << "missing fixtures directory " << root;
