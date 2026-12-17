@@ -282,25 +282,25 @@ class fake_reverse_agent final
     init.mutable_init()->set_host("test_host");
     stream->Write(init);
     {
-      absl::MutexLock l(&_m);
+      absl::MutexLock l(_m);
       _connected = true;
     }
     com::centreon::agent::MessageToAgent msg;
     while (stream->Read(&msg)) {
     }
-    absl::MutexLock l(&_m);
+    absl::MutexLock l(_m);
     _ended = true;
     return ::grpc::Status::OK;
   }
 
   bool wait_connected(std::chrono::milliseconds timeout) {
-    absl::MutexLock l(&_m);
+    absl::MutexLock l(_m);
     return _m.AwaitWithTimeout(absl::Condition(&_connected),
                                absl::FromChrono(timeout));
   }
 
   bool wait_ended(std::chrono::milliseconds timeout) {
-    absl::MutexLock l(&_m);
+    absl::MutexLock l(_m);
     return _m.AwaitWithTimeout(absl::Condition(&_ended),
                                absl::FromChrono(timeout));
   }
