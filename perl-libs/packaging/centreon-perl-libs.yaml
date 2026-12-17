@@ -54,6 +54,8 @@ overrides:
       - perl(POSIX)
       - perl(Pod::Usage)
       - perl(Sys::Syslog)
+      - perl(HTML::Entities) # centreontrapd
+      - perl(Time::HiRes) # centreontrapdforward
     provides:
       - perl-centreon-base
       - perl(centreon::script)
@@ -79,6 +81,7 @@ overrides:
       - libdigest-hmac-perl
       - libdigest-sha-perl
       - libgd-perl
+      - libhtml-parser-perl # HTML::Entities, centreontrapd
 
 rpm:
   summary: Centreon Perl libraries
