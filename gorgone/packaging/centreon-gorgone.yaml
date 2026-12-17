@@ -179,7 +179,6 @@ overrides:
       - perl(DBD::SQLite)
       - perl(DBD::mysql)
       - perl(DBI)
-      - perl(UUID)
       - perl(HTTP::Daemon)
       - perl(HTTP::Status)
       - perl(MIME::Base64)
@@ -199,6 +198,21 @@ overrides:
       - perl(Safe)
       - perl(Tie::File) # required by MBI module
       - perl(DateTime::Format::Strptime)
+      - perl(SOAP::Lite) # newtest plugin module
+      - perl(Authen::Simple::Password) # httpserverng
+      - perl(FindBin)
+      - perl(Pod::Usage)
+      - perl(Getopt::Long)
+      - perl(Time::HiRes)
+      - perl(IO::Socket::SSL)
+      - perl(Net::SSLeay)
+      - perl(HTML::Entities)
+      - perl(URI)
+      - perl(Date::Parse)
+      - perl(XML::LibXML)
+      - zeromq # libzmq loaded at runtime by ZMQ::FFI
+      - perl(LWP::UserAgent) # lwp http backend
+      - perl(LWP::Protocol::https) # lwp http backend
     recommends:
       - logrotate
 
@@ -228,7 +242,6 @@ overrides:
       - libmojolicious-perl
       - libmojo-ioloop-signal-perl
       - libauthen-simple-perl
-      - libauthen-simple-net-perl
       - libnet-curl-perl
       - libssh-session-perl
       - libssh-4
@@ -238,6 +251,17 @@ overrides:
       - libjson-perl # gorgone_key_thumbprint.pl needs the json module, even when json::xs is already installed
       - libdatetime-format-strptime-perl # autodiscovery uses it to retry job scheduling
       - librrds-perl
+      - libsoap-lite-perl # newtest plugin module
+      - libio-socket-ssl-perl
+      - libnet-ssleay-perl
+      - libhtml-parser-perl
+      - liburi-perl
+      - libtimedate-perl
+      - libxml-libxml-perl
+      - libhttp-message-perl # HTTP::Status
+      - libzmq5 # libzmq loaded at runtime by ZMQ::FFI
+      - libwww-perl # lwp http backend
+      - liblwp-protocol-https-perl # lwp http backend
       - perl-base
       - perl-modules
     recommends:
