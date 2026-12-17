@@ -47,13 +47,15 @@ const absl::TimeZone& local_timezone() {
  * approach. The configuration stores timezones in the TZ environment form,
  * usually with a leading ':' (e.g. ":Europe/Paris"); absl::LoadTimeZone wants
  * the bare IANA name. An empty directive (the common case) means "use the
- * daemon's local timezone", and an unparsable name falls back to it as well.
+ * daemon's local timezone". A name that cannot be loaded gives nothing: the
+ * caller chooses the fallback and reports it.
  *
  * @param name The timezone directive (possibly empty, possibly ":"-prefixed).
  *
- * @return The matching timezone, or the local timezone as a fallback.
+ * @return The matching timezone, the local one for an empty directive, or
+ * std::nullopt if the name cannot be loaded.
  */
-absl::TimeZone string_to_timezone(const std::string& name) {
+std::optional<absl::TimeZone> string_to_timezone(const std::string& name) {
   if (name.empty())
     return local_timezone();
 
@@ -63,7 +65,7 @@ absl::TimeZone string_to_timezone(const std::string& name) {
   absl::TimeZone tz;
   if (absl::LoadTimeZone(bare, &tz))
     return tz;
-  return local_timezone();
+  return std::nullopt;
 }
 
 }  // namespace com::centreon::common::timeperiods

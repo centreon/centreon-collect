@@ -246,12 +246,25 @@ std::string const& contact::get_timezone() const {
 }
 
 /**
- *  Set timezone.
+ *  Set timezone, and load it once for the time computations.
  *
  *  @param[in] timezone  New contact timezone.
  */
 void contact::set_timezone(std::string const& timezone) {
   _timezone = timezone;
+  _resolved_timezone =
+      com::centreon::common::timeperiods::string_to_timezone(timezone).value_or(
+          com::centreon::common::timeperiods::local_timezone());
+}
+
+/**
+ * @brief The timezone the contact is notified in: the configured one, or the
+ * local timezone when it is empty or cannot be loaded.
+ *
+ * @return The loaded timezone.
+ */
+const absl::TimeZone& contact::get_resolved_timezone() const {
+  return _resolved_timezone;
 }
 
 /**
@@ -611,6 +624,7 @@ contact::contact()
       _notify_on{0, 0},
       _host_notifications_enabled{false},
       _service_notifications_enabled{false},
+      _resolved_timezone{com::centreon::common::timeperiods::local_timezone()},
       _host_notification_period_ptr{nullptr},
       _service_notification_period_ptr{nullptr} {}
 
@@ -831,7 +845,7 @@ bool contact::should_be_notified(notifier::notification_category cat,
       // See if the contact can be notified at this time for the host.
       if (auto* tp = get_service_notification_period_ptr();
           tp && !tp->check_time_against_period_for_notif(
-                    std::time(nullptr), string_to_timezone(get_timezone()))) {
+                    std::time(nullptr), get_resolved_timezone())) {
         engine_logger(dbg_notifications, most)
             << "This contact shouldn't be notified at this time.";
         notifications_logger->info(
@@ -850,7 +864,7 @@ bool contact::should_be_notified(notifier::notification_category cat,
       // See if the contact can be notified at this time for the service.
       if (auto* tp = get_host_notification_period_ptr();
           tp && !tp->check_time_against_period_for_notif(
-                    std::time(nullptr), string_to_timezone(get_timezone()))) {
+                    std::time(nullptr), get_resolved_timezone())) {
         engine_logger(dbg_notifications, most)
             << "This contact shouldn't be notified at this time.";
         notifications_logger->info(

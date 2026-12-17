@@ -28,7 +28,6 @@
 #include "com/centreon/engine/macros.hh"
 #include "com/centreon/engine/neberrors.hh"
 #include "com/centreon/engine/notification.hh"
-#include "common/timeperiods/timezone.hh"
 
 using namespace com::centreon::engine;
 using namespace com::centreon::engine::logging;
@@ -282,8 +281,8 @@ bool notifier::_is_notification_viable_normal(reason_type type
   time_t now;
   time(&now);
 
-  if (tp && !tp->check_time_against_period_for_notif(
-                now, string_to_timezone(get_timezone()))) {
+  if (tp &&
+      !tp->check_time_against_period_for_notif(now, get_resolved_timezone())) {
     engine_logger(dbg_notifications, more)
         << "This notifier shouldn't have notifications sent out "
            "at this time.";
@@ -462,7 +461,7 @@ bool notifier::_is_notification_viable_recovery(reason_type type
     // if use_send_recovery_notifications_anyways flag is set, we don't take
     // timeperiod into account for recovery
     if (tp && !tp->check_time_against_period_for_notif(
-                  now, string_to_timezone(get_timezone()))) {
+                  now, get_resolved_timezone())) {
       if (use_send_recovery_notifications_anyways) {
         SPDLOG_LOGGER_DEBUG(notifications_logger,
                             "send_recovery_notifications_anyways flag enabled, "

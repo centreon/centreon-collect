@@ -25,6 +25,8 @@
 #include <memory>
 #include <string>
 
+#include "absl/time/time.h"
+
 namespace com::centreon::engine {
 namespace commands {
 class command;
@@ -85,7 +87,10 @@ class checkable {
   double _low_flap_threshold;
   double _high_flap_threshold;
   bool _obsess_over;
+  /* The timezone as configured, shown in macros and sent to Broker. */
   std::string _timezone;
+  /* _timezone loaded once, for the time computations. */
+  absl::TimeZone _resolved_timezone;
   bool _checks_enabled;
   bool _accept_passive_checks;
   bool _check_freshness;
@@ -206,6 +211,7 @@ class checkable {
   void set_obsess_over(bool obsess_over_host);
   std::string const& get_timezone() const;
   void set_timezone(std::string const& timezone);
+  const absl::TimeZone& get_resolved_timezone() const;
   bool active_checks_enabled() const;
   void set_checks_enabled(bool checks_enabled);
   bool passive_checks_enabled() const;
