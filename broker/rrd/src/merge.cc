@@ -21,10 +21,14 @@
 #include "com/centreon/broker/rrd/exceptions/update.hh"
 #include "com/centreon/broker/rrd/lib.hh"
 
+#include "com/centreon/exceptions/msg_fmt.hh"
+
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <absl/cleanup/cleanup.h>
+
+using com::centreon::exceptions::msg_fmt;
 
 namespace com::centreon::broker::rrd {
 
@@ -185,8 +189,8 @@ void _sync_file(const std::filesystem::path& path,
                 const std::shared_ptr<spdlog::logger>& logger) {
   int fd = ::open(path.c_str(), O_RDONLY);
   if (fd < 0)
-    throw com::centreon::exceptions::msg_fmt("RRD: could not open '{}': {}",
-                                             path.string(), strerror(errno));
+    throw msg_fmt("RRD: could not open '{}': {}", path.string(),
+                  strerror(errno));
   absl::Cleanup closer = [fd] { ::close(fd); };
   if (model) {
     if (::fchmod(fd, model->st_mode & 07777))
@@ -197,8 +201,8 @@ void _sync_file(const std::filesystem::path& path,
                           path.string(), strerror(errno));
   }
   if (::fsync(fd))
-    throw com::centreon::exceptions::msg_fmt("RRD: could not sync '{}': {}",
-                                             path.string(), strerror(errno));
+    throw msg_fmt("RRD: could not sync '{}': {}", path.string(),
+                  strerror(errno));
 }
 
 }  // namespace
@@ -252,9 +256,8 @@ merge_result merge_into_rrd(
   struct stat file_stat;
   if (::stat(request.rrd_path.c_str(), &file_stat)) {
     if (errno != ENOENT)
-      throw com::centreon::exceptions::msg_fmt("RRD: could not stat '{}': {}",
-                                               request.rrd_path.string(),
-                                               strerror(errno));
+      throw msg_fmt("RRD: could not stat '{}': {}", request.rrd_path.string(),
+                    strerror(errno));
     // No file: it is created from the points.
     uint32_t interval = effective_interval(request.interval);
     temp_file_updates tmp =
@@ -265,9 +268,8 @@ merge_result merge_into_rrd(
     lib::update_or_throw(tmp_path, tmp.updates);
     _sync_file(tmp_path, nullptr, logger);
     if (::rename(tmp_path.c_str(), request.rrd_path.c_str()))
-      throw com::centreon::exceptions::msg_fmt(
-          "RRD: could not rename '{}' to '{}': {}", tmp_path.string(),
-          request.rrd_path.string(), strerror(errno));
+      throw msg_fmt("RRD: could not rename '{}' to '{}': {}", tmp_path.string(),
+                    request.rrd_path.string(), strerror(errno));
     result.merged_points = pts.size();
     return result;
   }
@@ -275,9 +277,8 @@ merge_result merge_into_rrd(
   flush(request.rrd_path);
   time_t last_update = lib::last_update(request.rrd_path);
   if (last_update < 0)
-    throw com::centreon::exceptions::msg_fmt(
-        "RRD: could not read the last update of '{}'",
-        request.rrd_path.string());
+    throw msg_fmt("RRD: could not read the last update of '{}'",
+                  request.rrd_path.string());
   rrd_params params = lib::info(request.rrd_path);
 
   std::vector<retention_point> before;
@@ -314,9 +315,8 @@ merge_result merge_into_rrd(
         {to_merge_path.string(), request.rrd_path.string()});
     _sync_file(tmp_path, &file_stat, logger);
     if (::rename(tmp_path.c_str(), request.rrd_path.c_str()))
-      throw com::centreon::exceptions::msg_fmt(
-          "RRD: could not rename '{}' to '{}': {}", tmp_path.string(),
-          request.rrd_path.string(), strerror(errno));
+      throw msg_fmt("RRD: could not rename '{}' to '{}': {}", tmp_path.string(),
+                    request.rrd_path.string(), strerror(errno));
   }
   lib::update_or_throw(request.rrd_path, after);
   result.merged_points = before.size() + after.size();
