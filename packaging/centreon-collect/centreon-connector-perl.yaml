@@ -27,7 +27,7 @@ overrides:
       - perl-interpreter
   deb:
     depends:
-      - perl-base
+      - perl
 
 rpm:
   summary: Centreon Connector Perl provide embedded perl for Centreon-Engine.
