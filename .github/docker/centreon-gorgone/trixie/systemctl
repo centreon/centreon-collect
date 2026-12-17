@@ -1,5 +1,4 @@
 #!/bin/sh
-# filepath: /usr/local/bin/service
 
 SERVICE="$2"
 ACTION="$1"

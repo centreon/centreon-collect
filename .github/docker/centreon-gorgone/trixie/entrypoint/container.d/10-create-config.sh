@@ -1,12 +1,6 @@
 #!/bin/sh
-# TYPE=poller: static config.d/40-gorgoned.yaml, params via load_env_config
-# env vars (GORGONE_UID, GORGONE_TOKEN, CENTRAL_HOST, CENTRAL_PORT) — nothing
-# to do here.
-# TYPE=central: writes config.d/{30-centreon,31-centreon-api,40-gorgoned,
-# 41-autodiscovery,50-centreon-audit}.yaml at startup, same !include
-# config.d/*.yaml path as TYPE=poller. tpapi (31-centreon-api.yaml) can't use a GORGONE__ override:
-# load_env_config crashes on GORGONE__GORGONE__TPAPI__* (only `modules` gets
-# the array-search-by-name handling tpapi would need).
+# TYPE=central only: writes config.d files (poller config is static + env).
+# tpapi is written here: GORGONE__GORGONE__TPAPI__* overrides crash load_env_config.
 
 set -e
 
@@ -20,8 +14,6 @@ echo "=== Writing central config.d ==="
 CONFIGD="/etc/centreon-gorgone/config.d"
 mkdir -p "$CONFIGD/cron.d"
 
-# LAUNCHSERVICEDISCOVERY handler: see `autodiscovery` below. Helios stays
-# `.disabled` (default-off in production).
 cat > "$CONFIGD/cron.d/41-service-discovery.yaml" <<'EOF'
 - id: service_discovery
   timespec: "30 22 * * *"
@@ -66,8 +58,7 @@ if [ -z "${GORGONE__CENTREON__DATABASE__DB_CONFIGURATION__PASSWORD}${GORGONE__CE
     echo "ERROR: MYSQL_PASSWORD must be set for central mode (or set GORGONE__CENTREON__DATABASE__DB_CONFIGURATION__PASSWORD / DB_REALTIME__PASSWORD directly)" >&2
     exit 1
 fi
-# YAML single-quoted scalar: only `'` is special (doubled to `''`); no type
-# coercion, so true/null/123 stay strings. Doesn't survive a literal newline.
+# YAML single-quoted scalar (no type coercion).
 central_config_yaml_squote() {
     printf '%s' "$1" | sed "s/'/''/g"
 }
@@ -80,7 +71,6 @@ if [ "$central_config_debug_was_on" = "1" ]; then
     set -x
 fi
 
-# GORGONE__CENTREON__DATABASE__* still overrides any field below after load.
 cat > "$CONFIGD/30-centreon.yaml" <<EOF
 name: 30-centreon.yaml
 centreon:
@@ -95,9 +85,7 @@ centreon:
       password: '$central_config_mysql_password_yaml'
 EOF
 
-# gorgone's own login to the Centreon API, used to validate OTHER callers'
-# tokens (gorgone/modules/core/proxy/httpserver.pm:502-524) — not the
-# poller's own token.
+# Used to validate callers' API tokens (proxy/httpserver.pm).
 cat > "$CONFIGD/31-centreon-api.yaml" <<EOF
 name: 31-centreon-api.yaml
 gorgone:
@@ -111,18 +99,8 @@ gorgone:
       password: "$CENTREON_API_PASSWORD"
 EOF
 
-# Deviations from a normal poller config:
-#   - gorgonecore.id 1000, not 1: matching Central's real nagios_server id
-#     would hit core.pm:649's self-nulling shortcut on REMOTECOPY/COMMAND.
-#   - proxy.httpserver binds 0.0.0.0: httpd reaches this over the network.
-#   - no `register` module: `nodes`' DB sync registers id 1 like any poller.
-# Not yet included: `engine`, `statistics` (`audit` is in 50-centreon-audit.yaml).
-#
-# allowed_hosts.subnets defaults to this repo's own e2e bridge range — not
-# universal. GORGONE__ can't override a nested array, so it's configurable
-# via GORGONE_HTTPSERVER_ALLOWED_SUBNETS instead. Where a fixed CIDR doesn't
-# fit, disable the allowlist (GORGONE__GORGONE__MODULES__HTTPSERVER__ALLOWED_HOSTS__ENABLED=false)
-# and restrict access at the network layer instead.
+# gorgonecore.id 1000: id 1 would hit core.pm:649 self-nulling on REMOTECOPY/COMMAND.
+# allowed_hosts.subnets: nested arrays can't be overridden by GORGONE__, hence the env var.
 GORGONE_HTTPSERVER_ALLOWED_SUBNETS="${GORGONE_HTTPSERVER_ALLOWED_SUBNETS:-127.0.0.1/32 172.16.0.0/12}"
 central_config_allowed_subnets_yaml=""
 for central_config_subnet in $GORGONE_HTTPSERVER_ALLOWED_SUBNETS; do
@@ -177,9 +155,7 @@ gorgone:
       cache_dir_trap: "/etc/snmp/centreon_traps"
       remote_dir: "/var/cache/centreon/config/remote-data/"
 EOF
-# `action` is NOT declared here: 39-action.yaml (baked unconditionally in the
-# Dockerfile) already provides it — declaring it again here duplicate-loads
-# the module and logs "Package ... already loaded".
+# No `action` module here: 39-action.yaml already loads it.
 
 # Same as gorgone/packaging/configuration/centreon-audit.yaml.
 cat > "$CONFIGD/50-centreon-audit.yaml" <<'EOF'

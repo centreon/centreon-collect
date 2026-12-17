@@ -2,9 +2,7 @@
 
 # Built from sources (no .deb), context = repo root. TYPE=poller|central selected at runtime.
 
-#############################################
-# Stage 1: apt dependency list from the nfpm deb depends
-#############################################
+# apt dependency list from the nfpm deb depends
 FROM --platform=$BUILDPLATFORM mikefarah/yq:4.55.1@sha256:fa87b3ad7c976c0bed64906caf15d7038da29b47d70259a613aa7694de6dc71b AS apt-deps
 
 COPY gorgone/packaging/centreon-gorgone.yaml \
@@ -29,13 +27,9 @@ test -s /tmp/packages.list
 echo "=== apt packages ===" && cat /tmp/packages.list
 EOF
 
-#############################################
-# Stage 2: Runtime - Debian 13 slim image
-#############################################
 FROM debian:13-slim AS gorgone
 
-# Documented image contract — values are normally injected via docker compose / -e flags.
-# Declared here so `docker inspect` lists them and `docker exec -it ... bash` sees them.
+# Image contract (set via compose / -e).
 ENV TYPE= \
     NAME= \
     GORGONE_UID= \
@@ -74,7 +68,6 @@ usermod -aG centreon-gorgone,centreon centreon-engine
 usermod -aG centreon-gorgone,centreon centreon-broker
 EOF
 
-# Configure APT for optimal container usage
 COPY <<EOF /etc/apt/apt.conf.d/99custom
 Acquire::Retries "10";
 Acquire::https::Timeout "300";
@@ -158,7 +151,6 @@ COPY --link --chmod=755 gorgone/gorgoned /usr/bin/gorgoned
 COPY --link gorgone/gorgone/ /usr/share/perl5/gorgone/
 COPY --link perl-libs/lib/centreon/common/ /usr/share/perl5/centreon/common/
 
-# Configuration files (same layout as the centreon-gorgone package).
 COPY --chown=centreon-gorgone:centreon-gorgone --chmod=775 \
      gorgone/packaging/configuration/config.yaml /etc/centreon-gorgone/config.yaml
 COPY --chown=centreon-gorgone:centreon-gorgone --chmod=775 \
@@ -166,18 +158,14 @@ COPY --chown=centreon-gorgone:centreon-gorgone --chmod=775 \
 COPY --chown=centreon-gorgone:centreon-gorgone --chmod=775 \
      gorgone/packaging/configuration/whitelist.conf.d/ /etc/centreon-gorgone/config.d/whitelist.conf.d/
 
-# Static poller config — dynamic params (id, token, address, port) are injected via env vars
-# (GORGONE_UID, GORGONE_TOKEN, CENTRAL_HOST, CENTRAL_PORT) using load_env_config at startup
+# Poller config: id/token/address/port come from env (load_env_config).
 COPY --chown=centreon-gorgone:centreon-gorgone --chmod=775 \
      .github/docker/centreon-gorgone/trixie/config/40-gorgoned.yaml \
      /etc/centreon-gorgone/config.d/40-gorgoned.yaml
 
 # TYPE=central config.d files are written at startup by container.d/10-create-config.sh.
 
-# Entrypoint, systemctl shim and sudoers
 COPY --link --chmod=755 .github/docker/centreon-gorgone/trixie/systemctl /usr/bin/systemctl
-# gRPC client for the systemctl shim's centengine SignalProcess call (replaces
-# shelling out to the buf Go binary - see grpc-signal.pl for why).
 COPY --link --chmod=755 .github/docker/centreon-gorgone/trixie/grpc-signal.pl /usr/local/lib/centreon-gorgone/grpc-signal.pl
 COPY --link --chmod=755 .github/docker/centreon-gorgone/trixie/entrypoint /usr/local/lib/centreon-gorgone/
 COPY --link --chmod=600 .github/docker/centreon-gorgone/trixie/sudoers/centreon /etc/sudoers.d/centreon
@@ -185,7 +173,6 @@ COPY --link --chmod=600 gorgone/packaging/sudoers.d/centreon-gorgone /etc/sudoer
 COPY --link --chmod=600 .github/docker/centreon-gorgone/trixie/sudoers/sudoersCentreon /etc/sudoers.d/centreon-docker
 COPY --link --chmod=755 gorgone/contrib/gorgone_install_plugins.pl /usr/bin/gorgone_install_plugins.pl
 
-# Perl library path for Debian
 ENV PERL5LIB=/usr/share/perl5:/usr/lib/perl5
 
 # Every shipped .pm must load: a missing apt dependency fails the build.
@@ -197,7 +184,6 @@ perl -c /usr/local/lib/centreon-gorgone/grpc-signal.pl
 perl /tmp/perl-modules-check.pl /tmp/perl-modules-check.exclude /usr/share/perl5 gorgone centreon/common
 EOF
 
-# OCI image metadata for supply chain traceability (used by Scout, registries, and auditing)
 ARG BUILD_DATE
 ARG BUILD_VERSION=unknown
 ARG GIT_REVISION=unknown
@@ -214,7 +200,6 @@ LABEL org.opencontainers.image.title="Centreon Gorgone" \
       org.centreon.base-image="debian:13-slim" \
       org.centreon.release-stage="beta"
 
-# Set the working directory
 WORKDIR /etc/centreon-gorgone/
 
 USER centreon-gorgone

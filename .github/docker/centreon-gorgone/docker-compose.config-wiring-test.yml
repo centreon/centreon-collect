@@ -1,18 +1,11 @@
-# Service definitions for the config-contract and central-endpoint-wiring
-# test scenarios on the centreon-gorgone product image.
-# Each scenario is driven individually via `docker compose run`/`up --no-deps` by
-# .github/scripts/gorgone-docker-config-wiring-test.sh — this file only declares the services.
+# Services for .github/scripts/gorgone-docker-config-wiring-test.sh.
 services:
   poller-missing-secrets:
     image: ${GORGONE_IMAGE}
     environment:
       TYPE: poller
 
-  # In a real deployment, /etc/centreon-engine is shared with a centengine container
-  # whose image ships it group-writable (775, centreon-engine group) with an existing
-  # engine-context.json (see container.d/11-engine-secrets.sh comments). This service
-  # reproduces that minimal precondition on the shared volume, since there is no real
-  # centengine container in this test.
+  # Stands in for centengine: group-writable /etc/centreon-engine with engine-context.json.
   engine-context-init:
     image: ${GORGONE_IMAGE}
     user: root
@@ -34,8 +27,7 @@ services:
   poller-env-override:
     image: ${GORGONE_IMAGE}
     environment:
-      # Debug severity needed here so the env-override confirmation log line
-      # (only printed at debug level) is actually visible to the test.
+      # The env-override confirmation is only logged at debug level.
       GORGONE_LOG_LEVEL: debug
       GORGONE__GORGONE__GORGONECORE__ID: "42"
 

@@ -511,8 +511,7 @@ jobs:
       matrix:
         operating_system: [trixie]
     name: dockerize centreon-gorgone-${{ matrix.operating_system }}
-    # Matrix job outputs come from the last completed matrix leg; safe only while
-    # operating_system has a single value (trixie). Revisit if this matrix grows.
+    # Matrix outputs come from the last leg: safe only while operating_system has one value.
     outputs:
       image_tag: ${{ steps.compute-tag.outputs.tag }}
       push_tag: ${{ steps.compute-tag.outputs.push_tag }}
@@ -779,14 +778,7 @@ jobs:
         shell: bash
 
   docker-test-summary:
-    # Combines the docker-boot-test matrix (2 legs) and docker-config-wiring-test
-    # into ONE Step Summary block. GitHub renders one Step Summary block per job
-    # unconditionally, so merging what several jobs write is only possible from
-    # a downstream job that collects their output - not by changing what each
-    # job writes into its own summary. Keeps docker-boot-test/
-    # docker-config-wiring-test as separate parallel jobs (same speed, same
-    # per-leg pass/fail granularity as distinct PR checks); this job only
-    # affects the Summary tab.
+    # Merges the docker test summaries into one Step Summary block.
     needs: [get-environment, docker-boot-test, docker-config-wiring-test]
     if: |
       always() &&
@@ -821,11 +813,7 @@ jobs:
         shell: bash
 
   docker-trivy-cves:
-    # Informational CVE scan + SBOM generation via Trivy, in addition to the
-    # build/SBOM provenance attestations (see "Attest build provenance" in promote-docker-tag
-    # and attest-ghcr-image) which prove supply chain integrity but don't scan
-    # for known vulnerabilities. Non-blocking (exit-code 0) - findings are
-    # surfaced via the job summary and uploaded as artifacts, not gated on.
+    # Informational CVE scan + SBOM (exit-code 0, not gating).
     needs: [get-environment, dockerize-image]
     if: |
       ! cancelled() &&
@@ -1421,13 +1409,7 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Promote to ghcr.io stable (best-effort, non-blocking)
-        # Fails hard if no Harbor candidate is found under the deterministic
-        # version_tag from dockerize-image (only produced after robot-test
-        # passed) or if the ghcr.io push itself fails — continue-on-error
-        # swallows that into a warning below, mirroring how
-        # the shared promote-to-stable action is called. Deliberately no fallback to the
-        # legacy release_type-based tag: that tag is written at build time,
-        # before container e2e tests run, so it's never a validated candidate.
+        # Only the validated version_tag candidate, no fallback; failure becomes a warning below.
         continue-on-error: true
         id: promote-ghcr
         uses: ./.github/actions/promote-docker-to-ghcr
@@ -1445,8 +1427,7 @@ jobs:
         shell: bash
 
       - name: Attest SBOM on ghcr.io
-        # Hard failure: image is already pushed at this point, so this is the
-        # gh attestation verify guarantee, not delivery — must be visible.
+        # Hard failure: the image is pushed, the attestation guarantee must be visible.
         if: steps.promote-ghcr.outcome == 'success' && steps.promote-ghcr.outputs.digest != ''
         id: attest-ghcr
         uses: ./.github/actions/attest-ghcr-image
