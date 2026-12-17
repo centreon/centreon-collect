@@ -57,6 +57,7 @@ class connector : public io::endpoint {
   void set_write_metrics(bool write_metrics) noexcept;
   void set_write_status(bool write_status) noexcept;
   void set_retention(const retention_config& retention);
+  const retention_config& retention() const;
 };
 }  // namespace rrd
 

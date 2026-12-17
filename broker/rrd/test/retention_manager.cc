@@ -21,12 +21,17 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <fstream>
+#include <thread>
 
 #include "bbdo/storage.pb.h"
 #include "com/centreon/broker/rrd/lib.hh"
 #include "com/centreon/exceptions/msg_fmt.hh"
 #include "test_rrd_files.hh"
+
+#include <absl/cleanup/cleanup.h>
+#include <absl/synchronization/notification.h>
 
 using namespace com::centreon::broker;
 using namespace com::centreon::broker::rrd;
@@ -54,6 +59,11 @@ class rrd_retention_manager_test : public ::testing::Test {
       retention_manager::clock::time_point() + 1000h;
   std::atomic<int> _flushes{0};
   retention_config _config;
+  /* See _hold_merge(): set before the thread of the merges starts. */
+  bool _hold_merges = false;
+  absl::Notification _merge_held;
+  absl::Notification _merge_release;
+  std::thread _merges_thread;
 
   void SetUp() override {
     _config.metrics_dir = _metrics.path();
@@ -80,7 +90,14 @@ class rrd_retention_manager_test : public ::testing::Test {
   manager_ptr _manager(const retention_config& config) {
     return manager_ptr(
         new retention_manager(
-            config, [this](const std::filesystem::path&) { ++_flushes; },
+            config,
+            [this](const std::filesystem::path&) {
+              ++_flushes;
+              if (_hold_merges && !_merge_held.HasBeenNotified()) {
+                _merge_held.Notify();
+                _merge_release.WaitForNotification();
+              }
+            },
             _io_context, [this] { return _now; }),
         manager_deleter{&_io_context});
   }
@@ -103,6 +120,67 @@ class rrd_retention_manager_test : public ::testing::Test {
 
   std::filesystem::path _rrd(uint64_t id) const {
     return _metrics.path() / fmt::format("{}.rrd", id);
+  }
+
+  /**
+   * @brief Create the RRD file of metric 1 with points at t0 and t0 + 120,
+   * then buffer the late point t0 + 60 (value 7) and make it an orphan: the
+   * next evaluate() merges it.
+   *
+   * @param m The manager.
+   */
+  void _late_point_on_existing_file(retention_manager& m) {
+    m.add({1, false}, gauge, {t0, 1}, 0);
+    m.add({1, false}, gauge, {t0 + 120, 2}, 0);
+    _now += 3600s;
+    _run(m);
+    ASSERT_TRUE(std::filesystem::exists(_rrd(1)));
+    m.add({1, false}, gauge, {t0 + 60, 7}, t0 + 120);
+    _now += 3600s;
+  }
+
+  /**
+   * @brief Start the due merge on a thread of its own and hold it at its flush,
+   * once it has set the file it merges: the test acts while the merge runs,
+   * then calls _release_merge().
+   *
+   * @param m The manager.
+   */
+  void _hold_merge(retention_manager& m) {
+    _hold_merges = true;
+    m.evaluate();
+    _merges_thread = std::thread([this] {
+      _io_context.restart();
+      _io_context.run();
+    });
+    ASSERT_TRUE(_merge_held.WaitForNotificationWithTimeout(absl::Seconds(10)));
+  }
+
+  /**
+   * @brief Let the held merge go on, and wait for the end of the merges.
+   */
+  void _release_merge() {
+    if (!_merge_release.HasBeenNotified())
+      _merge_release.Notify();
+    if (_merges_thread.joinable())
+      _merges_thread.join();
+  }
+
+  /**
+   * @brief Write a point in an RRD file, as the stream does.
+   *
+   * @param path The RRD file.
+   * @param time The time of the point.
+   * @param value Its value.
+   */
+  static void _rrd_update(const std::filesystem::path& path,
+                          uint64_t time,
+                          double value) {
+    std::string arg = fmt::format("{}:{}", time, value);
+    const char* argv[] = {arg.c_str()};
+    rrd_clear_error();
+    EXPECT_EQ(rrd_update_r(path.c_str(), nullptr, 1, argv), 0)
+        << rrd_get_error();
   }
 };
 }  // namespace
@@ -512,4 +590,151 @@ TEST_F(rrd_retention_manager_test, counter_primer_dropped_when_orphaned) {
   _run(*m);
   ASSERT_EQ(_stat(*m, "retention_buffers"), 0u);
   ASSERT_EQ(m->memory(), 0u);
+}
+
+/* A write to the file being merged waits for the end of the merge; a write to
+ * another file does not. */
+TEST_F(rrd_retention_manager_test, merge_guard_waits_for_the_merge) {
+  auto m = _manager();
+  // Destroyed before the manager, whose stop() waits for the held merge.
+  absl::Cleanup release = [this] { _release_merge(); };
+  _late_point_on_existing_file(*m);
+  _hold_merge(*m);
+
+  std::atomic<bool> merged_file_locked{false};
+  std::thread merged_file_writer([&] {
+    retention_manager::merge_guard lock(m.get(), {1, false});
+    merged_file_locked = true;
+  });
+  std::atomic<bool> other_file_locked{false};
+  std::thread other_file_writer([&] {
+    retention_manager::merge_guard lock(m.get(), {2, false});
+    other_file_locked = true;
+  });
+  EXPECT_TRUE(wait_for([&] { return other_file_locked.load(); }));
+  EXPECT_FALSE(wait_for([&] { return merged_file_locked.load(); }, 200ms));
+
+  _release_merge();
+  EXPECT_TRUE(wait_for([&] { return merged_file_locked.load(); }));
+  merged_file_writer.join();
+  other_file_writer.join();
+}
+
+/* A point written to a file during its merge lands in the merged file: the
+ * rename at the end of the merge does not lose it. */
+TEST_F(rrd_retention_manager_test, write_during_merge_lands_in_merged_file) {
+  auto m = _manager();
+  absl::Cleanup release = [this] { _release_merge(); };
+  _late_point_on_existing_file(*m);
+  _hold_merge(*m);
+
+  std::atomic<bool> written{false};
+  std::thread writer([&] {
+    retention_manager::merge_guard lock(m.get(), {1, false});
+    _rrd_update(_rrd(1), t0 + 180, 9);
+    written = true;
+  });
+  EXPECT_FALSE(wait_for([&] { return written.load(); }, 200ms));
+
+  _release_merge();
+  EXPECT_TRUE(wait_for([&] { return written.load(); }));
+  writer.join();
+  EXPECT_EQ(m->buffer_points({1, false}), 0u);
+  auto rows = fetch(_rrd(1), t0, t0 + 180, 60);
+  EXPECT_EQ(rows[t0 + 60], 7);
+  EXPECT_EQ(rows[t0 + 180], 9);
+}
+
+/* stop() waits for the end of a running merge, which is not lost. */
+TEST_F(rrd_retention_manager_test, stop_waits_for_a_running_merge) {
+  auto m = _manager();
+  absl::Cleanup release = [this] { _release_merge(); };
+  _late_point_on_existing_file(*m);
+  _hold_merge(*m);
+
+  std::atomic<bool> stopped{false};
+  std::thread stopper([&] {
+    m->stop();
+    stopped = true;
+  });
+  EXPECT_FALSE(wait_for([&] { return stopped.load(); }, 200ms));
+
+  _release_merge();
+  EXPECT_TRUE(wait_for([&] { return stopped.load(); }));
+  stopper.join();
+  EXPECT_FALSE(std::filesystem::exists(_metrics.path() / "1.prot"));
+  EXPECT_EQ(fetch(_rrd(1), t0, t0 + 60, 60)[t0 + 60], 7);
+}
+
+/* A merge posted but not started when stop() is called does not run: stop()
+ * waits for its task, then writes the buffer, found again at the next start. */
+TEST_F(rrd_retention_manager_test, stop_with_a_posted_merge) {
+  auto m = _manager();
+  m->add({1, false}, gauge, {t0, 1}, 0);
+  _now += 3600s;
+  m->evaluate();
+  ASSERT_FALSE(m->idle());
+
+  std::atomic<bool> stopped{false};
+  std::thread stopper([&] {
+    m->stop();
+    stopped = true;
+  });
+  // Still blocked after this delay: stop() waits for the posted task.
+  EXPECT_FALSE(wait_for([&] { return stopped.load(); }, 200ms));
+  _io_context.restart();
+  _io_context.poll();
+  EXPECT_TRUE(wait_for([&] { return stopped.load(); }));
+  stopper.join();
+  EXPECT_FALSE(std::filesystem::exists(_rrd(1)));
+  EXPECT_TRUE(std::filesystem::exists(_metrics.path() / "1.prot"));
+
+  m.reset();
+  m = _manager();
+  EXPECT_EQ(m->buffer_points({1, false}), 1u);
+}
+
+/* The points of a rebuild partly written to disk are given back in their
+ * arrival order: those of the file, then those of the memory. */
+TEST_F(rrd_retention_manager_test, take_rebuilt_reads_disk_then_memory) {
+  _config.memory_limit = 8192;
+  auto m = _manager();
+  for (uint64_t i = 0; i < 600; ++i)
+    m->add({1, false}, gauge, {t0 + i * 60, static_cast<double>(i)}, 0, true);
+  ASSERT_TRUE(std::filesystem::exists(_metrics.path() / "1.prot"));
+  ASSERT_GT(m->memory(), 256u);
+
+  auto taken = m->take_rebuilt({1, false});
+  ASSERT_EQ(taken.points.size(), 600u);
+  for (size_t i = 0; i < taken.points.size(); ++i)
+    ASSERT_EQ(taken.points[i].value, static_cast<double>(i)) << "point " << i;
+  ASSERT_FALSE(std::filesystem::exists(_metrics.path() / "1.prot"));
+  ASSERT_EQ(_stat(*m, "retention_buffers"), 0u);
+}
+
+/* A buffer file that can't be opened at its merge is kept: the merge fails,
+ * and the next one, once the file can be read, merges its points. */
+TEST_F(rrd_retention_manager_test, merge_retried_when_buffer_unopenable) {
+  if (::geteuid() == 0)
+    GTEST_SKIP() << "root ignores the permissions of the files";
+  _config.memory_limit = 1;
+  auto m = _manager();
+  m->add({1, false}, gauge, {t0 + 60, 4}, 0);
+  auto path = _metrics.path() / "1.prot";
+  ASSERT_TRUE(std::filesystem::exists(path));
+
+  std::filesystem::permissions(path, std::filesystem::perms::none);
+  _now += 3600s;
+  _run(*m);
+  EXPECT_EQ(m->buffer_points({1, false}), 1u);
+  EXPECT_TRUE(std::filesystem::exists(path));
+  EXPECT_EQ(_stat(*m, "retention_failing_buffers"), 1u);
+
+  std::filesystem::permissions(path, std::filesystem::perms::owner_read |
+                                         std::filesystem::perms::owner_write);
+  _now += retention_manager::retry_delay;
+  _run(*m);
+  EXPECT_EQ(m->buffer_points({1, false}), 0u);
+  EXPECT_FALSE(std::filesystem::exists(path));
+  EXPECT_EQ(fetch(_rrd(1), t0, t0 + 60, 60)[t0 + 60], 4);
 }

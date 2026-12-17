@@ -95,6 +95,56 @@ TEST(RRDFactory, RetentionMemoryLimitMinimum) {
   ASSERT_NO_THROW(delete fact.new_endpoint(cfg, {}, is_acceptor, cache));
 }
 
+/* Each threshold of the retention refuses a value that is not a positive
+ * number. */
+TEST(RRDFactory, RetentionKeysInvalid) {
+  rrd::factory fact;
+  bool is_acceptor;
+  std::shared_ptr<persistent_cache> cache;
+  for (const char* key :
+       {"retention_buffer_orphan_interval", "retention_merge_samples_threshold",
+        "retention_buffer_memory_limit"}) {
+    for (const char* value : {"abc", "0", "-1"}) {
+      config::endpoint cfg(config::endpoint::io_type::output);
+      cfg.params["path"] = "/tmp/";
+      cfg.params["metrics_path"] = "toto";
+      cfg.params["status_path"] = "toto";
+      cfg.params[key] = value;
+      ASSERT_THROW(fact.new_endpoint(cfg, {}, is_acceptor, cache), msg_fmt)
+          << key << " = " << value;
+    }
+  }
+}
+
+/* Without retention keys, the thresholds keep their default values; with
+ * them, they take the configured ones. */
+TEST(RRDFactory, RetentionKeysDefault) {
+  rrd::factory fact;
+  config::endpoint cfg(config::endpoint::io_type::output);
+  bool is_acceptor;
+  std::shared_ptr<persistent_cache> cache;
+  cfg.params["path"] = "/tmp/";
+  cfg.params["metrics_path"] = "toto";
+  cfg.params["status_path"] = "toto";
+
+  const rrd::retention_config defaults;
+  std::unique_ptr<rrd::connector> con{static_cast<rrd::connector*>(
+      fact.new_endpoint(cfg, {}, is_acceptor, cache))};
+  ASSERT_EQ(con->retention().orphan_interval, defaults.orphan_interval);
+  ASSERT_EQ(con->retention().merge_samples_threshold,
+            defaults.merge_samples_threshold);
+  ASSERT_EQ(con->retention().memory_limit, defaults.memory_limit);
+
+  cfg.params["retention_buffer_orphan_interval"] = "600";
+  cfg.params["retention_merge_samples_threshold"] = "100";
+  cfg.params["retention_buffer_memory_limit"] = "2097152";
+  con.reset(static_cast<rrd::connector*>(
+      fact.new_endpoint(cfg, {}, is_acceptor, cache)));
+  ASSERT_EQ(con->retention().orphan_interval, 600u);
+  ASSERT_EQ(con->retention().merge_samples_threshold, 100u);
+  ASSERT_EQ(con->retention().memory_limit, 2097152u);
+}
+
 TEST(RRDFactory, Output) {
   rrd::factory fact;
   config::endpoint cfg(config::endpoint::io_type::output);

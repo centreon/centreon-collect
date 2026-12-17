@@ -148,6 +148,15 @@ void connector::set_retention(const retention_config& retention) {
   _retention = retention;
 }
 
+/**
+ *  Get the thresholds of the retention.
+ *
+ *  @return The thresholds set by set_retention(), the defaults otherwise.
+ */
+const retention_config& connector::retention() const {
+  return _retention;
+}
+
 /**************************************
  *                                     *
  *           Private Methods           *

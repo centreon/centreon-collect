@@ -22,6 +22,8 @@
 
 #include <cmath>
 
+#include "bbdo/storage/metric.hh"
+#include "bbdo/storage/status.hh"
 #include "com/centreon/broker/rrd/internal.hh"
 #include "test_rrd_files.hh"
 
@@ -226,4 +228,51 @@ TEST_F(rrd_stream_retention_test, removed_graph_no_longer_rebuilt) {
   _metric(1, t0 + 120, 2);
   ASSERT_EQ(_stream->retention().buffer_points({1, false}), 0u);
   ASSERT_EQ(lib::last_update(_rrd(1)), static_cast<time_t>(t0 + 120));
+}
+
+/* A point postponed during a rebuild and older than the last point of the
+ * rebuild is refused by the rebuilt file: it goes to the retention and is
+ * merged, as data_bin may not contain it. */
+TEST_F(rrd_stream_retention_test, postponed_point_older_than_rebuild_merged) {
+  _config.merge_samples_threshold = 1;
+  _open();
+  _rebuild(RebuildMessage_State_START);
+  _metric(1, t0 + 300, 42);
+  std::vector<std::pair<uint64_t, double>> pts;
+  for (uint64_t i = 1; i <= 10; ++i)
+    pts.emplace_back(t0 + i * 60, 5);
+  _rebuild(RebuildMessage_State_DATA, pts);
+  _rebuild(RebuildMessage_State_END);
+
+  ASSERT_TRUE(_merged({1, false}));
+  auto rows = fetch(_rrd(1), t0, t0 + 600, 60);
+  ASSERT_EQ(rows[t0 + 300], 42);
+  ASSERT_EQ(rows[t0 + 360], 5);
+  ASSERT_EQ(lib::last_update(_rrd(1)), static_cast<time_t>(t0 + 600));
+}
+
+/* The metrics and statuses of BBDO 2 are written as those of BBDO 3. */
+TEST_F(rrd_stream_retention_test, legacy_metric_and_status) {
+  _open();
+  for (uint64_t i = 1; i <= 2; ++i) {
+    auto m = std::make_shared<storage::metric>();
+    m->metric_id = 1;
+    m->time = t0 + i * 60;
+    m->value = i;
+    m->interval = interval;
+    m->rrd_len = 86400;
+    m->value_type = Metric_ValueType_GAUGE;
+    ASSERT_EQ(_stream->write(m), 1);
+
+    auto st = std::make_shared<storage::status>();
+    st->index_id = 10;
+    st->time = t0 + i * 60;
+    st->interval = interval;
+    st->rrd_len = 86400;
+    st->state = i - 1;
+    ASSERT_EQ(_stream->write(st), 1);
+  }
+  ASSERT_EQ(lib::last_update(_rrd(1)), static_cast<time_t>(t0 + 120));
+  ASSERT_EQ(fetch(_rrd(1), t0, t0 + 120, 60)[t0 + 120], 2);
+  ASSERT_EQ(fetch(_status.path() / "10.rrd", t0, t0 + 120, 60)[t0 + 120], 75);
 }
