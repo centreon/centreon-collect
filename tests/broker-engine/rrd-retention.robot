@@ -45,7 +45,7 @@ BERRDDUP1
     ${metric_id}    ${index}    Ctn Send Results In Order    ${now}    ${start}
     Ctn Update Rrd Files    ${metric_id}    ${index}    ${now - 600}    ${EMPTY}
 
-    Ctn Process Service Check Result At    host_1    service_1    0    ok | metric=7    ${now - 600}
+    Ctn Process Service Check Result    host_1    service_1    0    ok | metric=7    check_time=${now - 600}
     ${content}    Create List
     ...    RRD: ignored update error in file '${VarRoot}/lib/centreon/metrics/${metric_id}.rrd'
     ...    RRD: ignored update error in file '${VarRoot}/lib/centreon/status/${index}.rrd'
@@ -82,7 +82,7 @@ BERRDRESTART1
     ${metric_buffer}    Set Variable    ${VarRoot}/lib/centreon/metrics/${metric_id}.prot
     ${status_buffer}    Set Variable    ${VarRoot}/lib/centreon/status/${index}.prot
 
-    Ctn Process Service Check Result At    host_1    service_1    0    ok | metric=1000    ${now - 600}
+    Ctn Process Service Check Result    host_1    service_1    0    ok | metric=1000    check_time=${now - 600}
     ${content}    Create List    RRD: late point at ${now - 600} for '${rrd}', older than its last update ${now}
     ${result}    Ctn Find In Log With Timeout    ${rrdLog}    ${start}    ${content}    60
     Should Be True    ${result}    The late metric should be buffered.
@@ -101,7 +101,7 @@ BERRDRESTART1
     # second: RRD files have a resolution of one second, two results in the
     # same second would be duplicates.
     FOR    ${i}    IN RANGE    60
-        Ctn Process Service Check Result At    host_1    service_1    0    ok | metric=5    ${{int(time.time())}}
+        Ctn Process Service Check Result    host_1    service_1    0    ok | metric=5    check_time=${{int(time.time())}}
         Sleep    1s
         ${exists}    Run Keyword And Return Status    File Should Exist    ${metric_buffer}
         IF    not ${exists}    BREAK
@@ -146,7 +146,7 @@ Ctn Start Rrd Retention Test
 Ctn Send Results In Order
     [Documentation]    Send results to service_1 at now - 1200 and now - 900, wait for them in the RRD output. Return the metric id and the index id.
     [Arguments]    ${now}    ${start}
-    Ctn Process Service Check Result At    host_1    service_1    0    ok | metric=2    ${now - 1200}
+    Ctn Process Service Check Result    host_1    service_1    0    ok | metric=2    check_time=${now - 1200}
     ${metrics}    Ctn Get Metrics For Service    1    metric
     Should Not Be Equal    ${metrics}    ${None}    No metric found for service_1.
     ${metric_id}    Set Variable    ${metrics[0]}
@@ -155,7 +155,7 @@ Ctn Send Results In Order
     ${result}    Ctn Find In Log With Timeout    ${rrdLog}    ${start}    ${content}    60
     Should Be True    ${result}    The first metric should reach the RRD output.
 
-    Ctn Process Service Check Result At    host_1    service_1    0    ok | metric=2    ${now - 900}
+    Ctn Process Service Check Result    host_1    service_1    0    ok | metric=2    check_time=${now - 900}
     ${content}    Create List    RRD: new pb data for metric ${metric_id} (time ${now - 900})
     ${result}    Ctn Find In Log With Timeout    ${rrdLog}    ${start}    ${content}    60
     Should Be True    ${result}    The second metric should reach the RRD output.
@@ -182,7 +182,7 @@ Ctn Late Point Is Merged
 
     # Without this result, the row ending at now - 600 has the value written
     # at now - 300, 4.
-    Ctn Process Service Check Result At    host_1    service_1    0    ok | metric=1000    ${now - 600}
+    Ctn Process Service Check Result    host_1    service_1    0    ok | metric=1000    check_time=${now - 600}
     ${content}    Create List
     ...    RRD: late point at ${now - 600} for '${rrd}', older than its last update ${now - 300}: buffered for merge
     ...    RRD: late point at ${now - 600} for '${status_rrd}', older than its last update ${now - 300}: buffered for merge
@@ -195,7 +195,7 @@ Ctn Late Point Is Merged
     Should Be Equal As Numbers    ${max}    1000    msg=The late metric should be in its row of the RRD file.
 
     # The next result is written directly.
-    Ctn Process Service Check Result At    host_1    service_1    0    ok | metric=5    ${now}
+    Ctn Process Service Check Result    host_1    service_1    0    ok | metric=5    check_time=${now}
     ${content}    Create List    RRD: new pb data for metric ${metric_id} (time ${now})
     ${result}    Ctn Find In Log With Timeout    ${rrdLog}    ${start}    ${content}    60
     Should Be True    ${result}    The next metric should reach the RRD output.
