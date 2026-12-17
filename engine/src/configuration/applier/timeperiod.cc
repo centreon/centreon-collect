@@ -62,8 +62,8 @@ void applier::timeperiod::add_object(const configuration::Timeperiod& obj) {
   c_tp->CopyFrom(obj);
 
   // Create time period.
-  auto tp = std::make_shared<com::centreon::common::timeperiods::timeperiod>(
-      obj, config_logger);
+  auto tp =
+      std::make_shared<com::centreon::common::timeperiods::timeperiod>(obj);
   engine::timeperiods.insert({obj.timeperiod_name(), tp});
 }
 

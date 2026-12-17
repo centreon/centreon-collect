@@ -20,7 +20,6 @@
 
 #include <fmt/ranges.h>
 #include <spdlog/logger.h>
-#include <spdlog/sinks/null_sink.h>
 
 #include "absl/time/civil_time.h"
 #include "com/centreon/exceptions/msg_fmt.hh"
@@ -33,19 +32,6 @@ using com::centreon::exceptions::msg_fmt;
 namespace com::centreon::common::timeperiods {
 
 namespace {
-
-/**
- * @brief A never-null silent logger, used when a timeperiod is built without an
- * explicit logger (e.g. unit tests). Keeps _logger dereferenceable.
- *
- * @return A process-wide null-sink logger.
- */
-const std::shared_ptr<spdlog::logger>& fallback_logger() {
-  static const std::shared_ptr<spdlog::logger> logger =
-      std::make_shared<spdlog::logger>(
-          "timeperiod", std::make_shared<spdlog::sinks::null_sink_mt>());
-  return logger;
-}
 
 /**
  *  Stateless replacement for localtime_r: break a time_t down into local civil
@@ -84,19 +70,15 @@ constexpr absl::Weekday kWeekday[7] = {
  * @brief Constructor of a timeperiod from its configuration protobuf object.
  *
  * @param obj The configuration protobuf object.
- * @param logger The logger the timeperiod logs through; a silent fallback is
- * used when null.
+ *
+ * @throw msg_fmt if the name or the alias is empty.
  */
 timeperiod::timeperiod(
-    const com::centreon::engine::configuration::Timeperiod& obj,
-    std::shared_ptr<spdlog::logger> logger)
-    : _name{obj.timeperiod_name()},
-      _alias{obj.alias()},
-      _logger{logger ? std::move(logger) : fallback_logger()} {
-  if (_name.empty() || _alias.empty()) {
-    _logger->error("Error: Name or alias for timeperiod is NULL");
-    throw msg_fmt("Could not register time period '{}'", _name);
-  }
+    const com::centreon::engine::configuration::Timeperiod& obj)
+    : _name{obj.timeperiod_name()}, _alias{obj.alias()} {
+  if (_name.empty() || _alias.empty())
+    throw msg_fmt("Could not register time period '{}': empty name or alias",
+                  _name);
 
   // Fill time period structure.
   for (auto& r : obj.timeranges().sunday())
@@ -780,17 +762,19 @@ static bool _timerange_to_time_t(const timerange& trange,
  *
  *  @param[in] test_time  Time to test.
  *  @param[in] tz         Timezone the period is evaluated in.
+ *  @param[in] logger     Logger tracing the search, nullptr for none.
  *
  *  @return true if test_time is within the period.
  */
 bool timeperiod::check_time_against_period(time_t test_time,
-                                           const absl::TimeZone& tz) const {
-  _logger->trace("check_time_against_period()");
-
+                                           const absl::TimeZone& tz,
+                                           spdlog::logger* logger) const {
   // Faked next valid time must be tested time.
-  time_t next_valid_time = get_next_valid_time(test_time, false, tz);
-  _logger->trace("check_time_against_period {} ret={}", get_name(),
-                 next_valid_time == test_time);
+  time_t next_valid_time =
+      get_next_valid_time(test_time, false, tz, nullptr, logger);
+  if (logger)
+    SPDLOG_LOGGER_TRACE(logger, "check_time_against_period {} ret={}", _name,
+                        next_valid_time == test_time);
 
   return next_valid_time == test_time;
 }
@@ -802,16 +786,20 @@ bool timeperiod::check_time_against_period(time_t test_time,
  *
  *  @param[in] test_time  Time to test.
  *  @param[in] tz         Timezone the period is evaluated in.
+ *  @param[in] logger     Logger tracing the search, nullptr for none.
  *
  *  @return true if test_time is within the period.
  */
 bool timeperiod::check_time_against_period_for_notif(
     time_t test_time,
-    const absl::TimeZone& tz) const {
-  _logger->trace("check_time_against_period_for_notif()");
-
+    const absl::TimeZone& tz,
+    spdlog::logger* logger) const {
   // Faked next valid time must be tested time.
-  time_t next_valid_time = get_next_valid_time(test_time, true, tz);
+  time_t next_valid_time =
+      get_next_valid_time(test_time, true, tz, nullptr, logger);
+  if (logger)
+    SPDLOG_LOGGER_TRACE(logger, "check_time_against_period_for_notif {} ret={}",
+                        _name, next_valid_time == test_time);
   return next_valid_time == test_time;
 }
 
@@ -831,6 +819,8 @@ bool timeperiod::check_time_against_period_for_notif(
  *  @param[in,out] chain            Periods already being evaluated up the call
  *                                  stack (cyclic-exclusion guard); nullptr at
  *                                  the top level.
+ *  @param[in]     logger           Logger tracing the search, nullptr for
+ *                                  none; passed down to the exclusions.
  *
  *  @return The next invalid time.
  */
@@ -838,9 +828,8 @@ time_t timeperiod::get_next_invalid_time(
     time_t preferred_time,
     bool notif_timeperiod,
     const absl::TimeZone& tz,
-    absl::flat_hash_set<const timeperiod*>* chain) const {
-  _logger->trace("get_next_invalid_time()");
-
+    absl::flat_hash_set<const timeperiod*>* chain,
+    spdlog::logger* logger) const {
   // Compute time information for preferred_time.
   time_info ti;
   ti.preferred_time = preferred_time;
@@ -917,8 +906,8 @@ time_t timeperiod::get_next_invalid_time(
   // never be part of an exclusion cycle, so skip the chain bookkeeping.
   if (!_exclusions.empty() && chain->insert(this).second) {
     for (const timeperiod* excluded : _exclusions) {
-      time_t valid = excluded->get_next_valid_time(preferred_time,
-                                                   notif_timeperiod, tz, chain);
+      time_t valid = excluded->get_next_valid_time(
+          preferred_time, notif_timeperiod, tz, chain, logger);
       if ((valid != (time_t)-1) &&
           (((time_t)-1 == next_exclusion) || (valid < next_exclusion)))
         next_exclusion = valid;
@@ -979,6 +968,8 @@ static time_t _get_next_valid_time_in_timeranges(
  *  @param[in,out] chain            Periods already being evaluated up the call
  *                                  stack (cyclic-exclusion guard); nullptr at
  *                                  the top level.
+ *  @param[in]     logger           Logger tracing the search, nullptr for
+ *                                  none; passed down to the exclusions.
  *
  *  @return The next valid time, or (time_t)-1 (see notif_timeperiod).
  */
@@ -986,9 +977,8 @@ time_t timeperiod::get_next_valid_time(
     time_t preferred_time,
     bool notif_timeperiod,
     const absl::TimeZone& tz,
-    absl::flat_hash_set<const timeperiod*>* chain) const {
-  _logger->trace("get_next_valid_time()");
-
+    absl::flat_hash_set<const timeperiod*>* chain,
+    spdlog::logger* logger) const {
   absl::flat_hash_set<const timeperiod*> local_chain;
   if (!chain)
     chain = &local_chain;
@@ -1014,7 +1004,9 @@ time_t timeperiod::get_next_valid_time(
       std::all_of(std::begin(exceptions), std::end(exceptions),
                   [](const auto& list) { return list.empty(); })) {
     time_t valid_time = notif_timeperiod ? (time_t)-1 : original_preferred_time;
-    _logger->trace("get_next_valid_time {} valid_time={}", _name, valid_time);
+    if (logger)
+      SPDLOG_LOGGER_TRACE(logger, "get_next_valid_time {} valid_time={}", _name,
+                          valid_time);
     return valid_time;
   }
 
@@ -1119,7 +1111,7 @@ time_t timeperiod::get_next_valid_time(
       if (!_exclusions.empty() && chain->insert(this).second) {
         for (const timeperiod* excluded : _exclusions) {
           time_t invalid = excluded->get_next_invalid_time(
-              earliest_time, notif_timeperiod, tz, chain);
+              earliest_time, notif_timeperiod, tz, chain, logger);
           if ((invalid != (time_t)-1) &&
               (((time_t)-1 == max_invalid) || (invalid > max_invalid)))
             max_invalid = invalid;
@@ -1161,7 +1153,9 @@ time_t timeperiod::get_next_valid_time(
   time_t valid_time = (earliest_time == (time_t)-1 && !notif_timeperiod)
                           ? original_preferred_time
                           : earliest_time;
-  _logger->trace("get_next_valid_time {} valid_time={}", _name, valid_time);
+  if (logger)
+    SPDLOG_LOGGER_TRACE(logger, "get_next_valid_time {} valid_time={}", _name,
+                        valid_time);
   return valid_time;
 }
 
@@ -1170,19 +1164,19 @@ time_t timeperiod::get_next_valid_time(
  *
  *  @param[in] pref_time  The preferred time to check.
  *  @param[in] tz         Timezone the period is evaluated in.
+ *  @param[in] logger     Logger tracing the search, nullptr for none.
  *
  *  @return The next valid time (at or after now).
  */
 time_t timeperiod::get_next_valid_time(time_t pref_time,
-                                       const absl::TimeZone& tz) const {
-  _logger->trace("get_next_valid_time()");
-
+                                       const absl::TimeZone& tz,
+                                       spdlog::logger* logger) const {
   // Preferred time must be now or in the future.
   time_t preferred_time = std::max(pref_time, time(NULL));
 
   // First check for possible timeperiod exclusions before getting a
   // valid_time.
-  return get_next_valid_time(preferred_time, false, tz);
+  return get_next_valid_time(preferred_time, false, tz, nullptr, logger);
 }
 
 /**
@@ -1194,21 +1188,25 @@ time_t timeperiod::get_next_valid_time(time_t pref_time,
  * @param[in] start_time  Start of the range (inclusive).
  * @param[in] end_time    End of the range (exclusive).
  * @param[in] tz          Timezone the period is evaluated in.
+ * @param[in] logger      Logger tracing the searches, nullptr for none.
  *
  * @return The intersected duration in seconds (0 if end precedes start).
  */
 uint32_t timeperiod::duration_intersect(time_t start_time,
                                         time_t end_time,
-                                        const absl::TimeZone& tz) const {
+                                        const absl::TimeZone& tz,
+                                        spdlog::logger* logger) const {
   if (end_time < start_time)
     return 0;
   uint32_t duration = 0;
   time_t current_end = start_time;
   while (true) {
-    time_t current_start = get_next_valid_time(current_end, true, tz);
+    time_t current_start =
+        get_next_valid_time(current_end, true, tz, nullptr, logger);
     if (current_start == (time_t)-1 || current_start > end_time)
       break;
-    current_end = get_next_invalid_time(current_start, true, tz);
+    current_end =
+        get_next_invalid_time(current_start, true, tz, nullptr, logger);
     // Both searches must agree that current_start is valid; if they do not,
     // move on by one second so that the walk always ends.
     if (current_end != (time_t)-1 && current_end <= current_start) {
@@ -1225,8 +1223,8 @@ uint32_t timeperiod::duration_intersect(time_t start_time,
 }
 
 /**
- * @brief Report the exclusions resolve() could not find: each one is logged
- * and counted as an error.
+ * @brief Report the exclusions resolve() could not find: each one is counted
+ * as an error, and the exception names them all for the caller to log.
  *
  * @param missing Keys of the exclusions not found.
  * @param e[out] Number of errors, increased by the number of missing keys.
@@ -1235,14 +1233,11 @@ uint32_t timeperiod::duration_intersect(time_t start_time,
  */
 void timeperiod::_unresolved_exclusions(const std::vector<std::string>& missing,
                                         uint32_t& e) const {
-  for (const std::string& key : missing)
-    _logger->error(
-        "Error: Excluded time period '{}' specified in timeperiod '{}' is "
-        "not defined anywhere!",
-        key, _name);
   e += missing.size();
-  throw msg_fmt("Cannot resolve time period '{}': unknown exclusions {}", _name,
-                fmt::join(missing, ", "));
+  throw msg_fmt(
+      "Cannot resolve time period '{}': excluded time period(s) '{}' not "
+      "defined anywhere",
+      _name, fmt::join(missing, "', '"));
 }
 
 /**

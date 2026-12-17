@@ -88,7 +88,7 @@ build_timeperiod(uint32_t id,
                  const std::shared_ptr<spdlog::logger>& logger) {
   try {
     return std::make_shared<com::centreon::common::timeperiods::timeperiod>(
-        proto, logger);
+        proto);
   } catch (const std::exception& e) {
     SPDLOG_LOGGER_ERROR(logger,
                         "BAM-BI: timeperiod {} ('{}') ignored, it could not be "
