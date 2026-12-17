@@ -2,7 +2,7 @@
 
 Read the [global conventions](global.md) first. These rules apply to the Agent and Contracts zones in [CMA scope](../architecture/agent/README.md#scope), including the Engine bridge sources and headers. [Engine conventions](engine.md) govern `common/engine_conf/`. The rest of `common/` follows global conventions and the [shared-code review criteria](../../ARCHITECTURE.md#zones).
 
-[Owner agreement](../architecture/agent/README.md#changes-that-need-the-owners-agreement-first) · [Native check example](../architecture/agent/cma-checks.md#add-a-native-check) · [Tests and readiness](../testing.md#centreon-monitoring-agent) · [Known deviations](#known-deviations--do-not-copy)
+[Owner agreement](../architecture/agent/README.md#changes-that-need-the-owners-agreement-first) · [Native check example](../architecture/agent/agent-doc.md#extending-the-agent) · [Tests and readiness](../testing.md#centreon-monitoring-agent) · [Known deviations](#known-deviations--do-not-copy)
 
 ## Language and platform
 
@@ -48,7 +48,7 @@ Read the [global conventions](global.md) first. These rules apply to the Agent a
 - A capability Engine must know before sending something new is announced in `AgentInfo` (examples include `encryption_ready` and `event_handler_managed`). A new `AgentInfo` field is filled on both platforms (`native_linux/src/agent_info.cc`, `native_windows/src/agent_info.cc`), with OpenTelemetry semantic-convention names where one exists (`os.type`, `host.arch`).
 - The Engine side (`engine/modules/opentelemetry/src/centreon_agent/`) changes in the same pull request.
 
-### [OTLP encoding](../architecture/agent/README.md#otlp-export-contract)
+### [OTLP encoding](../architecture/agent/cma-results.md#how-a-result-becomes-otlp)
 
 - Never rename the metric `status`, the attributes `host.name` / `service.name`, the exemplar labels or the perfdata type keys. New data is a new exemplar label or attribute, with the Engine side in the same change.
 - At most one result per service in a request: flush before adding a second one.
@@ -66,7 +66,7 @@ Read the [global conventions](global.md) first. These rules apply to the Agent a
 
 ## Checks
 
-- Derive from `check`, `native_check_base<N>` or `native_check_cpu<N>`. Follow the [constructor and registration example](../architecture/agent/cma-checks.md#add-a-native-check). Forward the completion handler, statistics, credential decryptor and command executor to [`check`](../../agent/inc/com/centreon/agent/check.hh). Create with `std::make_shared` or a static `load(...)`.
+- Derive from `check`, `native_check_base<N>` or `native_check_cpu<N>`. Follow the [constructor and registration example](../architecture/agent/agent-doc.md#extending-the-agent). Forward the completion handler, statistics, credential decryptor and command executor to [`check`](../../agent/inc/com/centreon/agent/check.hh). Create with `std::make_shared` or a static `load(...)`.
 - Parse and validate arguments in the constructor and throw on invalid input; the builder turns the exception into a `check_dummy`.
 - `start_check(timeout)` starts with `if (!_start_check(timeout)) return;`. Capture `_get_running_check_index()` when the job starts, and deliver the result through `on_completion(index, status, perfdata, outputs)` asynchronously, error paths included. Never let an exception escape `start_check`.
 - A run-time failure is `unknown`, with an output naming the failed operation; a configuration error is `critical` through `check_dummy`.
@@ -134,7 +134,7 @@ Do not use these existing deviations as models. Fix them only in a dedicated pul
 |---|---|
 | `check.cc`, `check_exec.cc`, `check_dummy`; `scheduler::_check_handler` (DEBUG), `check_exec::start_check` (ERROR) | Timeout and failure outputs and logs embed `get_command_line()`: for a non-encrypted command, plugin arguments (possibly passwords) reach Engine, the UI and the logs. The fix outputs the command name only |
 | [`check_exec::start_check`](../../agent/src/check_exec.cc) | The success and `boost::system::system_error` paths clear decrypted arguments. The generic `std::exception` catch lacks that explicit cleanup. |
-| [`streaming_server::Import` and `server_reactor::shutdown`](../../agent/src/streaming_server.cc) | Reversed-mode setup and error shutdown can touch the scheduler on gRPC threads. See [thread boundaries](../architecture/agent/README.md#threading-model). |
+| [`streaming_server::Import` and `server_reactor::shutdown`](../../agent/src/streaming_server.cc) | Reversed-mode setup and error shutdown can touch the scheduler on gRPC threads. See [thread boundaries](../architecture/agent/cma-internals.md#threads-and-the-event-loop). |
 | [`scheduler::_start_waiting_check` and `force_check`](../../agent/src/scheduler.cc) | These paths start the check before erasing its queue entry. Forced starts bypass the normal concurrency and period checks. On reload, `update` resets the active count while old work may still finish. |
 | `scheduler::_add_metric_to_scope` | Picks `warn_le`/`warn_lt` with `perf.critical_mode()` instead of `perf.warning_mode()` |
 | `scheduler::_store_result_in_metrics` | Empty stub (the `use_exemplar == false` path) with a commented-out body; to be removed, not extended |

@@ -1,124 +1,113 @@
 # Centreon Monitoring Agent architecture
 
-The Centreon Monitoring Agent (CMA) runs as `centagent` on a monitored Linux or Windows host. Engine sends a list of checks from the poller. CMA decides when to run each one, computes its state and sends OpenTelemetry Protocol (OTLP) metrics back over the same bidirectional gRPC stream.
+**In short.** The Centreon Monitoring Agent (CMA) runs as `centagent` on a monitored Linux or Windows host. Engine, on the poller, tells it which checks to run. The agent runs them on the host, on its own schedule, and sends the results back to Engine as OpenTelemetry (OTLP) metrics over one bidirectional gRPC stream.
 
-## Find the right code
+## Table of contents
 
-| Task | Start here | Check against |
-|---|---|---|
-| Follow one check from configuration to export | [Trace the health check](cma-checks.md) | [Health unit tests](../../../agent/test/check_health_test.cc) |
-| Add a native check or an argument | [Implementation steps and build commands](cma-checks.md#add-a-native-check) | [Native check conventions](../../conventions/cma.md#native-checks) |
-| Explain a delayed, missing or repeated result | [Scheduling](#scheduler), [timeouts and reloads](cma-checks.md#which-result-counts), [batching](#otlp-export-contract) | [Scheduler tests](../../../agent/test/scheduler_test.cc) |
-| Trace a connection or change a local key | [Transport](#transport), [startup and settings](cma-startup.md) | [Direct and reversed cases](../../../tests/broker-engine/cma.robot), [token and TLS cases](../../../tests/broker-engine/cma2.robot) |
-| Change a message or metric | [Protocol](#protocol-contract-agentproto), [OTLP](#otlp-export-contract), [owner agreement](#changes-that-need-the-owners-agreement-first) | [Contract tests](../../testing.md#what-a-change-ships-with) |
+| Page | Sections |
+|---|---|
+| CMA at a glance (this page) | [What CMA does](#what-cma-does) · [How monitoring works, end to end](#how-monitoring-works-end-to-end) · [Inside the agent](#inside-the-agent) · [Known limits](#known-limits) · [Where to look](#where-to-look) · [Scope](#scope) · [Changes that need the owner's agreement first](#changes-that-need-the-owners-agreement-first) |
+| [From startup to shutdown](cma-startup.md) | [Local configuration](cma-startup.md#local-configuration) · [Trust and security](cma-startup.md#trust-and-security) · [Connecting to Engine](cma-startup.md#connecting-to-engine) · [Connection loss and shutdown](cma-startup.md#connection-loss-and-shutdown) · [Logging](cma-startup.md#logging) · [Troubleshooting](cma-startup.md#troubleshooting) |
+| [The life of a check](cma-checks.md) | [Receiving a configuration](cma-checks.md#receiving-a-configuration) · [Choosing the implementation](cma-checks.md#choosing-the-implementation) · [Scheduling](cma-checks.md#scheduling) · [Running and completing](cma-checks.md#running-and-completing) · [SOFT and HARD states](cma-checks.md#soft-and-hard-states) · [Event handlers](cma-checks.md#event-handlers) |
+| [From measurement to Engine](cma-results.md) | [How a result becomes OTLP](cma-results.md#how-a-result-becomes-otlp) · [Batching and sending](cma-results.md#batching-and-sending) · [What Engine does with it](cma-results.md#what-engine-does-with-it) · [Protocol messages](cma-results.md#protocol-messages) |
+| [Scheduler, threads, lifetimes and failures](cma-internals.md) | [Threads and the event loop](cma-internals.md#threads-and-the-event-loop) · [The scheduler](cma-internals.md#the-scheduler) · [Object lifetimes](cma-internals.md#object-lifetimes) · [Timeouts and failure handling](cma-internals.md#timeouts-and-failure-handling) · [Known deviations](cma-internals.md#known-deviations) |
+| [Reference](agent-doc.md) | [Configuration](agent-doc.md#configuration) · [Native checks](agent-doc.md#native-checks) · [Source layout and build](agent-doc.md#source-layout-and-build) · [Extending the agent](agent-doc.md#extending-the-agent) · [Testing a change](agent-doc.md#testing-a-change) |
 
-**Developers** can check ownership and rules in the [scope table](#scope), [global conventions](../../conventions/global.md), [CMA conventions](../../conventions/cma.md) and [CMA test requirements](../../testing.md#centreon-monitoring-agent). Review criteria live in the [repository architecture](../../../ARCHITECTURE.md#review-criteria).
+## What CMA does
 
-**Coding agents** follow the [repository instructions](../../../AGENTS.md) and [agent directory instructions](../../../agent/AGENTS.md). Use the task links above to select implementation details. Retrospective `docs/adr/cma/` drafts, where present, are [Proposed](../../adr/README.md#lifecycle) background only.
-
-## Deployment and data flow
+The agent replaces remote polling: instead of Engine running a plugin that reaches the host, the agent runs the check locally and reports. It owns **when** a check runs (scheduling, retries, SOFT and HARD states, timeperiods) and **how** it runs (native code or a plugin process). Engine owns **what** to run: the services, intervals, commands and limits all come from Engine's configuration. Engine then treats the results like any other check result.
 
 ```mermaid
 flowchart LR
-    E["Poller · Engine"]
-    subgraph Host["Monitored host"]
-        L["Linux JSON or Windows registry"] -->|startup| A["centagent"]
-        A -->|native check| O["Local OS APIs"]
-        A -->|spawn via common/process| P["Plugin process"]
-        P -->|exit code and stdout| A
+    subgraph Poller["Poller"]
+        E["Engine"]
     end
-    E -->|gRPC · configuration and controls| A
-    A -->|gRPC · identity and OTLP results| E
+    subgraph Host["Monitored host"]
+        A["centagent"]
+        L["Local settings<br/>Linux JSON, Windows registry"] -->|startup| A
+        A -->|"native check"| O["OS APIs"]
+        A -->|"start"| P["Plugin process"]
+        P -->|"exit code, output"| A
+    end
+    E <-->|"gRPC stream<br/>configuration in, results out"| A
 ```
 
-Native checks execute inside `centagent`. An external plugin runs as a child process. The process, crypto and gRPC helpers in [`common/`](../../../common/) are linked libraries. The arrows across the host boundary show **messages**. Either side can open the connection.
+Either side can open the connection: the agent connects to Engine (direct mode, the default) or Engine connects to the agent (reversed mode). The messages are the same.
 
-## Transport
-
-`reversed_grpc_streaming` selects the caller. `endpoint` is the poller address in standard mode and the local listening address in reversed mode.
+## How monitoring works, end to end
 
 ```mermaid
 sequenceDiagram
-    participant A as CMA
+    participant A as centagent
     participant E as Engine
-    alt Standard (direct, default)
-        A->>E: Open AgentService.Export
-    else Reversed
-        E->>A: Open ReversedAgentService.Import
+    A->>E: connect (or Engine connects, reversed mode)
+    A->>E: init: who I am, what I support
+    E->>A: config: services, timeperiods, limits
+    loop for each service, at its interval
+        Note over A: run the check, native or plugin
+        Note over A: SOFT or HARD, store the result
     end
-    A->>E: init (AgentInfo)
-    E->>A: config (AgentConfiguration)
-    A->>E: otel_request (OTLP batch)
+    loop every export period
+        A->>E: batch of results (OTLP)
+    end
+    Note over E: rebuild one check result per service
 ```
 
-In [standard mode](../../../agent/src/streaming_client.cc), `streaming_client::_start` creates the scheduler before the client reactor and keeps it across reconnects. In [reversed mode](../../../agent/src/streaming_server.cc), `streaming_server::Import` validates the token before accepting a stream. Each accepted stream replaces its predecessor and gets a new scheduler.
+1. **Startup**: local settings, logging, TLS, then the connection. [More](cma-startup.md)
+2. **Configuration**: Engine sends a full snapshot; the agent builds one check per service and spreads their first runs. [More](cma-checks.md#receiving-a-configuration)
+3. **Checks**: each runs when due, within the concurrency limit and its timeperiod; a timeout ends it as UNKNOWN. [More](cma-checks.md#scheduling)
+4. **Results**: each result becomes OTLP metrics, batched and sent; Engine rebuilds status, output and performance data. [More](cma-results.md)
 
-Both paths call [`scheduler::load`](../../../agent/inc/com/centreon/agent/scheduler.hh) with an empty configuration, a metric sender and a check builder. A fresh scheduler waits for the first snapshot. See [stream lifetime](cma-startup.md#stream-lifetime) for backoff, JWT expiry and writes during disconnects.
+## Inside the agent
 
-## Threading model
+```mermaid
+flowchart TB
+    T["Transport<br/>gRPC stream, direct or reversed"] -->|"config, force check"| S["Scheduler<br/>queue, timers, limits"]
+    S -->|"build and start"| C["Checks"]
+    C --> N["Native checks<br/>in process"]
+    C --> X["Plugins<br/>child processes"]
+    N & X -->|"result"| S
+    S -->|"OTLP batch"| T
+```
 
-One thread runs `g_io_context->run()` for ordinary scheduling, checks, timers and signals. Blocking it delays every check and export. [Tests](../../../agent/test/test_main.cc) run the loop on a dedicated thread.
-
-- [`bireactor::OnReadDone`](../../../agent/src/bireactor.cc) rearms the read and calls `on_incomming_request` (spelling in source). Both transports post `scheduler::on_engine_request` to Asio. `OnDone` posts reactor release to avoid destroying a channel on its callback thread.
-- In reversed mode, `Import` creates the reactor and scheduler and sets up JWT expiry on a gRPC thread. [`scheduler::_start`](../../../agent/src/scheduler.cc) posts the first `update` to Asio. A callback error can stop the scheduler under `_protect` on the gRPC thread. These are [existing exceptions](../../conventions/cma.md#known-deviations--do-not-copy).
-- [Storage](../../../agent/src/drive_size.cc) and [Windows file checks](../../../agent/native_windows/src/check_files.cc) use workers that post results back. The [Event Log callback](../../../agent/native_windows/src/event_log/container.cc) protects its container with a mutex. Plugin completion arrives through Asio.
-
-## Protocol contract (`agent.proto`)
-
-[`agent.proto`](../../../agent/proto/agent.proto) defines two proto3 envelopes in `com.centreon.agent`. Each carries one message. Agents and pollers can run different versions.
-
-| Direction | Field | Meaning |
-|---|---|---|
-| CMA → Engine | `MessageFromAgent.init` | Identity and capabilities, including `encryption_ready` and `event_handler_managed` |
-| Engine → CMA | `MessageToAgent.config` | Full in-memory snapshot of services, timeperiods, limits, handler settings and, when negotiated, key and salt |
-| Engine → CMA | `force_check`, `enable_event_handler` | Run a waiting check by ID or override handler permission until the next snapshot |
-| CMA → Engine | `MessageFromAgent.otel_request` | An `ExportMetricsServiceRequest` inside the stream |
-| Engine → CMA | `otel_response` | Defined in the schema. The scheduler takes no action on it. |
-
-The separate unary `CACertificateService.GetCACertificate` belongs to [CA bootstrap](cma-startup.md#security-model). Follow the [additive contract rules](../../conventions/cma.md#protocol-and-otlp) for both connection modes and both peers.
-
-## Scheduler
-
-[`scheduler::update`](../../../agent/src/scheduler.cc) clears both waiting queues, resets the active count and handler permissions, and builds new checks with shared statistics. A replacement snapshot restarts the schedule. Old runs may finish, but the scheduler discards completions from an older snapshot.
-
-- **Defaults.** Zero `Service.check_interval`, `retry_interval` and `max_attempts` become 300 s, 60 s and 3 attempts. An empty `service_description` denotes the host check. When `utc_offset` is present on that check, `check_host_timezone` compares the offset and DST flag with the host. Both `utc_offset` and `dst_active` are optional.
-- **Timing.** First starts are spread from one second after configuration. The [worked example](agent-doc.md#scheduler) shows grouping, slot collisions and absolute scheduling. [Timeperiod helpers](../../../common/inc/com/centreon/common/check_timeperiod.hh) allow empty or unknown period names. Outside an active window, CMA defers to the next opening, or by 366 days if none is found within that horizon.
-- **Dispatch.** `_start_waiting_check` takes queued event handlers first, then due checks while below `max_concurrent_checks`. `force_check` starts a matching waiting check directly, bypassing the ordinary timeperiod and capacity checks. It cannot restart an already running check. See [known deviations](../../conventions/cma.md#known-deviations--do-not-copy).
-- **Completion.** The check computes the attempt and marks the state SOFT (retry) or HARD (confirmed). The scheduler stores the current result and requeues the check on its retry or normal cadence. [Trace the callbacks and event handlers](cma-checks.md#which-result-counts).
-
-## Checks
-
-[`default_check_builder`](../../../agent/src/scheduler.cc) decrypts an `encrypt::` command when a key is available, then tries to parse the command as JSON. Monitoring Connectors supply JSON such as `{"check":"health","args":{}}`. The builder handles `args.timeout` centrally.
-
-| Input | Execution path |
+| Component | Responsibility |
 |---|---|
-| `health` or `cpu_percentage` | Native code on both platforms. [Health](../../../agent/src/check_health.cc) reads check statistics. [CPU](../../../agent/src/native_check_cpu_base.cc) compares two OS snapshots. |
-| `uptime`, `storage`, `memory`, `service`, `network`, `counter`, `tasksched`, `files`, `eventlog_nscp`, `process_nscp` | Registered under `_WIN32` only. See [implementation notes and filters](agent-doc.md#native-checks). |
-| `custom` | [`check_custom`](../../../agent/src/check_exec.cc) resolves `args.name` and `ARGn` against local definitions, then uses the plugin path. |
-| Command that fails JSON parsing | `check_exec` launches a process, parses stdout into short and long output and performance data, and reports the exit code. |
-| Decryption failure, unknown JSON check, invalid arguments or malformed plugin command | `check_dummy` reports a CRITICAL configuration error asynchronously. |
+| Transport | Opens or accepts the stream, sends identity, queues writes, hands incoming messages to the scheduler. [Startup and connection](cma-startup.md#connecting-to-engine) |
+| Scheduler | Holds the current configuration, decides when each check starts, stores results, sends batches. [Scheduling](cma-checks.md#scheduling), [inside the scheduler](cma-internals.md#the-scheduler) |
+| Checks | One object per service: runs it, enforces its timeout, computes SOFT or HARD. [Running and completing](cma-checks.md#running-and-completing) |
+| Native checks | Measure with OS APIs: `health` and `cpu_percentage` everywhere, ten more on Windows. [Catalogue](agent-doc.md#native-checks) |
+| Shared libraries | gRPC, TLS, processes, encryption, perfdata and timeperiods come from `common/`. |
 
-## OTLP export contract
+Everything runs on one event-loop thread; gRPC and a few workers hand their work over to it. [Threads and lifetimes](cma-internals.md)
 
-[`scheduler::_store_result_in_metrics_and_exemplars`](../../../agent/src/scheduler.cc) encodes the result consumed at the [Engine boundary](../../../engine/modules/opentelemetry/src/centreon_agent/agent_check_result_builder.cc). Engine requests `use_exemplar = true`. The false branch is an empty stub.
+**Where in the code**
+- Transport: `agent/src/streaming_client.cc` (direct), `agent/src/streaming_server.cc` (reversed), `agent/src/bireactor.cc`
+- Scheduler: `agent/src/scheduler.cc`; checks: `agent/src/check.cc`, `agent/src/check_exec.cc`
+- Native checks: `agent/src/`, `agent/native_linux/src/`, `agent/native_windows/src/`
+- Contract: `agent/proto/agent.proto`; entry points: `agent/src/main.cc`, `agent/src/main_win.cc`
 
-| OTLP field | CMA meaning |
+## Known limits
+
+- **One event-loop thread.** A blocking call delays every check and export; slow OS calls must go to a worker thread.
+- **Settings need a restart.** Only `custom_check_file` is reloaded live, and new definitions apply after Engine's next configuration.
+- **Results can be lost on disconnection.** Direct mode: batches sent in the 10 s before reconnecting are dropped. Reversed mode: no new check starts until Engine reconnects, and results of runs still in progress are dropped.
+- **Reversed mode needs a token.** Without a JWT `token` setting, a reversed agent refuses every connection.
+- **Stopped schedulers stay in memory.** Their waiting checks hold them; in reversed mode one remains per replaced stream.
+- **Batch size is estimated.** Batches are sent early above about 2 MiB, but the estimate does not guarantee staying under `max_message_length`.
+- **Linux has two native checks.** Other measurements on Linux use plugins.
+- **`force_check` cannot force a running check**, and bypasses the concurrency limit and timeperiods.
+- **Plain text stops after one hour**, by design.
+
+## Where to look
+
+| Question | Page |
 |---|---|
-| `ResourceMetrics` | One result per service per request. Attributes `host.name` and `service.name` identify it. A host check has an empty service name. |
-| `status` gauge | Integer 0 OK, 1 WARNING, 2 CRITICAL or 3 UNKNOWN. The description uses the first output up to the first pipe. Exemplars `status_confirmed` and `current_attempt` carry confirmation and attempt. |
-| Performance gauges | Each perfdata label names a gauge with a unit, a double value and one type key among `counter`, `derive`, `absolute`, `auto` and `gauge`. Description, labels and units pass through `common::ensure_utf8`. |
-| Bounds | Exemplars `crit_gt`/`crit_ge`, `crit_lt`/`crit_le`, `warn_gt`/`warn_ge`, `warn_lt`/`warn_le`, `min` and `max`. Inclusive `@` ranges use `ge`/`le`. See the [low warning exception](../../conventions/cma.md#known-deviations--do-not-copy). |
-| Point timestamps | `start_time_unix_nano` is the run start. `time_unix_nano` is the result time. |
-
-The send timer advances by `export_period` on absolute time points and skips empty batches. A repeated service description flushes the batch **before** insertion. A size estimate above 2 MiB flushes it **after** insertion, below the 4 MiB minimum configured by the Linux schema. The scheduler first estimates average size once a batch exceeds ten resources and reuses that average. This heuristic cannot guarantee a maximum message size.
-
-## Local configuration
-
-[Linux startup](../../../agent/src/main.cc) reads a JSON file. [Windows startup](../../../agent/src/main_win.cc) reads the registry for the selected service. Both load settings once. Edits to the file named by `custom_check_file` refresh command definitions for the next snapshot. See [settings and installer paths](cma-startup.md#local-configuration) and [logging](cma-startup.md#logging).
-
-## Security model
-
-CMA starts plugins locally without a shell. Engine supplies a command line or names a command from the local custom file. The trust boundary includes TLS, token checks, fingerprint-based CA bootstrap, the one-hour plain-text stop, encrypted commands and credential cleanup. See [startup and trust handling](cma-startup.md#security-model) and [security conventions](../../conventions/cma.md#security).
+| Why does the host not appear, or why did it disconnect? | [From startup to shutdown](cma-startup.md) |
+| Why is a check late, missing, or SOFT instead of HARD? | [The life of a check](cma-checks.md) |
+| What exactly does Engine receive, and when? | [From measurement to Engine](cma-results.md) |
+| How the scheduler works, which thread runs what, who owns what, what happens on failure? | [Scheduler, threads, lifetimes and failures](cma-internals.md) |
+| Which settings and native checks exist? How do I add a check or test a change? | [Reference](agent-doc.md) |
+| What are the coding rules? | [CMA conventions](../../conventions/cma.md), [global conventions](../../conventions/global.md), [CMA tests](../../testing.md#centreon-monitoring-agent), [review criteria](../../../ARCHITECTURE.md#review-criteria) |
 
 ## Scope
 
@@ -130,17 +119,11 @@ CMA starts plugins locally without a shell. Engine supplies a command line or na
 | Shared libraries | The rest of `common/`, including gRPC, process, crypto, perfdata and timeperiod helpers, and `clib/` follow global conventions. See [consumer tests and dependencies](../../../ARCHITECTURE.md#cross-component-rules). |
 | Installation and tests | [Local configuration](cma-startup.md#local-configuration) lists installer and packaging paths. [CMA testing](../../testing.md#centreon-monitoring-agent) covers `agent/test/`, `tests/broker-engine/cma*.robot` and [`Agent.py`](../../../tests/resources/Agent.py). |
 
-## Layout and build
-
-[`agent/CMakeLists.txt`](../../../agent/CMakeLists.txt) builds `centagent_lib` and the platform executable. The portable core stays C++17-compatible. Windows builds with C++20. Linux links `libgcc` and `libstdc++` statically. CMA uses shared libraries and generated contracts without including Engine or Broker sources.
-
-`SRC_COMMON` includes the selected platform's `agent_info.cc` and `check_cpu.cc`. `SRC_LINUX` adds `config.cc`. `SRC_WINDOWS` adds `config_win.cc`, filters and Windows checks. Both builds generate agent and OTLP sources under `agent/src/`, including `SRC_PB_OTEL`. Linux also orders the build after `pb_open_telemetry_lib`. Template implementations such as `native_check_base.cc`, `native_check_cpu_base.cc` and `filter_rules.cc` are included by their instantiating sources. See [build and test commands](cma-checks.md#verify-the-change).
-
 ## Changes that need the owner's agreement first
 
 Ask before writing code for any of the following changes.
 
 - `agent.proto`, the OTLP encoding, the scheduler algorithm or `calcul_status_confirmation`
 - A new thread, a new `vcpkg.json` dependency, a new link library or a dynamic runtime dependency on Linux
-- Anything in the [security model](#security-model), with review by `@centreon/owners-security`
+- Anything in the [security model](cma-startup.md#trust-and-security), with review by `@centreon/owners-security`
 - A change under `common/`, including Engine-owned configuration
