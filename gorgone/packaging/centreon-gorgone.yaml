@@ -211,6 +211,8 @@ overrides:
       - perl(Date::Parse)
       - perl(XML::LibXML)
       - zeromq # libzmq loaded at runtime by ZMQ::FFI
+      - perl(LWP::UserAgent) # lwp http backend
+      - perl(LWP::Protocol::https) # lwp http backend
     recommends:
       - logrotate
 
@@ -258,6 +260,8 @@ overrides:
       - libxml-libxml-perl
       - libhttp-message-perl # HTTP::Status
       - libzmq5 # libzmq loaded at runtime by ZMQ::FFI
+      - libwww-perl # lwp http backend
+      - liblwp-protocol-https-perl # lwp http backend
       - perl-base
       - perl-modules
     recommends:
