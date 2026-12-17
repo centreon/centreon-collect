@@ -2,12 +2,7 @@
 # Minimal generic unary gRPC-over-HTTP/2-cleartext (prior-knowledge) client.
 # Usage: grpc-signal.pl <host> <port> </package.Service/Method> [<hex-request-body>]
 # Exits 0 if the server answered with HTTP :status 200 on this stream, 1 otherwise.
-#
-# Replaces shelling out to the "buf" Go binary for the single narrow RPC this
-# image needs (centengine's Engine/SignalProcess) - avoids pulling in a full
-# Go toolchain's worth of CVE surface for one unary call with a tiny message.
-# Verified against a real centengine gRPC server: RESTART reloads config,
-# SHUTDOWN stops the process, connection/timeout failures exit non-zero.
+# Avoids shipping buf (Go) for one unary RPC.
 use strict;
 use warnings;
 use Protocol::HTTP2::Client;

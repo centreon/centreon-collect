@@ -1,6 +1,5 @@
 #!/bin/sh
 
-# Only enable debug mode if requested
 if [ "${DEBUG}" = "true" ] || [ "${DEBUG}" = "1" ]; then
   set -x
   echo "Debug mode enabled"
@@ -8,8 +7,7 @@ fi
 
 set -e
 
-# Run each startup script located in BASEDIR.
-# ls is required to ensure that the scripts are properly sorted by name.
+# ls keeps the scripts sorted by name.
 BASEDIR="/usr/local/lib/centreon-gorgone/container.d"
 for file in $(find "$BASEDIR" -maxdepth 1 -type f | xargs -n1 basename | sort); do
   case "$file" in

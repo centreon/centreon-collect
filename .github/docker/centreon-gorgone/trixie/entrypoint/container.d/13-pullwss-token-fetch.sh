@@ -1,17 +1,6 @@
 #!/bin/sh
-# Self-fetch a real Centreon API token for pullwss auth instead of a static
-# GORGONE_TOKEN. Gated behind PULLWSS_TOKEN_NAME (unset = no-op). Reserved
-# for gorgone-central-poller: it skips the "Add Poller" flow that hands a
-# normal poller its static token, so it self-discovers one via the API —
-# NEVER set this on a classic/remote poller, which already has a token.
-#
-# POST {base_url}/login -> session token (centreonv2.pm:98-155). GET
-# {base_url}/administration/tokens/{name}[/users/{user_id}] with that token
-# -> plaintext token (works for a pre-existing token too). gorgoned reads
-# plain GORGONE_TOKEN natively (script.pm:364-370) — no GORGONE__ prefix.
-#
-# Retries only on transient failure (API not up yet); bad creds/unknown
-# token fail fast.
+# Opt-in (PULLWSS_TOKEN_NAME): fetch GORGONE_TOKEN from the Centreon API.
+# Central-as-poller only; a regular poller already has its token.
 
 set -e
 
@@ -19,8 +8,7 @@ if [ -z "${PULLWSS_TOKEN_NAME}" ]; then
     return 0
 fi
 
-# set +x: everything below touches the password/tokens; DEBUG=true must not
-# trace it into docker logs.
+# set +x: no secrets in DEBUG traces.
 debug_was_on=0
 if [ "${DEBUG}" = "true" ] || [ "${DEBUG}" = "1" ]; then
     debug_was_on=1
@@ -49,8 +37,6 @@ fi
 
 echo "=== Fetching pullwss token '${PULLWSS_TOKEN_NAME}' from Centreon API ==="
 
-# JSON::XS (already a gorgone dependency), not a regex — avoids matching the
-# wrong "token" key if the response nests one elsewhere.
 extract_login_token() {
     perl -MJSON::XS -0777 -ne '
         my $d = eval { decode_json($_) };

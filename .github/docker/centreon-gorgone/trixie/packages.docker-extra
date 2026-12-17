@@ -1,0 +1,12 @@
+# Image-only apt packages, added to the nfpm depends. One per line, `# reason`.
+perl                        # full interpreter (nfpm only declares perl-base/perl-modules)
+libprotocol-http2-perl      # grpc-signal.pl (systemctl shim -> centengine SignalProcess)
+curl                        # container.d/13-pullwss-token-fetch.sh
+wget                        # Centreon apt key download, kept for operators
+openssl                     # key/cert tooling for gorgone RSA keys and TLS
+ca-certificates             # TLS trust store (pullwss to Central, Centreon API, apt)
+sudo                        # container.d/00-init.sh (chown, apt-get), sudoers.d entries
+lsb-release                 # lsb_release -a run by the action and audit modules
+iputils-ping                # ping used by commands dispatched through gorgone
+tzdata                      # timezone data for cron module and logs
+rrdtool                     # rrdtool CLI, kept for parity with commands run through gorgone

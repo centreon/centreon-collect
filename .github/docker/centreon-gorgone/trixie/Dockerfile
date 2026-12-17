@@ -1,100 +1,35 @@
 # syntax=docker/dockerfile:1
 
-# Build arg to select gorgone Perl source: false=use .deb (production), true=use local repo (dev/test)
-ARG USE_SOURCE_GORGONE=false
+# Built from sources (no .deb), context = repo root. TYPE=poller|central selected at runtime.
 
-#############################################
-# Stage 1: Extract files from .deb packages
-#############################################
-FROM debian:13-slim AS extractor
+# apt dependency list from the nfpm deb depends
+FROM --platform=$BUILDPLATFORM mikefarah/yq:4.55.1@sha256:fa87b3ad7c976c0bed64906caf15d7038da29b47d70259a613aa7694de6dc71b AS apt-deps
 
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
-    bash -e <<EOF
-apt-get update
-apt-get install -y --no-install-recommends dpkg
+COPY gorgone/packaging/centreon-gorgone.yaml \
+     perl-libs/packaging/centreon-perl-libs-common.yaml \
+     .github/docker/centreon-gorgone/trixie/packages.docker-extra \
+     .github/docker/centreon-gorgone/trixie/packages.docker-exclude \
+     /workdir/
+
+WORKDIR /workdir
+
+# nfpm depends (first alternative, no version) - docker-exclude + docker-extra
+# hadolint ignore=DL4006
+RUN <<'EOF'
+set -euo pipefail
+strip() { sed -e '/^---$/d' -e 's/#.*//' -e 's/|.*//' -e 's/([^)]*)//g' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d'; }
+yq '... comments="" | .overrides.deb.depends[]' centreon-gorgone.yaml centreon-perl-libs-common.yaml \
+  | strip | sort -u > /tmp/nfpm.list
+strip < packages.docker-exclude | sort -u > /tmp/exclude.list
+strip < packages.docker-extra | sort -u > /tmp/extra.list
+grep -vxF -f /tmp/exclude.list /tmp/nfpm.list | cat - /tmp/extra.list | sort -u > /tmp/packages.list
+test -s /tmp/packages.list
+echo "=== apt packages ===" && cat /tmp/packages.list
 EOF
 
-# Extract .deb packages (mounted via --mount during build)
-RUN --mount=type=bind,source=packages-centreon,target=/packages \
-    mkdir -p /extracted && \
-    cd /packages && \
-    for deb in centreon-gorgone*.deb centreon-perl*.deb; do \
-        echo "Extracting $deb..."; \
-        dpkg-deb -x "$deb" /extracted/; \
-    done && \
-    echo "=== Extracted binaries ===" && \
-    ls -lah /extracted/usr/bin/ || true && \
-    echo "=== Extracted Perl modules ===" && \
-    ls -lah /extracted/usr/share/perl5/ || true && \
-    echo "=== Extracted configs ===" && \
-    ls -lah /extracted/etc/centreon-gorgone/ || true
-
-#############################################
-# Stage 1b/1c: Gorgone Perl source selector
-# USE_SOURCE_GORGONE=false → extract from .deb (production default)
-# USE_SOURCE_GORGONE=true  → copy from local repo source (dev/testing)
-#############################################
-FROM scratch AS gorgone-perl-false
-COPY --from=extractor /extracted/usr/share/perl5/gorgone /gorgone-modules/
-
-FROM scratch AS gorgone-perl-true
-COPY gorgone/gorgone/ /gorgone-modules/
-
-ARG USE_SOURCE_GORGONE=false
-# hadolint ignore=DL3006
-FROM gorgone-perl-${USE_SOURCE_GORGONE} AS gorgone-perl-selected
-
-#############################################
-# Stage 1h/1i: Gorgone binary selector
-# USE_SOURCE_GORGONE=false → extract gorgoned from .deb (production default)
-# USE_SOURCE_GORGONE=true  → copy gorgoned script from local repo source (dev/testing)
-#############################################
-FROM scratch AS gorgoned-bin-false
-COPY --from=extractor /extracted/usr/bin/gorgoned /gorgoned-bin/gorgoned
-
-FROM scratch AS gorgoned-bin-true
-COPY gorgone/gorgoned /gorgoned-bin/gorgoned
-
-ARG USE_SOURCE_GORGONE=false
-# hadolint ignore=DL3006
-FROM gorgoned-bin-${USE_SOURCE_GORGONE} AS gorgoned-bin-selected
-
-#############################################
-# Stage 1d/1e: Centreon Perl libs selector
-#############################################
-FROM scratch AS centreon-perl-false
-COPY --from=extractor /extracted/usr/share/perl5/centreon /centreon-modules/
-
-FROM scratch AS centreon-perl-true
-COPY perl-libs/lib/centreon/ /centreon-modules/
-
-ARG USE_SOURCE_GORGONE=false
-# hadolint ignore=DL3006
-FROM centreon-perl-${USE_SOURCE_GORGONE} AS centreon-perl-selected
-
-#############################################
-# Stage 1f/1g: Gorgone config selector
-#############################################
-FROM scratch AS gorgone-config-false
-COPY --from=extractor /extracted/etc/centreon-gorgone/ /gorgone-config/
-
-FROM scratch AS gorgone-config-true
-COPY gorgone/packaging/configuration/config.yaml /gorgone-config/config.yaml
-COPY gorgone/packaging/configuration/action.yaml /gorgone-config/config.d/39-action.yaml
-COPY gorgone/packaging/configuration/whitelist.conf.d/ /gorgone-config/config.d/whitelist.conf.d/
-
-ARG USE_SOURCE_GORGONE=false
-# hadolint ignore=DL3006
-FROM gorgone-config-${USE_SOURCE_GORGONE} AS gorgone-config-selected
-
-#############################################
-# Stage 2: Runtime - Debian 13 slim image
-#############################################
 FROM debian:13-slim AS gorgone
 
-# Documented image contract — values are normally injected via docker compose / -e flags.
-# Declared here so `docker inspect` lists them and `docker exec -it ... bash` sees them.
+# Image contract (set via compose / -e).
 ENV TYPE= \
     NAME= \
     GORGONE_UID= \
@@ -116,11 +51,7 @@ ENV TYPE= \
     MYSQL_USER=centreon \
     MYSQL_PASSWORD=
 
-ARG VERSION
-ARG IS_CLOUD
-ARG STABILITY
-
-# Create users and groups (Debian style)
+# Users and groups, as in centreon-common preinstall and centreon-gorgone postinstall.
 RUN bash -e <<EOF
 groupadd -g 33 www-data 2>/dev/null || true
 groupadd -g 900 centreon
@@ -131,13 +62,12 @@ groupadd -g 902 centreon-broker
 useradd -u 902 -g centreon-broker -m -r -l -d /var/lib/centreon-broker -s /bin/bash centreon-broker
 groupadd -g 903 centreon-gorgone
 useradd -u 903 -g centreon-gorgone -m -r -l -d /var/lib/centreon-gorgone -s /bin/bash centreon-gorgone
-usermod -aG centreon centreon-gorgone
-usermod -aG www-data centreon-gorgone
-usermod -aG centreon-engine centreon-gorgone
-usermod -aG centreon-broker centreon-gorgone
+usermod -aG centreon,www-data,centreon-engine,centreon-broker centreon-gorgone
+usermod -aG centreon-gorgone,centreon-engine,centreon-broker centreon
+usermod -aG centreon-gorgone,centreon centreon-engine
+usermod -aG centreon-gorgone,centreon centreon-broker
 EOF
 
-# Configure APT for optimal container usage
 COPY <<EOF /etc/apt/apt.conf.d/99custom
 Acquire::Retries "10";
 Acquire::https::Timeout "300";
@@ -146,10 +76,10 @@ APT::Install-Recommends "false";
 APT::Install-Suggests "false";
 EOF
 
-# Add Centreon plugins-stable repository (provides pre-built Perl modules for amd64 and arm64)
-# and install those packages plus runtime dependencies
+# Centreon plugins-stable repo (Perl modules), then the apt-deps package list.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    --mount=type=bind,from=apt-deps,source=/tmp/packages.list,target=/run/apt-deps/packages.list \
     bash -eo pipefail <<'EOF'
 apt-get update
 apt-get install -y --no-install-recommends gnupg wget ca-certificates
@@ -157,61 +87,23 @@ echo "deb [arch=amd64,arm64] https://packages.centreon.com/apt-plugins-stable/ t
     > /etc/apt/sources.list.d/centreon-plugins.list
 wget -qO- https://apt-key.centreon.com | gpg --dearmor > /etc/apt/trusted.gpg.d/centreon.gpg
 apt-get update
-apt-get install -y --no-install-recommends \
-    libnet-curl-perl \
-    libcrypt-openssl-aes-perl \
-    libssh-session-perl \
-    libmojo-ioloop-signal-perl \
-    perl \
-    libdbi-perl \
-    libdbd-mysql-perl \
-    libdbd-sqlite3-perl \
-    libjson-xs-perl \
-    libyaml-libyaml-perl \
-    libxml-simple-perl \
-    libhttp-daemon-perl \
-    libdigest-md5-file-perl \
-    libschedule-cron-perl \
-    librrds-perl \
-    libhash-merge-perl \
-    libjson-perl \
-    libmojolicious-perl \
-    libio-socket-ssl-perl \
-    libev-perl \
-    libclass-dbi-perl \
-    libcryptx-perl \
-    libcrypt-urandom-perl \
-    libnet-ssleay-perl \
-    libzmq-ffi-perl \
-    libzmq-constants-perl \
-    rrdtool \
-    curl \
-    openssl \
-    libssh2-1t64 \
-    libzmq5 \
-    libmariadb3 \
-    libgnutls30t64 \
-    sudo \
-    lsb-release \
-    iputils-ping \
-    wget \
-    tzdata \
-    ca-certificates \
-    libnetaddr-ip-perl \
-    libprotocol-http2-perl \
-    libdatetime-perl \
-    libdatetime-format-strptime-perl
-    # real deps of the autodiscovery module, missing until it was enabled
+xargs -a /run/apt-deps/packages.list apt-get install -y --no-install-recommends
 apt-get remove -y --purge gnupg
 apt-get autoremove -y
 rm -rf /tmp/* /var/tmp/* /usr/share/doc/* /usr/share/man/*
 EOF
 
-# Create directory structure
+# /var/cache/centreon/* (central only) created here: the non-root entrypoint cannot chown them.
 RUN bash -e <<EOF
 mkdir -p /etc/centreon/config.d/ \
-         /etc/centreon-gorgone/config.d \
-         /var/cache/centreon/ \
+         /etc/centreon-gorgone/config.d/cron.d \
+         /etc/centreon-gorgone/config.d/whitelist.conf.d \
+         /var/cache/centreon/backup \
+         /var/cache/centreon/config/engine \
+         /var/cache/centreon/config/broker \
+         /var/cache/centreon/config/export \
+         /var/cache/centreon/config/vmware \
+         /var/cache/centreon-gorgone/autodiscovery \
          /var/lib/centreon/centcore/ \
          /var/lib/centreon-gorgone/.keys \
          /var/log/centreon-gorgone \
@@ -224,8 +116,16 @@ chown -R centreon-gorgone:centreon /etc/centreon/
 chmod -R 775 /etc/centreon/
 chown -R centreon-gorgone:centreon-gorgone /etc/centreon-gorgone/
 chmod -R 775 /etc/centreon-gorgone/
-chown centreon:centreon /var/cache/centreon
-chmod 775 /var/cache/centreon
+chown -R centreon:centreon /var/cache/centreon
+chmod 0775 /var/cache/centreon /var/cache/centreon/backup
+chmod 02775 /var/cache/centreon/config \
+            /var/cache/centreon/config/engine \
+            /var/cache/centreon/config/broker \
+            /var/cache/centreon/config/export \
+            /var/cache/centreon/config/vmware
+chown -R centreon-gorgone:centreon-gorgone /var/cache/centreon-gorgone
+chmod 0775 /var/cache/centreon-gorgone
+chmod 0770 /var/cache/centreon-gorgone/autodiscovery
 touch /var/lib/centreon/centcore.cmd
 chown -R centreon-gorgone:centreon /var/lib/centreon/
 chmod -R 775 /var/lib/centreon/
@@ -246,36 +146,26 @@ chmod 0755 /var/lib/centreon-broker
 rm -f /bin/systemctl
 EOF
 
-# Copy ONLY runtime files from extractor (no package metadata, docs, or systemd files)
+# Gorgone and centreon::common (the only perl-libs part gorgone uses), from sources.
+COPY --link --chmod=755 gorgone/gorgoned /usr/bin/gorgoned
+COPY --link gorgone/gorgone/ /usr/share/perl5/gorgone/
+COPY --link perl-libs/lib/centreon/common/ /usr/share/perl5/centreon/common/
 
-# Gorgone binaries
-# gorgoned comes from gorgoned-bin-selected (either .deb or local repo source, see USE_SOURCE_GORGONE)
-COPY --from=gorgoned-bin-selected --link --chmod=755 /gorgoned-bin/gorgoned /usr/bin/gorgoned
+COPY --chown=centreon-gorgone:centreon-gorgone --chmod=775 \
+     gorgone/packaging/configuration/config.yaml /etc/centreon-gorgone/config.yaml
+COPY --chown=centreon-gorgone:centreon-gorgone --chmod=775 \
+     gorgone/packaging/configuration/action.yaml /etc/centreon-gorgone/config.d/39-action.yaml
+COPY --chown=centreon-gorgone:centreon-gorgone --chmod=775 \
+     gorgone/packaging/configuration/whitelist.conf.d/ /etc/centreon-gorgone/config.d/whitelist.conf.d/
 
-# Perl modules (centreon-gorgone and centreon-perl) - use Debian's perl5 path
-# gorgone modules come from gorgone-perl-selected (either .deb or local repo source)
-COPY --from=gorgone-perl-selected --link /gorgone-modules/ /usr/share/perl5/gorgone/
-COPY --from=centreon-perl-selected --link /centreon-modules/ /usr/share/perl5/centreon/
-
-# Configuration files
-COPY --from=gorgone-config-selected --chown=centreon-gorgone:centreon-gorgone --chmod=775 \
-     /gorgone-config/ /etc/centreon-gorgone/
-
-# Static poller config — dynamic params (id, token, address, port) are injected via env vars
-# (GORGONE_UID, GORGONE_TOKEN, CENTRAL_HOST, CENTRAL_PORT) using load_env_config at startup
+# Poller config: id/token/address/port come from env (load_env_config).
 COPY --chown=centreon-gorgone:centreon-gorgone --chmod=775 \
      .github/docker/centreon-gorgone/trixie/config/40-gorgoned.yaml \
      /etc/centreon-gorgone/config.d/40-gorgoned.yaml
 
-# TYPE=central's config.d files (30/31/40/41) are not baked into the image —
-# they're written directly by container.d/10-create-config.sh at startup
-# (heredocs, env vars expand naturally), so they never collide with the
-# poller config.d/40-gorgoned.yaml baked in above.
+# TYPE=central config.d files are written at startup by container.d/10-create-config.sh.
 
-# Copy entrypoint, systemctl, and sudoers (from source repo, not from .deb packages)
 COPY --link --chmod=755 .github/docker/centreon-gorgone/trixie/systemctl /usr/bin/systemctl
-# gRPC client for the systemctl shim's centengine SignalProcess call (replaces
-# shelling out to the buf Go binary - see grpc-signal.pl for why).
 COPY --link --chmod=755 .github/docker/centreon-gorgone/trixie/grpc-signal.pl /usr/local/lib/centreon-gorgone/grpc-signal.pl
 COPY --link --chmod=755 .github/docker/centreon-gorgone/trixie/entrypoint /usr/local/lib/centreon-gorgone/
 COPY --link --chmod=600 .github/docker/centreon-gorgone/trixie/sudoers/centreon /etc/sudoers.d/centreon
@@ -283,22 +173,19 @@ COPY --link --chmod=600 gorgone/packaging/sudoers.d/centreon-gorgone /etc/sudoer
 COPY --link --chmod=600 .github/docker/centreon-gorgone/trixie/sudoers/sudoersCentreon /etc/sudoers.d/centreon-docker
 COPY --link --chmod=755 gorgone/contrib/gorgone_install_plugins.pl /usr/bin/gorgone_install_plugins.pl
 
-# Perl library path for Debian
 ENV PERL5LIB=/usr/share/perl5:/usr/lib/perl5
 
-# Verify critical files exist and Perl syntax
-RUN echo "=== Verification ===" && \
-    ls -lah /usr/bin/gorgoned && \
-    ls -lah /usr/share/perl5/gorgone/ && \
-    ls -lah /usr/share/perl5/centreon/ && \
-    ls -lah /etc/centreon-gorgone/ && \
-    perl -c /usr/bin/gorgoned && \
-    echo "=== Files verified ==="
+# Every shipped .pm must load: a missing apt dependency fails the build.
+RUN --mount=type=bind,source=.github/docker/centreon-gorgone/trixie/perl-modules-check.pl,target=/tmp/perl-modules-check.pl \
+    --mount=type=bind,source=.github/docker/centreon-gorgone/trixie/perl-modules-check.exclude,target=/tmp/perl-modules-check.exclude \
+    bash -e <<'EOF'
+perl -c /usr/bin/gorgoned
+perl -c /usr/local/lib/centreon-gorgone/grpc-signal.pl
+perl /tmp/perl-modules-check.pl /tmp/perl-modules-check.exclude /usr/share/perl5 gorgone centreon/common
+EOF
 
-# OCI image metadata for supply chain traceability (used by Scout, registries, and auditing)
 ARG BUILD_DATE
 ARG BUILD_VERSION=unknown
-ARG PACKAGE_SOURCES=unknown
 ARG GIT_REVISION=unknown
 
 LABEL org.opencontainers.image.title="Centreon Gorgone" \
@@ -309,11 +196,10 @@ LABEL org.opencontainers.image.title="Centreon Gorgone" \
       org.opencontainers.image.source="https://github.com/centreon/centreon-collect" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.vendor="Centreon" \
-      org.centreon.package-sources="${PACKAGE_SOURCES}" \
+      org.centreon.package-sources="source:${GIT_REVISION}" \
       org.centreon.base-image="debian:13-slim" \
       org.centreon.release-stage="beta"
 
-# Set the working directory
 WORKDIR /etc/centreon-gorgone/
 
 USER centreon-gorgone
