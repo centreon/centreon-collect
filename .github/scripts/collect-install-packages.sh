@@ -16,6 +16,15 @@ if [ "$ID" = "almalinux" ]; then
   echo "::warning::offline install failed, a dependency is missing from the test image"
   dnf clean metadata
   dnf install -y --setopt=install_weak_deps=False --setopt=retries=2 --setopt=timeout=60 --setopt=skip_if_unavailable=True ./*.rpm
+elif [ "$ID" = "opensuse-leap" ]; then
+  rm -f ./*-selinux-*.rpm # avoid to install selinux packages which are dependent to centreon-common-selinux
+  # the signing key of the packages under test is not imported in the test image
+  if zypper -n --no-gpg-checks --no-refresh install --no-recommends ./*.rpm; then
+    exit 0
+  fi
+  echo "::warning::offline install failed, a dependency is missing from the test image"
+  zypper -n refresh
+  zypper -n --no-gpg-checks install --no-recommends ./*.rpm
 else
   if apt-get install -y --no-install-recommends ./*.deb; then
     exit 0

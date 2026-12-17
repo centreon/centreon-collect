@@ -883,6 +883,7 @@ jobs:
             const trixie_mysql_8_4       = cfg('trixie',   'mysql:8.4');
             const jammy_mariadb_10_11    = cfg('jammy',    'mariadb:10.11');
             const noble_mariadb_10_11    = cfg('noble',    'mariadb:10.11');
+            const opensuse_leap16_mariadb_11_8 = cfg('opensuse-leap16', 'mariadb:11.8');
 
             // Fixed weekday -> preferred configuration (0=sunday, 1=monday, ..., 6=saturday)
             const dailyConfigByDayOfWeek = {
@@ -906,7 +907,8 @@ jobs:
             const cmaConfigs = [
               alma10_mariadb_11_8, alma9_mysql_8_0, alma8_mariadb_10_11,
               bookworm_mariadb_10_11, trixie_mysql_8_4,
-              jammy_mariadb_10_11, noble_mariadb_10_11
+              jammy_mariadb_10_11, noble_mariadb_10_11,
+              opensuse_leap16_mariadb_11_8
             ];
             const cloud = alma10_mysql_8_4;
             let main = isCloud ? cloud : alma10_mariadb_11_8;
