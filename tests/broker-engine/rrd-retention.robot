@@ -19,7 +19,7 @@ BERRDLATE1
     ...    Then the RRD output buffers the metric and the status of this result
     ...    And it merges them into their RRD files
     ...    And the row of the metric gets the value of the result
-    [Tags]    rrd    retention    bbdo3    MON-206113
+    [Tags]    rrd    retention    bbdo3    MON-206113    MON-219368
     Ctn Late Point Is Merged    ${EMPTY}
 
 BERRDLATE2
@@ -29,7 +29,7 @@ BERRDLATE2
     ...    Then the RRD output buffers the metric and the status of this result
     ...    And it merges them into their RRD files
     ...    And the row of the metric gets the value of the result
-    [Tags]    rrd    retention    rrdcached    bbdo3    MON-206113
+    [Tags]    rrd    retention    rrdcached    bbdo3    MON-206113    MON-219368
     Ctn Late Point Is Merged    ${BROKER_LIB}/rrdcached.sock
 
 BERRDDUP1
@@ -38,7 +38,7 @@ BERRDDUP1
     ...    When the service receives a result at the time of this update
     ...    Then the RRD output logs an error for this duplicate
     ...    And it does not buffer it
-    [Tags]    rrd    retention    bbdo3    MON-206113
+    [Tags]    rrd    retention    bbdo3    MON-206113    MON-219368
     Ctn Config Rrd Retention    ${EMPTY}
     ${start}    Ctn Start Rrd Retention Test
     ${now}    Evaluate    int(time.time()) // 300 * 300    modules=time
@@ -66,7 +66,7 @@ BERRDRESTART1
     ...    Then the buffers are written to their files
     ...    When the RRD broker is started again
     ...    Then the buffers are merged into their RRD files once orphaned
-    [Tags]    rrd    retention    bbdo3    MON-206113
+    [Tags]    rrd    retention    bbdo3    MON-206113    MON-219368
     Ctn Config Rrd Retention    ${EMPTY}
     # The buffers must not be merged before the stop: no size threshold, an
     # episode left incomplete (the RRD files are updated at now, the late point
