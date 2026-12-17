@@ -40,7 +40,6 @@
 #include "com/centreon/engine/sehandlers.hh"
 #include "com/centreon/engine/statusdata.hh"
 #include "com/centreon/engine/string.hh"
-#include "common/timeperiods/timezone.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
@@ -1679,7 +1678,7 @@ int host::run_scheduled_check(int check_options, double latency) {
         // No check period defined means any time is valid.
         if (this->check_period_ptr)
           next_valid_time = this->check_period_ptr->get_next_valid_time(
-              preferred_time, string_to_timezone(get_timezone()));
+              preferred_time, get_resolved_timezone());
         else
           next_valid_time = std::max(preferred_time, ::time(nullptr));
       }
@@ -2577,7 +2576,7 @@ bool host::verify_check_viability(int check_options,
       if (this->check_period_ptr &&
           !this->check_period_ptr->check_time_against_period(
               static_cast<unsigned long>(current_time),
-              string_to_timezone(get_timezone()))) {
+              get_resolved_timezone())) {
         preferred_time = current_time;
         if (time_is_valid)
           *time_is_valid = false;
@@ -3565,7 +3564,7 @@ int host::process_check_result_3x(enum host::host_state new_state,
       // No check period defined means any time is valid.
       if (check_period_ptr)
         next_valid_time = check_period_ptr->get_next_valid_time(
-            preferred_time, string_to_timezone(get_timezone()));
+            preferred_time, get_resolved_timezone());
       else
         next_valid_time = std::max(preferred_time, ::time(nullptr));
       set_next_check(next_valid_time);
@@ -3814,7 +3813,7 @@ void host::check_result_freshness() {
     {
       if (host_ptr->check_period_ptr &&
           !host_ptr->check_period_ptr->check_time_against_period(
-              current_time, string_to_timezone(host_ptr->get_timezone())))
+              current_time, host_ptr->get_resolved_timezone()))
         continue;
     }
     /* the results for the last check of this host are stale */

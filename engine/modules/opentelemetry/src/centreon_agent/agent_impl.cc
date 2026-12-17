@@ -311,8 +311,9 @@ bool com::centreon::engine::modules::opentelemetry::centreon_agent::detail::
     // Resolve the configured IANA zone to its current effective UTC offset and
     // DST state.
     const absl::TimeZone::CivilInfo info =
-        com::centreon::common::timeperiods::string_to_timezone(timezone).At(
-            absl::Now());
+        com::centreon::common::timeperiods::string_to_timezone(timezone)
+            .value_or(com::centreon::common::timeperiods::local_timezone())
+            .At(absl::Now());
     serv->set_utc_offset(static_cast<int32_t>(info.offset));
     serv->set_dst_active(info.is_dst);
   }

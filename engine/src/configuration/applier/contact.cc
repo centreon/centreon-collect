@@ -26,6 +26,7 @@
 #include "com/centreon/engine/exceptions/error.hh"
 #include "com/centreon/engine/globals.hh"
 #include "com/centreon/engine/logging/logger.hh"
+#include "common/timeperiods/timezone.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
@@ -371,6 +372,16 @@ void applier::contact::resolve_object(const configuration::Contact& obj,
   if (ct_it == engine::contact::contacts.end() || !ct_it->second)
     throw engine_error() << fmt::format(
         "Cannot resolve non-existing contact '{}'", obj.contact_name());
+
+  // An unknown timezone is replaced by the local one: say so.
+  if (!com::centreon::common::timeperiods::string_to_timezone(obj.timezone())) {
+    SPDLOG_LOGGER_WARN(
+        config_logger,
+        "Warning: contact '{}' has an unknown timezone '{}', the "
+        "local timezone is used",
+        obj.contact_name(), obj.timezone());
+    ++err.config_warnings;
+  }
 
   ct_it->second->get_host_notification_commands().clear();
 

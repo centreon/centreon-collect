@@ -84,6 +84,7 @@ class contact {
   void set_retain_nonstatus_information(bool retain);
   std::string const& get_timezone() const;
   void set_timezone(std::string const& timezone);
+  const absl::TimeZone& get_resolved_timezone() const;
   bool notify_on(notifier::notifier_type type,
                  notifier::notification_flag notif) const;
   uint32_t notify_on(notifier::notifier_type type) const;
@@ -175,7 +176,10 @@ class contact {
   std::string _service_notification_period;
   bool _host_notifications_enabled;
   bool _service_notifications_enabled;
+  /* The timezone as configured, shown in macros and sent to Broker. */
   std::string _timezone;
+  /* _timezone loaded once, for the time computations. */
+  absl::TimeZone _resolved_timezone;
   std::list<std::shared_ptr<commands::command>> _host_notification_commands;
   std::list<std::shared_ptr<commands::command>> _service_notification_commands;
   contactgroup_map_unsafe _contactgroups;

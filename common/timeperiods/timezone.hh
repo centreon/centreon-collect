@@ -19,6 +19,7 @@
 #ifndef CCC_TIMEPERIODS_TIMEZONE_HH
 #define CCC_TIMEPERIODS_TIMEZONE_HH
 
+#include <optional>
 #include <string>
 
 #include "absl/time/time.h"
@@ -26,7 +27,7 @@
 namespace com::centreon::common::timeperiods {
 
 const absl::TimeZone& local_timezone();
-absl::TimeZone string_to_timezone(const std::string& name);
+std::optional<absl::TimeZone> string_to_timezone(const std::string& name);
 
 }  // namespace com::centreon::common::timeperiods
 

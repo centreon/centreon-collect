@@ -39,7 +39,6 @@
 #include "com/centreon/engine/objects.hh"
 #include "com/centreon/engine/sehandlers.hh"
 #include "com/centreon/engine/string.hh"
-#include "common/timeperiods/timezone.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
@@ -736,8 +735,8 @@ com::centreon::engine::service* add_service(
   if (!host_id) {
     engine_logger(log_config_error, basic)
         << "Error: The service '" << description
-        << "' cannot be created because" << " host '" << host_name
-        << "' does not exist (host_id is null)";
+        << "' cannot be created because"
+        << " host '" << host_name << "' does not exist (host_id is null)";
     config_logger->error(
         "Error: The service '{}' cannot be created because host '{}' does not "
         "exist (host_id is null)",
@@ -2054,7 +2053,7 @@ int service::handle_async_check_result(
       // No check period defined means any time is valid.
       if (this->check_period_ptr)
         next_valid_time = this->check_period_ptr->get_next_valid_time(
-            preferred_time, string_to_timezone(get_timezone()));
+            preferred_time, get_resolved_timezone());
       else
         next_valid_time = std::max(preferred_time, ::time(nullptr));
       set_next_check(next_valid_time);
@@ -2546,7 +2545,7 @@ int service::run_scheduled_check(int check_options, double latency) {
 
       // Make sure we rescheduled the next service check at a valid time.
       {
-        const absl::TimeZone tz = string_to_timezone(get_timezone());
+        const absl::TimeZone& tz = get_resolved_timezone();
         // No check period defined means any time is valid.
         if (this->check_period_ptr)
           next_valid_time =
@@ -3190,8 +3189,7 @@ bool service::verify_check_viability(int check_options,
     {
       if (this->check_period_ptr &&
           !this->check_period_ptr->check_time_against_period(
-              (unsigned long)current_time,
-              string_to_timezone(get_timezone()))) {
+              (unsigned long)current_time, get_resolved_timezone())) {
         preferred_time = current_time;
         if (time_is_valid)
           *time_is_valid = false;
@@ -3819,7 +3817,7 @@ void service::check_result_freshness() {
     {
       if (service_ptr->check_period_ptr &&
           !service_ptr->check_period_ptr->check_time_against_period(
-              current_time, string_to_timezone(service_ptr->get_timezone())))
+              current_time, service_ptr->get_resolved_timezone()))
         continue;
     }
 
