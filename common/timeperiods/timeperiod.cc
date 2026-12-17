@@ -20,6 +20,7 @@
 
 #include <fmt/ranges.h>
 #include <spdlog/logger.h>
+#include <spdlog/spdlog.h>
 
 #include "absl/container/flat_hash_set.h"
 #include "absl/time/civil_time.h"

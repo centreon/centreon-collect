@@ -31,12 +31,16 @@ target_include_directories(timeperiods PUBLIC
   ${CMAKE_BINARY_DIR}
 )
 
+# spdlog stays public so that every consumer is built against the compiled
+# spdlog library (SPDLOG_COMPILED_LIB).
 target_link_libraries(timeperiods
   PUBLIC
     spdlog::spdlog
     fmt::fmt
 )
 
+# Only for state.pb.h: linking centreon_engine_conf would pull it into ut_common,
+# which links protobuf before it, while it does not declare protobuf itself.
 add_dependencies(timeperiods centreon_engine_conf)
 
 target_compile_definitions(timeperiods PRIVATE
@@ -46,5 +50,6 @@ set_target_properties(timeperiods PROPERTIES
   POSITION_INDEPENDENT_CODE ON
 )
 
+# Shared code: the precompiled header of common, not the one of a consumer.
 target_precompile_headers(timeperiods PRIVATE
-  ${CMAKE_SOURCE_DIR}/engine/precomp_inc/precomp.hh)
+  ${CMAKE_SOURCE_DIR}/common/precomp_inc/precomp.hh)

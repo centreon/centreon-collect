@@ -19,6 +19,13 @@
 
 #ifndef CCC_TIMEPERIODS_DATERANGE_HH
 #define CCC_TIMEPERIODS_DATERANGE_HH
+
+#include <array>
+#include <cstdint>
+#include <iosfwd>
+#include <list>
+#include <string_view>
+
 #include "common/timeperiods/timeperiod_types.hh"
 #include "common/timeperiods/timerange.hh"
 
