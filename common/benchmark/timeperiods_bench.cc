@@ -46,6 +46,7 @@
 #include "common/engine_conf/timeperiod_helper.hh"
 #include "common/log_v2/log_v2.hh"
 #include "common/timeperiods/timeperiod.hh"
+#include "common/timeperiods/timezone.hh"
 
 namespace cfg = com::centreon::engine::configuration;
 namespace ctp = com::centreon::common::timeperiods;
@@ -480,6 +481,28 @@ void BM_engine_gnvt_long_exception_excl(benchmark::State& state) {
               set);
 }
 BENCHMARK(BM_engine_gnvt_long_exception_excl);
+
+/* Loading the timezone of a host, a service or a contact from its directive.
+ * Engine did it before each computation; it now does it once, when the
+ * directive is set, so this is the cost saved per computation. */
+void engine_timezone_resolve(benchmark::State& state, const std::string& name) {
+  for (auto _ : state) {
+    absl::TimeZone tz =
+        ctp::string_to_timezone(name).value_or(ctp::local_timezone());
+    benchmark::DoNotOptimize(tz);
+  }
+}
+
+void BM_engine_timezone_resolve_named(benchmark::State& state) {
+  engine_timezone_resolve(state, ":Europe/Paris");
+}
+BENCHMARK(BM_engine_timezone_resolve_named);
+
+/* No timezone directive, the most common case: the local timezone. */
+void BM_engine_timezone_resolve_empty(benchmark::State& state) {
+  engine_timezone_resolve(state, "");
+}
+BENCHMARK(BM_engine_timezone_resolve_empty);
 
 // ── Agent: lookup by name, then computation ────────────────────────────────
 

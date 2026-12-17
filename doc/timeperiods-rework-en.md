@@ -110,16 +110,16 @@ The program sets `TZ=:Europe/Paris`. Reference instants are fixed and in the fut
 
 | Scenario | Before optimisations | Final |
 |---|---|---|
-| `BM_engine_check_24x7` | 230 ns | 94 ns |
-| `BM_engine_check_workhours_outside` | 510 ns | 273 ns |
-| `BM_engine_gnvt_workhours_search` (Saturday → Monday) | 499 ns | 269 ns |
-| `BM_engine_gnvt_exceptions` (3rd Monday of the month) | 521 ns | 321 ns |
-| `BM_engine_gnvt_exclusion` | 586 ns | 305 ns |
-| `BM_engine_gnvt_exclusion_chain/16` | 594 µs | 375 µs |
-| `BM_engine_gnvt_none` (`none` timeperiod) | 31 µs | 12 ns |
+| `BM_engine_check_24x7` | 230 ns | 82 ns |
+| `BM_engine_check_workhours_outside` | 510 ns | 250 ns |
+| `BM_engine_gnvt_workhours_search` (Saturday → Monday) | 499 ns | 252 ns |
+| `BM_engine_gnvt_exceptions` (3rd Monday of the month) | 521 ns | 305 ns |
+| `BM_engine_gnvt_exclusion` | 586 ns | 281 ns |
+| `BM_engine_gnvt_exclusion_chain/16` | 594 µs | 331 µs |
+| `BM_engine_gnvt_none` (`none` timeperiod) | 31 µs | 7 ns |
 | `BM_engine_gnvt_long_exception_excl` (excluding a 5-year exception) | 298 µs | 1.4 µs |
-| `BM_bam_duration_intersect_month_24x7` | 10.3 µs | 5.7 µs |
-| `BM_bam_duration_intersect_month_exclusion` | 26.2 µs | 15.7 µs |
+| `BM_bam_duration_intersect_month_24x7` | 10.3 µs | 5.3 µs |
+| `BM_bam_duration_intersect_month_exclusion` | 26.2 µs | 14.8 µs |
 
 "Before optimisations" is the library once extracted, before the last performance changes:
 
@@ -127,9 +127,12 @@ The program sets `TZ=:Europe/Paris`. Reference instants are fixed and in the fut
 - the local time zone is resolved once;
 - a single civil day conversion per scanned day;
 - the occurrence of an exception is computed directly instead of walking the exception from its start;
-- a timeperiod with no range and no exception is not scanned.
+- a timeperiod with no range and no exception is not scanned;
+- the exclusions are checked for cycles once, when the timeperiods are resolved, so the searches no longer keep the set of timeperiods being evaluated: 5 to 7% less on the exclusion chains (paired A/B measure), nothing measurable with a single exclusion.
 
-For comparison, the agent, which keeps the original algorithm, measures 430 ns on `BM_agent_in_period_inside` and 948 ns on `BM_agent_next_valid_outside`, lookup by name included, against 93 ns and 269 ns for the equivalent `Engine` scenarios.
+For comparison, the agent, which keeps the original algorithm, measures 418 ns on `BM_agent_in_period_inside` and 905 ns on `BM_agent_next_valid_outside`, lookup by name included, against 81 ns and 252 ns for the equivalent `Engine` scenarios.
+
+**Time zone of a host, a service or a contact.** `Engine` used to load it from its directive before each computation. It now loads it once, when the directive is set (`get_resolved_timezone()`). `BM_engine_timezone_resolve_named` (`:Europe/Paris`, 13 ns) and `BM_engine_timezone_resolve_empty` (no directive, 7 ns) measure that load, that is the cost saved per computation: 8 to 16% of a simple check such as `BM_engine_check_24x7`.
 
 ## 9. Tests
 
