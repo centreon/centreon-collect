@@ -269,6 +269,9 @@ time_t calculate_time_from_weekday_of_month(int year,
                                             const absl::TimeZone& tz) {
   const int y = year + 1900;
   const int m = month + 1;
+  if (weekday < 0 || weekday > 6)
+    return (time_t)-1;
+
   const absl::Weekday wd = k_weekday[weekday];
 
   // Positive offset (3rd thursday): first occurrence on/after the 1st, then

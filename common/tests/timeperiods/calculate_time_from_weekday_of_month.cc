@@ -162,3 +162,15 @@ TEST(calculate_time_from_weekday_of_month_test,
                                                  utc()),
             utc_midnight(2016, 10, 4));
 }
+
+// The weekday comes from a protobuf message, which the .cfg parser fills
+// with 0 to 6 only, but another producer could fill with anything: a value
+// out of range is refused as a date that does not exist, instead of reading
+// out of the weekday table.
+TEST(calculate_time_from_weekday_of_month_test, invalid_weekday) {
+  EXPECT_EQ(calculate_time_from_weekday_of_month(k2016, kOctober, 7, 1, utc()),
+            (time_t)-1);
+  EXPECT_EQ(
+      calculate_time_from_weekday_of_month(k2016, kOctober, -1, -1, utc()),
+      (time_t)-1);
+}
