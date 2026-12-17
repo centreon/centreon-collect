@@ -1,0 +1,4 @@
+# Skipped by perl-modules-check.pl (relative to /usr/share/perl5). A file that loads fails the build.
+# scom: compile error at class.pm:479 (MON-220323), off by default.
+gorgone/modules/plugins/scom/class.pm                                   # compile error
+gorgone/modules/plugins/scom/hooks.pm                                   # requires class.pm above

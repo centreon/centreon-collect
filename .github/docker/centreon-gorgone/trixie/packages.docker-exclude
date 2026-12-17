@@ -1,0 +1,4 @@
+# Removed from the nfpm depends: content copied from sources. One per line, `# reason`.
+centreon-common             # users/groups/dirs recreated in the Dockerfile
+centreon-perl-libs-common   # perl-libs/lib/centreon/common copied from sources
+
