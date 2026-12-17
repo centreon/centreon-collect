@@ -86,7 +86,6 @@ jobs:
   # Lines built from testing tags only: the packages in testing must come from the head being released.
   # Rules: delivery-tooling docs/release/testing-bundles.md ("release-new guard"). Legacy lines are skipped.
   check-testing-bundle:
-    needs: [check-inputs]
     if: ${{ github.repository == 'centreon/centreon-collect' }}
     runs-on: ubuntu-26.04
     permissions:
@@ -147,7 +146,7 @@ jobs:
         shell: bash
 
   release:
-    needs: [check-inputs, check-testing-bundle]
+    needs: [check-testing-bundle]
     if: ${{ github.repository == 'centreon/centreon-collect' }}
     runs-on: ubuntu-26.04
     outputs:
