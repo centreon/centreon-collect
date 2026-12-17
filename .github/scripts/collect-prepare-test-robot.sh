@@ -28,6 +28,9 @@ if [ "$distrib" = "ALMALINUX" ]; then
   dnf groupinstall -y "Development Tools"
   #dnf install -y python3-devel
   dnf clean all
+elif [ "${distrib#OPENSUSE}" != "$distrib" ]; then
+  zypper -n install -y -t pattern devel_basis
+  zypper -n clean
 else
   apt-get update
   apt-get install -y build-essential

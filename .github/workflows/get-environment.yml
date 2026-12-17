@@ -73,6 +73,9 @@ on:
       cma_robot_matrix:
         description: "matrix to use for cma jobs (contains arch)"
         value: ${{ jobs.get-environment.outputs.cma_robot_matrix }}
+      cma_unit_test_matrix:
+        description: "matrix to use for cma unit tests: collect_matrix plus the cma-only systems (contains arch)"
+        value: ${{ jobs.get-environment.outputs.cma_unit_test_matrix }}
       is_targeting_feature_branch:
         description: "if it is a PR, check if targeting a feature branch"
         value: ${{ jobs.get-environment.outputs.is_targeting_feature_branch }}
@@ -121,6 +124,7 @@ jobs:
       collect_robot_matrix: ${{ steps.get_os_database_matrix.outputs.collect_robot_matrix }}
       cma_matrix: ${{ steps.get_os_database_matrix.outputs.cma_matrix }}
       cma_robot_matrix: ${{ steps.get_os_database_matrix.outputs.cma_robot_matrix }}
+      cma_unit_test_matrix: ${{ steps.get_os_database_matrix.outputs.cma_unit_test_matrix }}
       is_targeting_feature_branch: ${{ steps.get_stability.outputs.is_targeting_feature_branch }}
       is_nightly: ${{ steps.get_nightly_status.outputs.is_nightly }}
       aws_ci_role_arn: ${{ steps.get_aws_ci_role.outputs.aws_ci_role_arn }}
@@ -883,6 +887,7 @@ jobs:
             const trixie_mysql_8_4       = cfg('trixie',   'mysql:8.4');
             const jammy_mariadb_10_11    = cfg('jammy',    'mariadb:10.11');
             const noble_mariadb_10_11    = cfg('noble',    'mariadb:10.11');
+            const opensuse_leap16_mariadb_11_8 = cfg('opensuse-leap16', 'mariadb:11.8');
 
             // Fixed weekday -> preferred configuration (0=sunday, 1=monday, ..., 6=saturday)
             const dailyConfigByDayOfWeek = {
@@ -906,7 +911,8 @@ jobs:
             const cmaConfigs = [
               alma10_mariadb_11_8, alma9_mysql_8_0, alma8_mariadb_10_11,
               bookworm_mariadb_10_11, trixie_mysql_8_4,
-              jammy_mariadb_10_11, noble_mariadb_10_11
+              jammy_mariadb_10_11, noble_mariadb_10_11,
+              opensuse_leap16_mariadb_11_8
             ];
             const cloud = alma10_mysql_8_4;
             let main = isCloud ? cloud : alma10_mariadb_11_8;
@@ -952,6 +958,16 @@ jobs:
 
             core.setOutput('cma_matrix', cmaMatrix);
             console.log('cmaMatrix', cmaMatrix);
+
+            // CMA unit tests: the collect systems, plus the CMA systems whose toolchain
+            // the collect matrix does not cover, when the CMA matrix includes them
+            const CMA_ONLY_UNIT_TEST_DISTROS = ['opensuse-leap16'];
+            const cmaUnitTestMatrix = [...new Map([
+              ...collectMatrix,
+              ...cmaMatrix.filter(c => CMA_ONLY_UNIT_TEST_DISTROS.includes(c.operating_system)),
+            ].map(c => [`${c.operating_system}-${c.arch}`, c])).values()];
+            core.setOutput('cma_unit_test_matrix', cmaUnitTestMatrix);
+            console.log('cmaUnitTestMatrix', cmaUnitTestMatrix);
 
             const setTestConfigs = (configs) => {
               let hasGrpcConfig = false;

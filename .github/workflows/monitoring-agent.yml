@@ -283,7 +283,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJson(needs.get-environment.outputs.collect_matrix) }}
+        include: ${{ fromJson(needs.get-environment.outputs.cma_unit_test_matrix) }}
     permissions:
       contents: read
       id-token: write

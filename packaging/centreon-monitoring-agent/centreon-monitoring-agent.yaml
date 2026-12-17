@@ -54,7 +54,8 @@ contents:
 overrides:
   rpm:
     depends:
-      - openssl-libs >= 3
+      # OpenSSL 3 is openssl-libs on EL and libopenssl3 on openSUSE (where libz1 provides zlib)
+      - (openssl-libs >= 3 or libopenssl3)
       - zlib
   deb:
     depends:

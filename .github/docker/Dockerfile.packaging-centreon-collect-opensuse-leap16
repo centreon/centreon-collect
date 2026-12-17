@@ -1,0 +1,127 @@
+ARG REGISTRY_URL
+
+FROM ${REGISTRY_URL}/opensuse/leap:16.1 AS centreon_collect_packaging
+
+RUN bash -e <<EOF
+
+# nfpm comes from the GoReleaser RPM repository, which is distribution agnostic.
+zypper -n ar -f -G https://repo.goreleaser.com/yum/ goreleaser
+
+# There is no SELinux policy difference to manage: selinux-policy-devel exists
+# on openSUSE, the SELinux module of the packages is built there like on Alma.
+zypper -n install --no-recommends \
+    curl \
+    git \
+    lua54-devel \
+    make \
+    nfpm=2.49.2 \
+    perl \
+    procps \
+    python3 \
+    selinux-policy-devel \
+    sudo \
+    tar \
+    unzip \
+    wget \
+    zip \
+    zstd
+
+zypper -n clean
+
+EOF
+
+FROM centreon_collect_packaging AS centreon_collect_packaging_vcpkg
+
+RUN bash -e <<EOF
+
+# The static libraries ship in dedicated packages on openSUSE: libstdc++-devel
+# provides libstdc++.a, required by agent/CMakeLists.txt (on Alma, gcc-c++
+# suffices; there is no libstdc++-static package).
+zypper -n install --no-recommends \
+    gcc \
+    gcc-c++ \
+    gdb \
+    gettext-runtime \
+    libcurl-devel \
+    libgcrypt-devel \
+    libgnutls-devel \
+    libmariadb-devel \
+    libopenssl-devel \
+    libssh2-devel \
+    libstdc++-devel \
+    make \
+    mariadb \
+    mariadb-client \
+    ninja \
+    perl-App-cpanminus \
+    perl-HTTP-Daemon \
+    perl-IO-Socket-SSL \
+    perl-JSON \
+    python3 \
+    rrdtool-devel \
+    zlib-devel
+
+zypper -n clean
+
+# HTTP::Daemon::SSL, used by the vault server of ut_common (common/http/test/vault-server.pl),
+# is not packaged on openSUSE (perl-HTTP-Daemon-SSL on Alma): pure perl, installed from CPAN
+cpanm --notest HTTP::Daemon::SSL@1.04
+rm -rf /root/.cpanm
+
+wget https://github.com/Kitware/CMake/releases/download/v4.3.3/cmake-4.3.3-linux-\$(arch).sh
+mkdir -p /opt/cmake-4.3.3
+bash cmake-4.3.3-linux-\$(arch).sh --skip-license --prefix=/opt/cmake-4.3.3
+rm -f cmake-4.3.3-linux-\$(arch).sh
+
+# sccache, used as compiler launcher by the CI builds (checksums of the v0.18.0 release assets).
+case \$(arch) in
+  x86_64) SCCACHE_SHA256=45f1447fbe231e3037bde351ef70677dd212216c8d62ae7ca409fecc4d6acc89 ;;
+  aarch64) SCCACHE_SHA256=2b3284d5da3b46a47dc4229e75bb7b88ac4aa99c8d754fb7d2f84997e5a4354a ;;
+esac
+SCCACHE_DIR_NAME=sccache-v0.18.0-\$(arch)-unknown-linux-musl
+wget -q https://github.com/mozilla/sccache/releases/download/v0.18.0/\$SCCACHE_DIR_NAME.tar.gz -O /tmp/sccache.tar.gz
+echo "\$SCCACHE_SHA256  /tmp/sccache.tar.gz" | sha256sum -c -
+tar xzf /tmp/sccache.tar.gz -C /tmp
+mv /tmp/\$SCCACHE_DIR_NAME/sccache /usr/bin/sccache
+rm -rf /tmp/sccache.tar.gz /tmp/\$SCCACHE_DIR_NAME
+
+EOF
+
+COPY vcpkg.json /root/vcpkg.json
+COPY overlays /overlays
+COPY custom-triplets /custom-triplets
+
+ARG TRIPLET
+
+RUN bash -e <<EOF
+
+if [ "${TRIPLET}" = "arm64-linux" ] ; then
+  export VCPKG_FORCE_SYSTEM_BINARIES=arm
+fi
+
+git clone --depth 1 -b 2026.05.25 https://github.com/Microsoft/vcpkg.git
+#jobs have to share all cpus of the host but see all cpus
+#so, if we not limit concurrency, each job will start ntotal_cpu+1 gcc
+export VCPKG_MAX_CONCURRENCY=8
+export VCPKG_FORCE_SYSTEM_BINARIES=1
+./vcpkg/bootstrap-vcpkg.sh -disableMetrics
+
+export VCPKG_ROOT=/vcpkg
+export PATH=\$VCPKG_ROOT:/opt/cmake-4.3.3/bin:\$PATH
+
+mkdir /src
+cp /root/vcpkg.json /src/vcpkg.json
+
+/vcpkg/vcpkg install \
+  --clean-after-build \
+  --overlay-triplets=custom-triplets \
+  --triplet ${TRIPLET} \
+  --vcpkg-root vcpkg \
+  --x-wait-for-lock \
+  --x-manifest-root=/src \
+  --x-install-root=vcpkg_installed \
+  --overlay-ports=overlays
+
+EOF
+
+WORKDIR /src

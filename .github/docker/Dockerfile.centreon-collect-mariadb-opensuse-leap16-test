@@ -1,0 +1,63 @@
+ARG REGISTRY_URL
+
+FROM ${REGISTRY_URL}/opensuse/leap:16.1
+
+RUN --mount=type=bind,src=.,dst=/tmp/collect bash -e <<EOF
+
+#    dsniff (tcpkill) unavailable on leap 16 at this time and not used by cma robot tests
+#    On openSUSE the MariaDB server and client are the `mariadb` and
+#    `mariadb-client` packages; the runtime libraries are installed explicitly,
+#    as the robot jobs install the packages under test offline.
+zypper -n install --no-recommends \
+    gcc \
+    gcc-c++ \
+    gdb \
+    git \
+    gnutls \
+    libgcrypt20 \
+    libmariadb3 \
+    libopenssl3 \
+    libssh2-1 \
+    libz1 \
+    lua54 \
+    mariadb \
+    mariadb-client \
+    openssh-server \
+    openssl \
+    perl \
+    perl-JSON \
+    procps \
+    psmisc \
+    python3 \
+    python3-devel \
+    python3-pip \
+    rrdtool \
+    sudo \
+    tcpdump \
+    zstd
+
+# On openSUSE, /etc/my.cnf sets secure_file_priv to /var/lib/mysql-files:
+# systemd creates it on a real host, no container does, and mariadbd refuses
+# to start without it.
+mkdir -p /var/lib/mysql-files
+chown mysql:mysql /var/lib/mysql-files
+
+# The robot starts MariaDB itself with the socket /var/lib/mysql/mysql.sock
+# (tests/resources/Common.py ctn_start_mysql): make the mysql client use it.
+echo -e '[client]\nsocket=/var/lib/mysql/mysql.sock' > /etc/my.cnf.d/99-robot.cnf
+
+echo "install robot and dependencies"
+
+#we fix 7.4.2 version due to a bug in 7.5 version of Grep File
+pip3 install -U robotframework==7.4.2 robotframework-databaselibrary robotframework-httpctrl robotframework-examples pymysql python-dateutil psutil
+pip3 install grpcio grpcio_tools py-cpuinfo cython gitpython boto3 robotframework-requests PyJWT
+
+cd /tmp/collect
+
+.github/scripts/collect-prepare-test-robot.sh mariadb
+
+zypper -n remove -y gcc gcc-c++ python3-devel
+
+zypper -n clean
+
+EOF
