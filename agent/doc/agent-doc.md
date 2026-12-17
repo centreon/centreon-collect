@@ -1,266 +1,104 @@
 # Centreon Monitoring Agent documentation {#mainpage}
 
-## Introduction
-
-The purpose of this program is to run checks on the Windows and Linux operating systems. It is entirely asynchronous, with the exception of the gRPC layers. It is also single-threaded and therefore needs no mutexes, except in the gRPC part.
-This is why, when a request is received, it is posted to ASIO for processing in the main thread.
+Start with the [CMA architecture](../../docs/architecture/cma.md) for deployment, connection modes, ownership and review guidance. For a change to a check, [trace a result](../../docs/architecture/cma-checks.md) or [add a native check](../../docs/architecture/cma-checks.md#add-a-native-check). This page explains scheduling and individual collectors.
 
 ## Configuration
-The configuration is given by Engine by an AgentConfiguration message sent over gRPC.
-The configuration object is embedded in MessageToAgent::config
 
-## Scheduler
-Scheduler is created when a server service (revers connection is created) or when agent creates a service client.
-At this time he doesn't know the list of checks to execute. He begins to execute checks when he receives the an AgentConfiguration message.
-We try to spread checks over the check_period.
-Example: We have 10 checks to execute during one second. Check1 will start at now, second at now + 0.1s..
+The [local settings](../../docs/architecture/cma.md#local-configuration) identify the host and endpoint. Engine supplies `MessageToAgent.config` over gRPC. Each [`AgentConfiguration`](../proto/agent.proto) replaces the previous snapshot. The scheduler starts empty and builds checks when the snapshot arrives on the Asio event loop.
 
-When the Agent receives the configuration, all checks are recreated.
-For example, we have 100 checks to execute in 10 minutes, at it is 12:00:00.
-The first service check will start right now, the second one at 12:00:06, third at 12:00:12... and the last one at 12:09:54
-We don't care about the duration of tests, we work with time points. 
-In the previous example, the second check for the first service will be scheduled at 12:00:10 even if all other checks has not been yet started.
+Set `custom_check_file` to the path of the [sample INI file](../conf/custom_check.ini) for this example. It defines `check_echo` as `/usr/bin/echo "$ARG2$ $ARG1$"`. The following `Service.command_line` resolves to a plugin that prints `second first` on Linux.
 
-In case of check duration is too long, we might exceed maximum of concurrent checks. In that case checks will be executed as soon one will be ended.
-
-This means that the second check may start later than the scheduled time point (12:00:10) if the first checks take too long.
-
-When a check completes, it is inserted into _waiting_check_queue, and its start will be scheduled as soon as a slot in the queue is available (the queue is a set indexed by expected_start) minus old_start plus check_period.
-
-One receives n checks with different check intervals. 
-first_inter_check_delay = min_check_interval/nb_check is calculated
-We use a time base whose resolution is 
-time_step = first_inter_check_delay/2 + rand()%(first_inter_check_delay/5) - first_inter_check_delay/10  (is divided by two to limit delays due to the fact that several checks may need the same timeslot in order to meet their own check_interval )
-To meet all check intervals at check_interval_accuracy (default 5s) ready, one decreases time_step until check_interval_x % time_step <= check_interval_accuracy
-
-In order not to repeat compact groups of the most frequent checks, we interlace the least frequent checks.
-For example, if we have n1 checks to run every 60s, n2 every 120s, n3 every 180s and n4 every 24h, we will have
-| check   | period | time                      |
-| ------- | ------ | ------------------------- |
-| check11 | p1     | 0                         |
-| check21 | p2     | first_inter_check_delay   |
-| check31 | p3     | 2*first_inter_check_delay |
-| check41 | p4     | 3*first_inter_check_delay |
-| check12 | p1     | 4*first_inter_check_delay |
-
-Suppose we have 3 checks (ch1, ch2, ch3 ) with a period of one minute and one check with a period of 24 hours (ch4) and another with a period of 3 minutes (ch5) and two others with a period of 2 minutes (ch6 and ch7)
-
-We get a first_inter_check_delay = 60000/7=8571ms. 
-time_step = 4285
-
-So we schedule as this:
-
-| check | time   |
-| ----- | ------ |
-| ch1   | 0      |
-| ch6   | 8.5s   |
-| ch5   | 17.1s  |
-| ch4   | 25.7s  |
-| ch2   | 34.2s  |
-| ch7   | 42.8s  |
-| ch3   | 51.4s  |
-| ch1   | 60s    |
-| ch2   | 94.2s  |
-| ch3   | 111.4s |
-| ch1   | 120s   |
-| ch6   | 128.5s |
-| ch2   | 154.2s |
-| ch7   | 162.8s |
-| ch3   | 171.4s |
-| ch1   | 180s   |
-| ch5   | 197.1s |
-| ch2   | 214.2s |
-| ...   | ...    |
-
-Another case, we have 3 checks (ch1, ch2, ch3 ) with a period of one minute and ch4 with 70s period
-
-first_inter_check_delay = 60/4 = 15s
-time_step = 7500ms
-
-| check | time   |                           |
-| ----- | ------ | ------------------------- |
-| ch1   | 0      |
-| ch4   | 15s    |
-| ch2   | 30s    |
-| ch3   | 45s    |
-| ch1   | 60s    |
-| ch4   | 82.5s  | 15+70=85 => we choice 90s |
-| ch2   | 97.5s  |
-| ch3   | 105s   |
-| ch1   | 120s   |
-| ch2   | 150s   |
-| ch4   | 157.5s | 15+140=155 => 157.5s      |
-
-
-## Native checks
-All checks are scheduled by one thread, no mutex needed.
-In order to add a native check, you need to inherit from check class. 
-Then you have to override constructor and start_check method.
-All is asynchronous. When start_check is called, it must not block caller for a long time. 
-At the end of measure, it must call check::on_completion().
-That method need 4 arguments:
-* start_check_index: For long asynchronous operation, at the beginning, asynchronous job must store running_index and use it when he has to call check::on_completion(). It is useful for scheduler to check if it's the result of the last asynchronous job start. The new class can get running index with check::_get_running_check_index()
-    An example, checks starts a first measure, the timeout expires, a second measure starts, the first measure ends,we don't take into account his result and we wait for the end off second one.
-* status: plugins status equivalent. Values are 0:Ok, 1: warning, 2: critical, 3: unknown (https://nagios-plugins.org/doc/guidelines.html#AEN41)
-* perfdata: a vector of com::centreon::common::perfdata objects
-* outputs: equivalent of plugins output as "CPU 54% OK"
-
-A little example:
-```c++
-class dummy_check : public check {
-  duration _command_duration;
-  asio::system_timer _command_timer;
-
- public:
-  void start_check(const duration& timeout) override {
-    if (!check::start_check(timeout)) {
-      return;
-    }
-    _command_timer.expires_after(_command_duration);
-    _command_timer.async_wait([me = shared_from_this(), this,
-                               running_index = _get_running_check_index()](
-                                  const boost::system::error_code& err) {
-      if (err) {
-        return;
-      }
-      on_completion(running_index, 1,
-                    std::vector<com::centreon::common::perfdata>(),
-                    {"output dummy_check of " + get_command_line()});
-    });
-  }
-
-  template <typename handler_type>
-  dummy_check(const std::string& serv,
-              const std::string& command_name,
-              const std::string& command_line,
-              const duration& command_duration,
-              handler_type&& handler)
-      : check(g_io_context,
-              spdlog::default_logger(),
-              std::chrono::system_clock::now(),
-              std::chrono::seconds(1),
-              serv,
-              command_name,
-              command_line,
-              nullptr,
-              handler),
-        _command_duration(command_duration),
-        _command_timer(*g_io_context) {}
-};
+```json
+{"check":"custom","args":{"name":"check_echo","ARG1":"first","ARG2":"second"}}
 ```
 
-### About filters
-In order to parse filter grammars, we use boost parser library. With that library, you can build a tree of config objects with a few lines of code.
-Some tips:
-* Author advises to skip whitespaces during parsing. It's a bas idea as whitespace are useful to separate tokens. This is why you will see some bp::ws in rule implementations.
-* When you define a rule, you have to create the object that will receive parse result. You have two possibilities. First, you receive a tuple or a variant with all parsed fields. You can give a constructor with all of types contained in the tuple, library will do the bridge. The main difficulty is to know th variant type. In order to have the exact type, I first create a template<typename T> constructor(T&&). Then I write a test that uses this grammar, so compiler will create all needed constructor. Then a nm -C on ut_agent gives me all needed types of constructors.
-* As parsed objects need also a copy and no parameter constructor.
-* There are some unused parameters in parser library, so these warnings are disabled.
-* A piece of code in in filter_rules.hh. The goal is to reuse type less rules in centagent and ut_agent.
+[`check_custom`](../src/check_exec.cc) resolves that name and substitutes the arguments at construction. [`config::read_custom_checks`](../inc/com/centreon/agent/config.hh) keeps the last good definitions on reload failure. After a successful edit, the next Engine snapshot rebuilds checks with the new definitions. See [`config.custom_check_command_refreshed_after_reload`](../test/config_test.cc).
 
-Filtering is done in two steps in order to be more reusable.
-- First step
-    Filtering parse filter string, it builds a tree of object composed of filter objects (label_compare_to_value, label_in...). Then you get a filter object that contains filter tree with a check method. But there is no even checking checker in this filters.
-- Second step
-    Once you have your tree, you just have a just configuration tree. You have to:
-  * define a data object that inherit from testable struct with all mandatory data for filters.
-  * define a checker constructor that will be applied to tree config. This checker builder will set _checker member of each filter. Then when you will call root object::check, it will apply checker to each sub filter according to logical rules.
+## Scheduler
 
-If you have problems on filter testing, you can call the set_logger method. By setting logger to the top filter and enabling trace level, you will see in log which filter return false.
-Another feature is filter enable disable, If you don't set checker in one or more filters, they won't be taken into account in logical and, or filters combinations.
+### Predict the first starts
 
-![Filter Example](pictures/filter_example.png)
+[`scheduler::update`](../src/scheduler.cc) groups services by the smaller of their normal and retry intervals. It visits groups in ascending order, taking the last remaining service in each group per pass. This interleaves frequent and infrequent checks.
 
-You can find grammar elements here: [Boost Parser Cheat Sheet](https://www.boost.org/doc/libs/1_87_0/doc/html/boost_parser/cheat_sheet.html)
+For four services, suppose the group keys are 60, 60, 120 and 180 seconds. The smallest key divided by four gives a 15 s gap. If the scheduler sets up the first slot at 12:00:01, these are the **expected** times.
 
+| Visit | Group | Expected start |
+|---|---|---|
+| First service drawn from the 60 s group | 60 s | 12:00:01 |
+| First service drawn from the 120 s group | 120 s | 12:00:16 |
+| First service drawn from the 180 s group | 180 s | 12:00:31 |
+| Remaining service from the 60 s group | 60 s | 12:00:46 |
 
-### Native check cpu (linux version)
-It uses /proc/stat to measure cpu statistics. When start_check is called, a first snapshot of /proc/stat is done. Then a timer is started and will expires at max time_out or check_interval minus 1 second. When this timer expires, we do a second snapshot and create plugin output and perfdata from this difference.
-The arguments accepted by this check (in json format) are:
-* cpu-detailed: 
-  * if false, produces only average cpu usage perfdata per processor and one for the average 
-  * if true, produces per processor and average one perfdata for user, nice, system, idle, iowait, irq, soft_irq, steal, guest, guest_nice and total used counters
+The first expected start is one second after setup to separate results around a reload. The gap is computed in whole milliseconds with a 10 ms floor. A default 60 s retry interval can put a service with a much longer normal interval in the 60 s group.
 
-Output is inspired from centreon local cpu and cpu-detailed plugins
-Examples of output: 
-* OK: CPU(s) average usage is 24.08%
-* CRITICAL: CPU'0' Usage: 24.66%, User 17.58%, Nice 0.00%, System 5.77%, Idle 75.34%, IOWait 0.39%, Interrupt 0.00%, Soft Irq 0.91%, Steal 0.00%, Guest 0.00%, Guest Nice 0.00% WARNING: CPU'2' Usage: 24.18%, User 17.69%, Nice 0.00%, System 5.99%, Idle 75.82%, IOWait 0.38%, Interrupt 0.00%, Soft Irq 0.12%, Steal 0.00%, Guest 0.00%, Guest Nice 0.00% CRITICAL: CPU(s) average Usage: 24.08%, User 17.65%, Nice 0.00%, System 5.80%, Idle 75.92%, IOWait 0.36%, Interrupt 0.00%, Soft Irq 0.27%, Steal 0.00%, Guest 0.00%, Guest Nice 0.00%
-  
-Example of perfdatas in not cpu-detailed mode: 
-* cpu.utilization.percentage
-* 0#core.cpu.utilization.percentage
-* 1#core.cpu.utilization.percentage
+### Explain a late start
 
-Example of perfdatas in cpu-detailed mode:
-* 0~user#core.cpu.utilization.percentage
-* 0~system#core.cpu.utilization.percentage
-* 1~interrupt#core.cpu.utilization.percentage
-* iowait#cpu.utilization.percentage
-* used#cpu.utilization.percentage
+The gap above spaces first starts. A separate timer step controls how often the scheduler looks for work. For a gap of `D` milliseconds, `update` starts with `D / 2 + rand() % (D / 10)` using integer division. It reduces the step by a tenth while any group interval leaves a remainder over 5 s. This is why a test should allow timing tolerance.
 
-### Native check cpu (windows version)
-metrics aren't the same as linux version. We collect user, idle, kernel , interrupt and dpc times.
+[`_waiting_check_queue`](../inc/com/centreon/agent/scheduler.hh) is an `absl::btree_map` indexed by slot. A timer tick can launch several due checks if capacity permits. [`_start_waiting_check`](../src/scheduler.cc) handles event handlers, concurrency and timeperiods. [Timeperiod tests](../test/check_timeperiod_test.cc) include deferral and the force-check exception.
 
-There are two methods, you can use internal microsoft function NtQuerySystemInformation. Yes Microsoft says that they can change signature or data format at any moment, but it's quite stable for many years. A trick, idle time is included un kernel time, so we subtract first from the second. Dpc time is yet included in interrupt time, so we don't sum it to calculate total time.
-The second one relies on performance data counters (pdh API), it gives us percentage despite that sum of percentage is not quite 100%. That's why the default method is the first one.
-The choice between the two methods is done by 'use-nt-query-system-information' boolean parameter.
+After completion, [`increment_start_expected_to_after_min_timepoint`](../inc/com/centreon/agent/check.hh) advances the appropriate absolute schedule. For a 60 s normal interval, a check expected at 12:00:01 that finishes HARD at 12:00:05 still targets 12:01:01. `_insert_in_queue` searches forward for a free slot. A change between HARD and SOFT switches schedules. See [retry and recovery examples](../../docs/architecture/cma-checks.md#read-the-result).
 
-### Check drive size
-we have to get free space on server drives. In case of network drives, this call can block in case of network failure. Unfortunately, there is no asynchronous API to do that. So a dedicated thread (drive_size_thread) computes these statistics. In order to be os independent and to test it, drive_size_thread relies on a functor that do the job: drive_size_thread::os_fs_stats. This functor is initialized in main function. drive_size thread is stopped at the end of main function.
+## Native checks
 
-So it works like that:
-* check_drive_size post query in drive_size_thread queue
-* drive_size_thread call os_fs_stats
-* drive_size_thread post result in io_context
-* io_context calls check_drive_size::_completion_handler
+A native command uses a JSON `check` name and optional `args`. [`default_check_builder`](../src/scheduler.cc) selects the implementation. The [extension guide](../../docs/architecture/cma-checks.md#add-a-native-check) shows the current constructor arguments, timeout handling, CMake lists and tests. The following notes describe existing names used by Monitoring Connectors, including `OS-Linux-Centreon-Monitoring-Agent` and `OS-Windows-Centreon-Monitoring-Agent`. Plugin return codes follow the [Nagios guidelines](https://nagios-plugins.org/doc/guidelines.html#AEN41).
 
 ### Check health
-This little check sends agent's statistics to the poller. In order to do that, each check shares a common checks_statistics object. 
-This object is created by scheduler each time agent receives config from poller. This object contains last check interval and last check duration of each command. The first time it's executed, it can send unknown state if there is no other yet executed checks.
+
+[`health`](../src/check_health.cc) reads the latest interval and runtime per command from the snapshot's shared `checks_statistics`. The first measurement can return UNKNOWN if no command has completed yet. Optional `warning-interval`, `critical-interval`, `warning-runtime` and `critical-runtime` are ranges in seconds, disabled when omitted. The `interval` and `runtime` metrics are maxima. See the [worked example](../../docs/architecture/cma-checks.md#from-configuration-to-a-check-object).
+
+### CPU sampling
+
+[`cpu_percentage`](../src/native_check_cpu_base.cc) takes a snapshot at start and another on a timer. The timer targets the earlier of the next expected start and the effective timeout deadline. If more than a second remains, it subtracts one second. For a 30 s timeout and a next start 60 s away, the measurement lasts about 29 s.
+
+```json
+{"check":"cpu_percentage","args":{"cpu-detailed":true,"warning-average":"80","critical-average":"90"}}
+```
+
+By default, `cpu-detailed` is false. Usage metrics include `cpu.utilization.percentage` and `0#core.cpu.utilization.percentage`. Detailed mode distinguishes counters, for example `0~user#core.cpu.utilization.percentage` and `used#cpu.utilization.percentage`. The `warning-core` and `critical-core` arguments apply to individual cores. `warning-average` and `critical-average` apply to the aggregate.
+
+#### Native check CPU (Linux version)
+
+[Linux CPU](../native_linux/src/check_cpu.cc) reads `/proc/stat`. Detailed counters include user, nice, system, idle, I/O wait, interrupts, soft interrupts, steal, guest and guest nice. [`proc_stat_file_test`](../test/check_linux_cpu_test.cc) uses sample data for detailed and summary output.
+
+#### Native check CPU (Windows version)
+
+[Windows CPU](../native_windows/src/check_cpu.cc) uses `NtQuerySystemInformation` by default. It subtracts idle time from kernel time and reports deferred procedure call (DPC) time separately without adding it again to the total. Set `use-nt-query-system-information` to false to use Performance Data Helper counters. [`native_check_cpu_windows_test`](../test/check_windows_cpu_test.cc) exercises both methods.
+
+### Check drive size
+
+The `storage` command is registered on Windows. A filesystem query can stall on an unreachable network drive. [`check_drive_size`](../src/drive_size.cc) queues a request for `drive_size_thread`. The worker calls `os_fs_stats` and posts the result to `_completion_handler` on Asio. [Windows startup](../src/main_win.cc) selects the [OS implementation](../native_windows/src/check_drive_size.cc) and stops the worker after `run()`. [Storage tests](../test/drive_size_test.cc) can supply sample data on both platforms.
+
+### About filters
+
+The Windows Event Log and process checks support NSClient++-style expressions. Filtering has two stages.
+
+1. [`filter::create_filter`](../src/filter.cc) parses a tree of comparisons and logical operators. The [Boost.Parser grammar](../src/filter_rules.cc) uses explicit `bp::ws` tokens to separate words. Its result types match constructors on the [filter nodes](../inc/com/centreon/agent/filter.hh).
+2. `apply_checker` binds each comparison to an accessor for a concrete `testable` object. A disabled child is skipped when combining predicates. For debugging, call `set_logger` on the root and enable TRACE to see individual decisions.
+
+![Example of a filter tree](pictures/filter_example.png)
+
+[Filter tests](../test/filter_test.cc) cover numeric comparisons, quoted values, lists, operator combinations and escaped paths. The [Boost.Parser cheat sheet](https://www.boost.org/doc/libs/1_87_0/doc/html/boost_parser/cheat_sheet.html) explains the grammar operators.
 
 ### Event log
-This is the first checked developed with filters and parameterizable output. 
-How it works:
-* First we subscribe to eventlog, in fact, OS creates a thread that call a callback( container::_subscription_callback)
-* We extract raw data in the object event_data with few or no memory allocation.
-* We apply global filter, warning and critical filters to this object.
-* If it pass global filter:
-  * if it matches critical filter it is stored in container::_critical
-  * or if it matches warning filter it's stored in container::_warning
-  * or we only store time create in _ok_events
-When event_data matches to warning or critical filter, we create an event object from event_data.
-As filter can contain peremption filters (written > -60m), we need to apply filters also on event objects to test if an event object is still accepted by filter.
-That's why event_filter::check_builder is templated by raw_data_tag or event_tag. Warning and critical filters must apply on event_data and event objects. So in container class, you will find _critical_filter and _event_critical_filter. These objects are identical but accessor that allow them to check objects are different, one apply to event_data and other to event class.
 
-In order to do a parameterizable output, we rely on std::format, we just replace for example {file} by {0} and we pass file in first std::vformat argument.
+[`eventlog_nscp`](../native_windows/src/check_event_log.cc) subscribes to Windows events. [`event_container::_subscription_callback`](../native_windows/src/event_log/container.cc) receives events outside the Asio loop. The container protects shared data with a mutex.
 
-Another point is uniq. When we print event to output, we avoid to print each of them. User can pass a uniq string that acts as a group by in order to not print several events that have for example the same event_id. In order to do that, class event_comparator is used to hash and compare events according to user parameters. Then these class is used by a flat_hash_set to do the 'unique' job.
+The primary filter selects events. Critical matches take precedence over warnings. The container retains only timestamps for OK events. A time condition such as `written > -60m` can expire, so the check also evaluates filters on retained events. The [raw and stored event representations](../native_windows/inc/com/centreon/agent/event_log/data.hh) need different accessors. Boost.Flyweight shares repeated strings.
 
-Use of flyweight: we may create a lot of event objects. As we can have the same string in several objects, we use boost flyweight library in order to store only one string in memory for several events.
+The check translates named output placeholders to positional formatting arguments. [`event_comparator`](../native_windows/src/event_log/uniq.cc) groups events by `unique-index` to avoid repeating equivalent details. See the [filter](../test/check_event_log_filter_test.cc) and [grouping](../test/check_event_log_uniq_test.cc) tests.
 
 ### Process log
-On each check, it scans all running processes on host. 
-In order to save CPU, at check construction, we set a field mask (process_field) in order to only get needed data.
-Then it:
- * enumerates hangs processes and update processes states
- * applies filters
- * calc status, output and perfdata
 
-### Network interfaces (windows)
-The `network` check measures, per interface, the inbound and outbound traffic (bits/s and percent of the link speed), the packets in error and discarded per second, and the operational state.
+[`process_nscp`](../native_windows/src/check_process.cc) builds a field mask from the requested filters and output so that each scan reads only the needed process data. The [process container](../native_windows/src/process/process_container.cc) updates process states, including hung processes. The check then computes status, text and performance data. See the [process tests](../test/check_process_test.cc).
 
-One call to GetIfTable2Ex (IP Helper, already used by agent_info) returns, for each interface, its 64 bits counters, its link speeds and its IF-MIB operational state. Traffic is a rate, so the check works like the cpu one: a first snapshot when the check starts, a second one when a timer expires at max time_out or check_interval minus 1 second, then rates are the counter differences divided by the elapsed time measured between the two snapshots (steady clock).
+### Network interfaces (Windows)
 
-Interface selection:
-* Interfaces are matched between the two snapshots by LUID: an interface index can be reused, a LUID can't. An interface that appears during the measure has no rate and is ignored until the next check.
-* The table also contains the NDIS filter interfaces (QoS Packet Scheduler, WFP...) bound to each adapter. They repeat the counters of their adapter and are always skipped.
-* By default (`physical-only`), only interfaces with a connector are kept, the same set as `Get-NetAdapter -Physical`: physical adapters and adapters exposed by a hypervisor to a VM. HardwareInterface is not used because it stays set on a removed adapter (an unplugged USB Wi-Fi dongle for example).
-* `filter-name`, `exclude-name`, `filter-description` and `exclude-description` are RE2 regexes that must match the whole UTF-8 name or description, case insensitive, as in the service check.
+[`network`](../native_windows/src/check_network.cc) calls `GetIfTable2Ex` twice using the [CPU sampling window](#cpu-sampling). It divides counter deltas by elapsed time on a steady clock. It reports inbound and outbound traffic in bits per second, percentage of link speed, errors and discards per second, and operational state.
 
-Other choices:
-* An unknown link speed (0 or NET_IF_LINK_SPEED_UNKNOWN) gives no percentage metric, so percentage thresholds can't trigger on such an interface.
-* A counter that decreases means the interface was reset during the measure: the value since the reset is used.
-* Thresholds are Nagios ranges (common::threshold) reported in perfdata. States are matched by regex against IF-MIB names in lower case (up, down, testing, unknown, dormant, notpresent, lowerlayerdown), as `warning-state`/`critical-state` of the service check. A state regex that matches no state is a configuration error, so that a typo doesn't disable the threshold silently.
-* The output starts with the critical problems, then the warning ones, or with a count of interfaces per state when all is ok; then one line per interface.
+- **Identity.** The snapshots match interfaces by LUID because an index can be reused. A new interface waits until it has a baseline. If a counter decreases, the check uses the count since reset.
+- **Selection.** NDIS filter interfaces repeat adapter counters and are skipped. `physical-only` defaults to true and tests `ConnectorPresent`, which includes adapters exposed by a hypervisor. `HardwareInterface` can remain set on removed adapters. `filter-name`, `exclude-name`, `filter-description` and `exclude-description` use case-insensitive RE2 full matches on UTF-8 text.
+- **Thresholds.** Unknown or zero speed suppresses percentage metrics and their thresholds. Numeric thresholds use `common::threshold`. `warning-state` and `critical-state` match lower-case IF-MIB names such as `up`, `down` and `dormant`. A pattern matching no state is a configuration error.
+- **Output.** Critical problems precede warnings. A healthy summary counts interfaces by state. Per-interface details follow.
 
-Unit tests feed fabricated MIB_IF_ROW2 rows to network_snapshot and compare two snapshots with compute(). A mock that overrides measure() tests the asynchronous flow.
+[Network tests](../test/check_network_test.cc) feed fabricated `MIB_IF_ROW2` rows to `network_snapshot` and compare snapshots with `compute`. A mock `measure` exercises asynchronous completion and failure. The [Robot network case](../../tests/broker-engine/cma.robot) exercises the Windows agent in the WSL setup.
