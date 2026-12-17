@@ -81,3 +81,28 @@ TEST_F(applier_timeperiod_test, illegal_name_and_missing_exclusion_counted) {
   EXPECT_THROW(aplyr.resolve_object(tp, err), std::exception);
   EXPECT_EQ(err.config_errors, 2u);
 }
+
+/* Given a time period "work" excluding "holidays" and "night",
+ * when it is resolved,
+ * then its exclusions are those two live time periods, in that order. */
+TEST_F(applier_timeperiod_test, exclusions_are_linked_by_name) {
+  configuration::applier::timeperiod aplyr;
+  configuration::Timeperiod work = new_timeperiod("work");
+  work.mutable_exclude()->add_data("holidays");
+  work.mutable_exclude()->add_data("night");
+  aplyr.add_object(new_timeperiod("holidays"));
+  aplyr.add_object(new_timeperiod("night"));
+  aplyr.add_object(work);
+
+  configuration::error_cnt err;
+  aplyr.resolve_object(work, err);
+  EXPECT_EQ(err.config_errors, 0u);
+
+  const auto& exclusions =
+      com::centreon::engine::timeperiods.at("work")->get_exclusions();
+  ASSERT_EQ(exclusions.size(), 2u);
+  EXPECT_EQ(exclusions[0],
+            com::centreon::engine::timeperiods.at("holidays").get());
+  EXPECT_EQ(exclusions[1],
+            com::centreon::engine::timeperiods.at("night").get());
+}
