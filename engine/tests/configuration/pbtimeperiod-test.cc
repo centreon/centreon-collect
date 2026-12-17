@@ -572,7 +572,7 @@ static bool operator==(
   auto check_timeranges = [](const std::string_view day, auto& day1,
                              auto& day2) -> bool {
     if (day1.size() != day2.size()) {
-      std::cerr << day << " timeranges have not the same size: first size: "
+      std::cerr << day << " timeranges do not have the same size: first size: "
                 << day1.size() << " ; second size: " << day2.size()
                 << std::endl;
       return false;
@@ -677,9 +677,23 @@ static bool operator==(
       dr1.swday_offset() == dr2.get_swday_offset() &&
       dr1.eyear() == dr2.get_eyear() && dr1.emon() == dr2.get_emon() &&
       dr1.emday() == dr2.get_emday() && dr1.ewday() == dr2.get_ewday() &&
-      dr1.ewday_offset() == dr2.get_ewday_offset();
+      dr1.ewday_offset() == dr2.get_ewday_offset() &&
+      dr1.skip_interval() == dr2.get_skip_interval();
+  if (!retval)
+    return false;
 
-  return retval;
+  // The timeranges, in the same order.
+  const auto& trs2 = dr2.get_timerange();
+  if (static_cast<size_t>(dr1.timerange().size()) != trs2.size())
+    return false;
+  auto tr2 = trs2.begin();
+  for (const auto& tr1 : dr1.timerange()) {
+    if (tr1.range_start() != tr2->get_range_start() ||
+        tr1.range_end() != tr2->get_range_end())
+      return false;
+    ++tr2;
+  }
+  return true;
 }
 
 static bool operator==(
@@ -691,6 +705,12 @@ static bool operator==(
       [](int32_t idx, const std::list<configuration::Daterange>& lst1,
          const std::list<com::centreon::common::timeperiods::daterange>& lst2)
       -> bool {
+    if (lst1.size() != lst2.size()) {
+      std::cerr << "Dateranges at index " << idx
+                << " do not have the same size in exception arrays: "
+                << lst1.size() << " <> " << lst2.size() << std::endl;
+      return false;
+    }
     for (auto& dr1 : lst1) {
       bool found = false;
       for (auto& dr2 : lst2) {
@@ -701,7 +721,7 @@ static bool operator==(
       }
       if (!found) {
         std::cerr << "Dateranges at index " << idx
-                  << " are not equals in exception arrays" << std::endl;
+                  << " are not equal in exception arrays" << std::endl;
         return false;
       }
     }
