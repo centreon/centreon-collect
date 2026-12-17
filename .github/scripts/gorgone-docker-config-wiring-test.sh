@@ -12,7 +12,7 @@ source "$REPO_ROOT/.github/scripts/lib/centreon-docker-test-common.sh"
 
 export GORGONE_IMAGE="${IMAGE:?ERROR: IMAGE env var must be set to the image reference to test}"
 
-COMPOSE_FILE="$(dirname "$0")/../docker/centreon-gorgone/docker-compose.config-wiring-test.yml"
+COMPOSE_FILE="$(dirname "$0")/../docker/centreon-gorgone/tests/docker-compose.config-wiring-test.yml"
 COMPOSE="docker compose -f $COMPOSE_FILE -p gorgone-config-wiring-test"
 
 cleanup() {
