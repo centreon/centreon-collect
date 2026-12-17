@@ -73,6 +73,9 @@ on:
       cma_robot_matrix:
         description: "matrix to use for cma jobs (contains arch)"
         value: ${{ jobs.get-environment.outputs.cma_robot_matrix }}
+      cma_unit_test_matrix:
+        description: "matrix to use for cma unit tests: collect_matrix plus the cma-only systems (contains arch)"
+        value: ${{ jobs.get-environment.outputs.cma_unit_test_matrix }}
       is_targeting_feature_branch:
         description: "if it is a PR, check if targeting a feature branch"
         value: ${{ jobs.get-environment.outputs.is_targeting_feature_branch }}
@@ -121,6 +124,7 @@ jobs:
       collect_robot_matrix: ${{ steps.get_os_database_matrix.outputs.collect_robot_matrix }}
       cma_matrix: ${{ steps.get_os_database_matrix.outputs.cma_matrix }}
       cma_robot_matrix: ${{ steps.get_os_database_matrix.outputs.cma_robot_matrix }}
+      cma_unit_test_matrix: ${{ steps.get_os_database_matrix.outputs.cma_unit_test_matrix }}
       is_targeting_feature_branch: ${{ steps.get_stability.outputs.is_targeting_feature_branch }}
       is_nightly: ${{ steps.get_nightly_status.outputs.is_nightly }}
       aws_ci_role_arn: ${{ steps.get_aws_ci_role.outputs.aws_ci_role_arn }}
@@ -954,6 +958,16 @@ jobs:
 
             core.setOutput('cma_matrix', cmaMatrix);
             console.log('cmaMatrix', cmaMatrix);
+
+            // CMA unit tests: the collect systems, plus the CMA systems whose toolchain
+            // the collect matrix does not cover, when the CMA matrix includes them
+            const CMA_ONLY_UNIT_TEST_DISTROS = ['opensuse-leap16'];
+            const cmaUnitTestMatrix = [...new Map([
+              ...collectMatrix,
+              ...cmaMatrix.filter(c => CMA_ONLY_UNIT_TEST_DISTROS.includes(c.operating_system)),
+            ].map(c => [`${c.operating_system}-${c.arch}`, c])).values()];
+            core.setOutput('cma_unit_test_matrix', cmaUnitTestMatrix);
+            console.log('cmaUnitTestMatrix', cmaUnitTestMatrix);
 
             const setTestConfigs = (configs) => {
               let hasGrpcConfig = false;
