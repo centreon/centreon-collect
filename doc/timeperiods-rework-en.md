@@ -63,8 +63,9 @@ All three options require writing the recurrence engine ourselves; they differ b
 
 - `timeperiod`: the value class and recurrence engine;
 - `daterange`, `timerange`: exceptions and time ranges;
-- `timezone`: `string_to_timezone()`, which turns a time zone directive (`:Europe/Paris`, `Europe/Paris`) into an `absl::TimeZone`, and `local_timezone()`, the daemon's local time zone, resolved once;
-- the type `timeperiod_map`: `absl::flat_hash_map<std::string, std::shared_ptr<timeperiod>>`, by name.
+- `timezone`: `string_to_timezone()`, which turns a time zone directive (`:Europe/Paris`, `Europe/Paris`) into an `absl::TimeZone`, and `local_timezone()`, the daemon's local time zone, resolved once.
+
+The library does not index the timeperiods: each consumer stores them under its own key.
 
 A `timeperiod` is built from the `engine_conf` protobuf message `Timeperiod`. The text of the directives (`monday`, `day 1 - 15 / 5`, …) is parsed by `common/engine_conf/timeperiod_helper` (`add_timeperiod_directive`).
 
@@ -72,7 +73,7 @@ A `timeperiod` is built from the `engine_conf` protobuf message `Timeperiod`. Th
 
 **`const` and thread-safe methods.** The evaluation methods do not modify the object. A cyclic exclusion (A excludes B which excludes A) is stopped by a recursion set passed as a parameter (`chain`), specific to each call. A diamond-shaped exclusion graph is still evaluated on every path.
 
-**Exclusions.** `exclude` directives are kept by name, then bound to pointers by `timeperiod::resolve(const timeperiod_map& all, …)`. Each consumer resolves its timeperiods against its own collection. A name that cannot be found is reported (counted error, `msg_fmt` exception) and its pointer stays null; a null exclusion is ignored by the computations.
+**Exclusions.** The constructor does not read the `exclude` directives: exclusions are bound to pointers by `timeperiod::resolve(const Keys& exclusions, const Map& all, …)`, a template that looks each key up in the consumer's collection. `exclusions` is any iterable whose elements are keys of `all` (checked at compile time by a `static_assert`): Engine passes the protobuf repeated field of names as is, without copying it. The key is that consumer's own: the name for Engine, the id for BAM. The exclusions found replace the previous ones; a key that cannot be found is reported (counted error, `msg_fmt` exception) and simply left out. `resolve` must be called again after every change of the collection, since the exclusions point into it.
 
 **Injected logger.** Each `timeperiod` gets its logger at construction, with a silent fallback when none is given. The library uses no global logger.
 
@@ -80,8 +81,8 @@ A `timeperiod` is built from the `engine_conf` protobuf message `Timeperiod`. Th
 
 ## 6. Consumers
 
-- **`Engine`**: the collection is `engine::timeperiods` (`timeperiod_map`, declared in `globals.hh`). Only the timeperiod applier adds or removes elements. Hosts, services, contacts and escalations keep pointers to these objects and pass their time zone to each computation (`string_to_timezone(get_timezone())`).
-- **BAM**: `reporting_stream` builds its timeperiods from the reporting tables (events `dimension_timeperiod`, `dimension_timeperiod_exception`, `dimension_timeperiod_exclusion`). The database text is converted to protobuf by `add_timeperiod_directive`. A timeperiod is named after its id, and its exclusions are resolved by id. An unreadable directive or a timeperiod that cannot be built is logged and dropped without stopping the module. `20-bam.so` links `timeperiods`.
+- **`Engine`**: the collection is `engine::timeperiods` (`timeperiod_map`, by name, both declared in `globals.hh`). Only the timeperiod applier adds or removes elements. Hosts, services, contacts and escalations keep pointers to these objects and pass their time zone to each computation (`string_to_timezone(get_timezone())`).
+- **BAM**: `reporting_stream` builds its timeperiods from the reporting tables (events `dimension_timeperiod`, `dimension_timeperiod_exception`, `dimension_timeperiod_exclusion`). The database text is converted to protobuf by `add_timeperiod_directive`. Timeperiods are stored by id (`bam::timeperiod_map`), and their exclusions, read as ids, are resolved against it. The name is only displayed; the id stands for it when the table gives none. An unreadable directive or a timeperiod that cannot be built is logged and dropped without stopping the module. `20-bam.so` links `timeperiods`.
 - **The agent** keeps `common/timeperiod_utils` (see §10).
 
 ## 7. Behaviour changes from the original code
