@@ -226,15 +226,16 @@ const cfg::Timeperiod* pb_add_chain(pb_set& set, int depth) {
 /* The timeperiods of a set built and resolved as the shared library expects
  * them: every period is known by name, exclusions point to the live objects. */
 struct lib_periods {
-  ::timeperiod_map all;
+  absl::flat_hash_map<std::string, std::shared_ptr<ctp::timeperiod>> all;
   std::shared_ptr<ctp::timeperiod> root;
 
   lib_periods(const pb_set& set, const std::string& root_name) {
     for (const auto& pb : set.storage)
       all[pb->timeperiod_name()] = std::make_shared<ctp::timeperiod>(*pb);
     uint32_t warnings = 0, errors = 0;
-    for (auto& [name, tp] : all)
-      tp->resolve(all, warnings, errors);
+    for (const auto& pb : set.storage)
+      all[pb->timeperiod_name()]->resolve(pb->exclude().data(), all, warnings,
+                                          errors);
     root = all[root_name];
   }
 };

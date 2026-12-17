@@ -21,6 +21,7 @@
 
 #include <gtest/gtest.h>
 
+#include <absl/container/flat_hash_map.h>
 #include <absl/time/civil_time.h>
 #include <absl/time/time.h>
 
@@ -32,6 +33,9 @@ namespace cfg = com::centreon::engine::configuration;
 using com::centreon::common::timeperiods::timeperiod;
 
 namespace {
+using timeperiod_map =
+    absl::flat_hash_map<std::string, std::shared_ptr<timeperiod>>;
+
 time_t utc(int y, int m, int d, int hh) {
   return absl::ToTimeT(
       absl::FromCivil(absl::CivilHour(y, m, d, hh), absl::UTCTimeZone()));
@@ -48,9 +52,9 @@ TEST(unresolved_exclusion_test, is_ignored) {
   proto.mutable_exclude()->add_data("missing");
   auto tp = std::make_shared<timeperiod>(proto);
 
-  ::timeperiod_map all{{tp->get_name(), tp}};
+  timeperiod_map all{{tp->get_name(), tp}};
   uint32_t warnings = 0, errors = 0;
-  EXPECT_THROW(tp->resolve(all, warnings, errors),
+  EXPECT_THROW(tp->resolve(proto.exclude().data(), all, warnings, errors),
                com::centreon::exceptions::msg_fmt);
   EXPECT_EQ(errors, 1u);
 
@@ -83,9 +87,9 @@ TEST(unresolved_exclusion_test, removed_period_is_forgotten) {
       cfg::add_timeperiod_directive(night_proto, "monday", "00:00-06:00"));
   auto night = std::make_shared<timeperiod>(night_proto);
 
-  ::timeperiod_map all{{tp->get_name(), tp}, {night->get_name(), night}};
+  timeperiod_map all{{tp->get_name(), tp}, {night->get_name(), night}};
   uint32_t warnings = 0, errors = 0;
-  tp->resolve(all, warnings, errors);
+  tp->resolve(proto.exclude().data(), all, warnings, errors);
   EXPECT_EQ(errors, 0u);
 
   /* 2024-01-01 is a Monday. */
@@ -95,10 +99,9 @@ TEST(unresolved_exclusion_test, removed_period_is_forgotten) {
 
   all.erase(night->get_name());
   night.reset();
-  EXPECT_THROW(tp->resolve(all, warnings, errors),
+  EXPECT_THROW(tp->resolve(proto.exclude().data(), all, warnings, errors),
                com::centreon::exceptions::msg_fmt);
-  ASSERT_EQ(tp->get_exclusions().size(), 1u);
-  EXPECT_EQ(tp->get_exclusions().begin()->second, nullptr);
+  EXPECT_TRUE(tp->get_exclusions().empty());
   EXPECT_EQ(tp->get_next_valid_time(utc(2024, 1, 1, 1), true, tz),
             utc(2024, 1, 1, 1));
 }

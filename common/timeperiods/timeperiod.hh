@@ -20,6 +20,10 @@
 #ifndef CCC_TIMEPERIODS_TIMEPERIOD_HH
 #define CCC_TIMEPERIODS_TIMEPERIOD_HH
 
+#include <iterator>
+#include <type_traits>
+
+#include "absl/strings/str_cat.h"
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
 #include "common/engine_conf/timeperiod_helper.hh"
@@ -30,34 +34,40 @@ namespace spdlog {
 class logger;
 }
 
-/* Forward declaration. */
 namespace com::centreon::common::timeperiods {
-class timeperiod;
-}
 
-typedef absl::flat_hash_map<
-    std::string,
-    std::shared_ptr<com::centreon::common::timeperiods::timeperiod>>
-    timeperiod_map;
-typedef std::unordered_multimap<std::string,
-                                com::centreon::common::timeperiods::timeperiod*>
-    timeperiodexclusion;
+namespace detail {
+/* True when Keys can be iterated and each of its elements can be looked up
+ * in Map with find(): what timeperiod::resolve() needs from its arguments.
+ * To be replaced by a concept once Linux builds use C++20. */
+template <typename Keys, typename Map, typename = void>
+struct are_keys_of : std::false_type {};
 
-namespace com::centreon::common::timeperiods {
+template <typename Keys, typename Map>
+struct are_keys_of<Keys,
+                   Map,
+                   std::void_t<decltype(std::declval<const Map&>().find(
+                       *std::begin(std::declval<const Keys&>())))>>
+    : std::true_type {};
+}  // namespace detail
 
 class timeperiod {
   std::string _name;
   std::string _alias;
-  timeperiodexclusion _exclusions;
+  /* Excluded timeperiods, filled by resolve() with those it found. Not owned:
+   * they belong to the map given to resolve(), which is called again after
+   * every change of this map. */
+  std::vector<const timeperiod*> _exclusions;
   /* Logger the timeperiod logs through, injected at construction. Never null:
    * when the host application passes nullptr, a silent fallback is used. */
   std::shared_ptr<spdlog::logger> _logger;
 
+  void _unresolved_exclusions(const std::vector<std::string>& missing,
+                              uint32_t& e) const;
+
  public:
   timeperiod(const com::centreon::engine::configuration::Timeperiod& obj,
              std::shared_ptr<spdlog::logger> logger = nullptr);
-  void set_exclusions(
-      const com::centreon::engine::configuration::StringSet& exclusions);
   void set_exceptions(
       const com::centreon::engine::configuration::ExceptionArray& array);
   void set_days(const com::centreon::engine::configuration::DaysArray& array);
@@ -66,8 +76,10 @@ class timeperiod {
   void set_name(const std::string& name);
   const std::string& get_alias() const { return _alias; };
   void set_alias(const std::string& alias);
-  const timeperiodexclusion& get_exclusions() const { return _exclusions; };
-  timeperiodexclusion& get_exclusions() { return _exclusions; };
+  const std::vector<const timeperiod*>& get_exclusions() const {
+    return _exclusions;
+  }
+  std::vector<const timeperiod*>& get_exclusions() { return _exclusions; }
   bool check_time_against_period(
       time_t test_time,
       const absl::TimeZone& tz = local_timezone()) const;
@@ -93,7 +105,11 @@ class timeperiod {
       time_t end_time,
       const absl::TimeZone& tz = local_timezone()) const;
 
-  void resolve(const timeperiod_map& all, uint32_t& w, uint32_t& e);
+  template <typename Keys, typename Map>
+  void resolve(const Keys& exclusions,
+               const Map& all,
+               uint32_t& w,
+               uint32_t& e);
 
   bool operator==(timeperiod const& obj) noexcept;
   bool operator!=(timeperiod const& obj) noexcept;
@@ -101,6 +117,44 @@ class timeperiod {
   days_array days;
   exception_array exceptions;
 };
+
+/**
+ * @brief Resolve the exclusions: each key is looked up in all, the timeperiods
+ * found replace the current exclusions and the others are logged and counted
+ * as errors. The key is the one the caller indexes its timeperiods with (the
+ * name for Engine, the id for BAM): the library does not index them.
+ *
+ * @param exclusions Keys of the excluded timeperiods: any iterable whose
+ * elements can be looked up in all (a protobuf repeated field of names, a
+ * vector of ids...), so the caller does not copy them.
+ * @param all The timeperiods the keys refer to; its mapped values are smart
+ * pointers to timeperiods. The exclusions point into it, so resolve() must be
+ * called again after every change of it.
+ * @param w[out] Number of warnings produced during this resolution.
+ * @param e[out] Number of errors produced during this resolution.
+ *
+ * @throw msg_fmt if an exclusion is not found; the timeperiod then keeps the
+ * exclusions found, and ignores the others.
+ */
+template <typename Keys, typename Map>
+void timeperiod::resolve(const Keys& exclusions,
+                         const Map& all,
+                         uint32_t& w [[maybe_unused]],
+                         uint32_t& e) {
+  static_assert(detail::are_keys_of<Keys, Map>::value,
+                "resolve(): exclusions must be an iterable of keys of all");
+  _exclusions.clear();
+  std::vector<std::string> missing;
+  for (const auto& key : exclusions) {
+    auto found = all.find(key);
+    if (found == all.end() || !found->second)
+      missing.push_back(absl::StrCat(key));
+    else
+      _exclusions.push_back(found->second.get());
+  }
+  if (!missing.empty())
+    _unresolved_exclusions(missing, e);
+}
 
 time_t add_round_days_to_midnight(time_t midnight,
                                   int days,

@@ -18,6 +18,7 @@
  *
  */
 
+#include <fmt/ranges.h>
 #include <spdlog/logger.h>
 #include <spdlog/sinks/null_sink.h>
 
@@ -130,21 +131,6 @@ timeperiod::timeperiod(
   fill_exceptions(obj.exceptions().month_day(), 2);
   fill_exceptions(obj.exceptions().month_week_day(), 3);
   fill_exceptions(obj.exceptions().week_day(), 4);
-
-  set_exclusions(obj.exclude());
-}
-
-/**
- * @brief Replace the exclusions by the given timeperiod names. They stay
- * unresolved (null pointers) until resolve() is called.
- *
- * @param exclusions Names of the excluded timeperiods.
- */
-void timeperiod::set_exclusions(
-    const com::centreon::engine::configuration::StringSet& exclusions) {
-  _exclusions.clear();
-  for (auto& s : exclusions.data())
-    _exclusions.emplace(s, nullptr);
 }
 
 /**
@@ -205,9 +191,7 @@ void timeperiod::set_alias(std::string const& alias) {
  */
 bool timeperiod::operator==(timeperiod const& obj) noexcept {
   if (_name == obj._name && _alias == obj._alias &&
-      (_exclusions.size() == obj._exclusions.size() &&
-       std::equal(_exclusions.begin(), _exclusions.end(),
-                  obj._exclusions.begin(), obj._exclusions.end()))) {
+      _exclusions == obj._exclusions) {
     for (uint32_t i{0}; i < exceptions.size(); ++i)
       if (exceptions[i] != obj.exceptions[i])
         return false;
@@ -932,10 +916,7 @@ time_t timeperiod::get_next_invalid_time(
   // A period with no exclusion is a leaf: nothing to recurse into, and it can
   // never be part of an exclusion cycle, so skip the chain bookkeeping.
   if (!_exclusions.empty() && chain->insert(this).second) {
-    for (const auto& [name, excluded] : _exclusions) {
-      // An exclusion that resolve() could not find is ignored.
-      if (!excluded)
-        continue;
+    for (const timeperiod* excluded : _exclusions) {
       time_t valid = excluded->get_next_valid_time(preferred_time,
                                                    notif_timeperiod, tz, chain);
       if ((valid != (time_t)-1) &&
@@ -1136,10 +1117,7 @@ time_t timeperiod::get_next_valid_time(
       // A period with no exclusion is a leaf: nothing to recurse into, and it
       // can never be part of an exclusion cycle, so skip the chain bookkeeping.
       if (!_exclusions.empty() && chain->insert(this).second) {
-        for (const auto& [name, excluded] : _exclusions) {
-          // An exclusion that resolve() could not find is ignored.
-          if (!excluded)
-            continue;
+        for (const timeperiod* excluded : _exclusions) {
           time_t invalid = excluded->get_next_invalid_time(
               earliest_time, notif_timeperiod, tz, chain);
           if ((invalid != (time_t)-1) &&
@@ -1247,41 +1225,24 @@ uint32_t timeperiod::duration_intersect(time_t start_time,
 }
 
 /**
- * Resolve the timeperiod object by checking all its contained pointers and
- * assigning them.
+ * @brief Report the exclusions resolve() could not find: each one is logged
+ * and counted as an error.
  *
- * @param w[out] Number of warnings produced during this resolution.
- * @param e[out] Number of errors produced during this resolution.
+ * @param missing Keys of the exclusions not found.
+ * @param e[out] Number of errors, increased by the number of missing keys.
  *
+ * @throw msg_fmt always, naming the missing exclusions.
  */
-void timeperiod::resolve(const timeperiod_map& all,
-                         uint32_t& w __attribute__((unused)),
-                         uint32_t& e) {
-  uint32_t errors = 0;
-
-  // Check for valid timeperiod names in exclusion list.
-  for (auto& [name, excluded] : _exclusions) {
-    auto found = all.find(name);
-
-    if (found == all.end()) {
-      _logger->error(
-          "Error: Excluded time period '{}' specified in timeperiod '{}' is "
-          "not defined anywhere!",
-          name, _name);
-      errors++;
-      // Do not keep a pointer to a period a reload may have destroyed.
-      excluded = nullptr;
-    } else {
-      // Save the timeperiod pointer for later.
-      excluded = found->second.get();
-    }
-  }
-
-  // Add errors.
-  if (errors) {
-    e += errors;
-    throw msg_fmt("Cannot resolve time period '{}'", _name);
-  }
+void timeperiod::_unresolved_exclusions(const std::vector<std::string>& missing,
+                                        uint32_t& e) const {
+  for (const std::string& key : missing)
+    _logger->error(
+        "Error: Excluded time period '{}' specified in timeperiod '{}' is "
+        "not defined anywhere!",
+        key, _name);
+  e += missing.size();
+  throw msg_fmt("Cannot resolve time period '{}': unknown exclusions {}", _name,
+                fmt::join(missing, ", "));
 }
 
 /**

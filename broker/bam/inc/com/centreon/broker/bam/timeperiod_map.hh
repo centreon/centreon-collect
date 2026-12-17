@@ -49,6 +49,10 @@ class timeperiod_map {
   bool operator==(timeperiod_map const& other) const;
 
   timeperiod_ptr get_timeperiod(uint32_t id) const;
+  /* The timeperiods by id, to resolve their exclusions. */
+  const absl::btree_map<uint32_t, timeperiod_ptr>& get_timeperiods() const {
+    return _map;
+  }
   void add_timeperiod(uint32_t id, timeperiod_ptr ptr);
   void clear();
   void add_relation(uint32_t ba_id, uint32_t timeperiod_id, bool is_default);

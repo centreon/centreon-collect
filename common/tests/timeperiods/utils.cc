@@ -86,7 +86,7 @@ void timeperiod_creator::new_exclusion(std::shared_ptr<timeperiod> excluded,
   if (!target)
     target = _timeperiods.begin()->get();
 
-  target->get_exclusions().insert({excluded->get_name(), excluded.get()});
+  target->get_exclusions().push_back(excluded.get());
 }
 
 /**

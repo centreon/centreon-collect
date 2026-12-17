@@ -121,14 +121,10 @@ void applier::timeperiod::modify_object(
     to_modify->mutable_exceptions()->CopyFrom(new_obj.exceptions());
   }
 
-  // Exclusions modified ?
-  if (!MessageDifferencer::Equals(to_modify->exclude(), new_obj.exclude())) {
-    // Delete old exclusions.
-    tp->get_exclusions().clear();
-    // Create new exclusions.
-    tp->set_exclusions(new_obj.exclude());
+  // Exclusions modified ? They are applied by resolve_object(), called on
+  // every timeperiod after the whole difference is applied.
+  if (!MessageDifferencer::Equals(to_modify->exclude(), new_obj.exclude()))
     to_modify->mutable_exclude()->CopyFrom(new_obj.exclude());
-  }
 }
 
 void applier::timeperiod::remove_object(ssize_t idx) {
@@ -176,6 +172,6 @@ void applier::timeperiod::resolve_object(const configuration::Timeperiod& obj,
   }
 
   // Resolve time period.
-  it->second->resolve(engine::timeperiods, err.config_warnings,
-                      err.config_errors);
+  it->second->resolve(obj.exclude().data(), engine::timeperiods,
+                      err.config_warnings, err.config_errors);
 }
