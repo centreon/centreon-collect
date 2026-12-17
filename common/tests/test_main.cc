@@ -18,6 +18,9 @@
  */
 
 #include <gtest/gtest.h>
+
+#include <csignal>
+
 #include "common/log_v2/log_v2.hh"
 #include "common/tests/timeperiods/utils.hh"
 #include "pool.hh"
@@ -60,7 +63,7 @@ class fake_clock_resetter : public testing::EmptyTestEventListener {
 int main(int argc, char* argv[]) {
   // GTest initialization.
   testing::InitGoogleTest(&argc, argv);
-  sigignore(SIGPIPE);
+  signal(SIGPIPE, SIG_IGN);
 
   // Set specific environment.
   testing::AddGlobalTestEnvironment(new CentreonEngineEnvironment());
