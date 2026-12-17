@@ -32,8 +32,7 @@ broker/
 ├─ neb/                    10-neb.so (NEB events) and cbmod.so (Engine side)
 ├─ <module>/               inc/com/centreon/broker/<module>/, src/, test/, precomp_inc/
 ├─ config/                 JSON templates (central-broker, central-rrd, central-module)
-├─ test/                   ut_broker target (gtest), rpc_client
-└─ doc/pictures/           Doxygen logo
+└─ test/                   ut_broker target (gtest), rpc_client
 ```
 
 Design notes: [`broker-doc.md`](broker-doc.md), [`doc-otlp.md`](doc-otlp.md), [`bam.md`](bam.md), [`bam-inherited-downtimes-en.md`](bam-inherited-downtimes-en.md), [`tls_database.md`](tls_database.md), in this folder.
