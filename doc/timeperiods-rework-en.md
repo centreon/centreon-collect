@@ -75,6 +75,19 @@ A `timeperiod` is built from the `engine_conf` protobuf message `Timeperiod`. Th
 
 **Exclusions.** The constructor does not read the `exclude` directives: exclusions are bound to pointers by `timeperiod::resolve(const Keys& exclusions, const Map& all, …)`, a template that looks each key up in the consumer's collection. `exclusions` is any iterable whose elements are keys of `all` (checked at compile time by a `static_assert`): Engine passes the protobuf repeated field of names as is, without copying it. The key is that consumer's own: the name for Engine, the id for BAM. The exclusions found replace the previous ones; a key that cannot be found is reported (counted error, `msg_fmt` exception) and simply left out. `resolve` must be called again after every change of the collection, since the exclusions point into it. Then `check_cycle_or_clear_exclusions`, called on every timeperiod, returns `false` for one that excludes itself, directly or not, after clearing its exclusions, which breaks the cycle. The library logs nothing: Engine logs it, counts an error and refuses the configuration (`applier::timeperiod::check_cycles_or_clear_exclusions`, run by `applier::state` after the resolution of the timeperiods), BAM logs it and keeps the timeperiod without its exclusions.
 
+```mermaid
+flowchart TD
+    cfg["cfg::Timeperiod proto"] -->|"timeperiod(proto)"| tp["timeperiod<br/>no exclusion yet"]
+    tp -->|"resolve(keys, all)"| res["_exclusions: pointers into all<br/>(not owned)"]
+    res -->|unknown key| miss["left out, counted, msg_fmt"]
+    res --> wait{{"all the timeperiods<br/>of the consumer resolved?"}}
+    wait -->|yes| cyc{"check_cycle_or_clear_exclusions()<br/>excludes itself, directly or not?"}
+    cyc -->|"no: true"| ok["searches: get_next_valid_time /<br/>get_next_invalid_time, the recursion always ends"]
+    cyc -->|"yes: false"| clr["_exclusions cleared: the cycle is broken,<br/>the other timeperiods of the cycle pass"]
+    clr --> eng["Engine: error counted,<br/>configuration refused"]
+    clr --> bam["BAM: error logged,<br/>timeperiod kept without exclusions"]
+```
+
 **Logging.** A `timeperiod` holds no logger and the library uses no global one. Construction and `resolve` log nothing: their exception carries the whole message, and the caller logs it. The searches (`check_time_against_period*`, `get_next_valid_time`, `get_next_invalid_time`, `duration_intersect`) take an optional `spdlog::logger*` as last argument, used only during the call and passed down to the exclusions: with it they trace the name and the result, without it they trace nothing.
 
 **Search.** `get_next_valid_time` scans at most one year, day by day, starting with the exceptions in precedence order, then the weekly ranges, then the exclusions. When the timeperiod has no weekly range, the search jumps directly to the next exception start, or to the 1st of the next month when an exception of the month is over. A timeperiod with no range and no exception (`none`) answers at once. When nothing is found, the function returns -1 for a notification period, and the requested instant otherwise.
@@ -82,8 +95,69 @@ A `timeperiod` is built from the `engine_conf` protobuf message `Timeperiod`. Th
 ## 6. Consumers
 
 - **`Engine`**: the collection is `engine::timeperiods` (`timeperiod_map`, by name, both declared in `globals.hh`). Only the timeperiod applier adds or removes elements. Hosts, services, contacts and escalations keep pointers to these objects and pass their time zone to each computation. Hosts, services and contacts load it once, when it is set (`get_resolved_timezone()`), and keep the configured string for macros and Broker.
-- **BAM**: `reporting_stream` builds its timeperiods from the reporting tables (events `dimension_timeperiod`, `dimension_timeperiod_exception`, `dimension_timeperiod_exclusion`). The database text is converted to protobuf by `add_timeperiod_directive`. Timeperiods are stored by id (`bam::timeperiod_map`), and their exclusions, read as ids, are resolved against it. The name is only displayed; the id stands for it when the table gives none. An unreadable directive or a timeperiod that cannot be built is logged and dropped without stopping the module. `20-bam.so` links `timeperiods`.
+- **BAM**: `reporting_stream` builds its timeperiods when the stream opens, from the reporting tables (`mod_bam_reporting_timeperiods`, `_exceptions`, `_exclusions`). A dimension dump then clears them and rebuilds them from the `dimension_timeperiod` events, which carry only the weekly ranges: the exception and exclusion events do not update them. The database text is converted to protobuf by `add_timeperiod_directive`. Timeperiods are stored by id (`bam::timeperiod_map`), and their exclusions, read as ids, are resolved against it. The name is only displayed; the id stands for it when the table gives none. An unreadable directive or a timeperiod that cannot be built is logged and dropped without stopping the module. `20-bam.so` links `timeperiods`.
 - **The agent** keeps `common/timeperiod_utils` (see §10).
+
+The sequence below shows how each consumer creates its timeperiods: the same calls to the library, from different sources, under different keys, with a different reaction to errors.
+
+```mermaid
+sequenceDiagram
+    participant CFG as .cfg files
+    participant AS as Engine<br/>applier::state
+    participant AT as Engine<br/>applier::timeperiod
+    participant TP as common::timeperiods<br/>timeperiod
+    participant RS as BAM<br/>reporting_stream
+    participant DB as MariaDB<br/>mod_bam_reporting_*
+
+    rect rgb(225, 238, 255)
+    Note over CFG,TP: Engine, at start and on each reload, key: name
+    AS->>CFG: parser::parse
+    CFG-->>AS: State with Timeperiod protos (add_timeperiod_directive)
+    loop each timeperiod added by the diff
+        AS->>AT: add_object(proto)
+        AT->>TP: timeperiod(proto)
+        AT->>AT: engine::timeperiods[name] = tp
+    end
+    Note over AS,AT: modify_object: set_days / set_exceptions in place<br/>remove_object: erased from engine::timeperiods
+    loop each timeperiod of the State
+        AS->>AT: resolve_object(proto)
+        AT->>TP: resolve(exclude names, engine::timeperiods)
+        TP-->>AT: msg_fmt if a name is unknown
+    end
+    AS->>AT: check_cycles_or_clear_exclusions(err)
+    loop each timeperiod
+        AT->>TP: check_cycle_or_clear_exclusions()
+    end
+    AT-->>AS: msg_fmt if a cycle, configuration refused (-v: printed)
+    end
+
+    rect rgb(255, 236, 220)
+    Note over TP,DB: BAM, when the stream opens, key: id
+    RS->>DB: SELECT timeperiods, exceptions, exclusions
+    DB-->>RS: rows
+    RS->>RS: protos by id (add_timeperiod_directive, unreadable cell logged)
+    loop each proto
+        RS->>TP: timeperiod(proto)
+        RS->>RS: _timeperiods[id] = tp (failure logged, skipped)
+    end
+    loop each timeperiod with exclusions
+        RS->>TP: resolve(excluded ids, _timeperiods)
+    end
+    loop each timeperiod with exclusions
+        RS->>TP: check_cycle_or_clear_exclusions()
+    end
+    Note over TP,RS: every error is logged, the timeperiod is kept
+    Note over RS,DB: dimension dump: _timeperiods cleared, then rebuilt<br/>from dimension_timeperiod (weekly ranges only)
+    end
+```
+
+| | Engine | BAM |
+|---|---|---|
+| Source | `.cfg` files | tables `mod_bam_reporting_*`, then dimension dumps |
+| Key | name | id |
+| When | start and each reload | stream opening, and each dimension dump |
+| Unknown exclusion, cycle | error counted, configuration refused | logged, timeperiod kept |
+| Update | in place (`modify_object`) | everything cleared, then rebuilt |
 
 ## 7. Behaviour changes from the original code
 
