@@ -58,16 +58,12 @@ class timeperiod {
    * they belong to the map given to resolve(), which is called again after
    * every change of this map. */
   std::vector<const timeperiod*> _exclusions;
-  /* Logger the timeperiod logs through, injected at construction. Never null:
-   * when the host application passes nullptr, a silent fallback is used. */
-  std::shared_ptr<spdlog::logger> _logger;
 
   void _unresolved_exclusions(const std::vector<std::string>& missing,
                               uint32_t& e) const;
 
  public:
-  timeperiod(const com::centreon::engine::configuration::Timeperiod& obj,
-             std::shared_ptr<spdlog::logger> logger = nullptr);
+  timeperiod(const com::centreon::engine::configuration::Timeperiod& obj);
   void set_exceptions(
       const com::centreon::engine::configuration::ExceptionArray& array);
   void set_days(const com::centreon::engine::configuration::DaysArray& array);
@@ -80,30 +76,36 @@ class timeperiod {
     return _exclusions;
   }
   std::vector<const timeperiod*>& get_exclusions() { return _exclusions; }
-  bool check_time_against_period(
-      time_t test_time,
-      const absl::TimeZone& tz = local_timezone()) const;
+  /* The searches below log nothing unless the caller gives them a logger,
+   * which they only use during the call. */
+  bool check_time_against_period(time_t test_time,
+                                 const absl::TimeZone& tz = local_timezone(),
+                                 spdlog::logger* logger = nullptr) const;
   bool check_time_against_period_for_notif(
       time_t test_time,
-      const absl::TimeZone& tz = local_timezone()) const;
+      const absl::TimeZone& tz = local_timezone(),
+      spdlog::logger* logger = nullptr) const;
   time_t get_next_valid_time(time_t preferred_time,
-                             const absl::TimeZone& tz = local_timezone()) const;
+                             const absl::TimeZone& tz = local_timezone(),
+                             spdlog::logger* logger = nullptr) const;
 
   time_t get_next_valid_time(
       time_t preferred_time,
       bool notif_timeperiod,
       const absl::TimeZone& tz = local_timezone(),
-      absl::flat_hash_set<const timeperiod*>* chain = nullptr) const;
+      absl::flat_hash_set<const timeperiod*>* chain = nullptr,
+      spdlog::logger* logger = nullptr) const;
 
   time_t get_next_invalid_time(
       time_t preferred_time,
       bool notif_timeperiod,
       const absl::TimeZone& tz = local_timezone(),
-      absl::flat_hash_set<const timeperiod*>* chain = nullptr) const;
-  uint32_t duration_intersect(
-      time_t start_time,
-      time_t end_time,
-      const absl::TimeZone& tz = local_timezone()) const;
+      absl::flat_hash_set<const timeperiod*>* chain = nullptr,
+      spdlog::logger* logger = nullptr) const;
+  uint32_t duration_intersect(time_t start_time,
+                              time_t end_time,
+                              const absl::TimeZone& tz = local_timezone(),
+                              spdlog::logger* logger = nullptr) const;
 
   template <typename Keys, typename Map>
   void resolve(const Keys& exclusions,
@@ -120,9 +122,10 @@ class timeperiod {
 
 /**
  * @brief Resolve the exclusions: each key is looked up in all, the timeperiods
- * found replace the current exclusions and the others are logged and counted
- * as errors. The key is the one the caller indexes its timeperiods with (the
- * name for Engine, the id for BAM): the library does not index them.
+ * found replace the current exclusions and the others are counted as errors
+ * and named in the exception; the library logs nothing, the caller does. The
+ * key is the one the caller indexes its timeperiods with (the name for Engine,
+ * the id for BAM): the library does not index them.
  *
  * @param exclusions Keys of the excluded timeperiods: any iterable whose
  * elements can be looked up in all (a protobuf repeated field of names, a
