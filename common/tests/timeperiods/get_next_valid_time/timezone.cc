@@ -78,7 +78,8 @@ time_t next_monday_0900(const absl::TimeZone& tz) {
 //   Europe/Paris    09:00 CEST = 07:00 UTC
 //   UTC             09:00      = 09:00 UTC
 //   America/New_York 09:00 EDT = 13:00 UTC
-TEST(GetNextValidTimeTimezone, WorkHoursInterpretedInGivenTimezone) {
+TEST(get_next_valid_time_timezone_test,
+     work_hours_interpreted_in_given_timezone) {
   ASSERT_EQ(utc_instant(2024, 6, 23, 0, 0, 0), k_sunday);
   set_time(k_sunday);
   EXPECT_EQ(next_monday_0900(zone("Europe/Paris")),
@@ -92,7 +93,7 @@ TEST(GetNextValidTimeTimezone, WorkHoursInterpretedInGivenTimezone) {
 // on the timezone — the property that makes per-evaluation timezone support
 // matter at all. Westwards zones reach their local 09:00 later in absolute
 // time.
-TEST(GetNextValidTimeTimezone, WorkHoursDifferAcrossTimezones) {
+TEST(get_next_valid_time_timezone_test, work_hours_differ_across_timezones) {
   set_time(k_sunday);
   time_t paris = next_monday_0900(zone("Europe/Paris"));
   time_t utc = next_monday_0900(zone("UTC"));
@@ -106,7 +107,7 @@ TEST(GetNextValidTimeTimezone, WorkHoursDifferAcrossTimezones) {
 // A timezone with a half-hour offset (Lord Howe Island, UTC+10:30 in June)
 // catches any arithmetic that assumes whole-hour offsets.
 //   Monday 2024-06-24 09:00 +10:30 = Sunday 2024-06-23 22:30 UTC = 1719181800
-TEST(GetNextValidTimeTimezone, HalfHourOffsetTimezone) {
+TEST(get_next_valid_time_timezone_test, half_hour_offset_timezone) {
   set_time(k_sunday);
   EXPECT_EQ(next_monday_0900(zone("Australia/Lord_Howe")),
             static_cast<time_t>(1719181800));
@@ -117,7 +118,8 @@ TEST(GetNextValidTimeTimezone, HalfHourOffsetTimezone) {
 // under different timezones concurrently without interfering. This would have
 // been impossible with the old process-global setenv/tzset state. The fake
 // clock is pinned once here, before the threads start, so they only read it.
-TEST(GetNextValidTimeTimezone, ConcurrentEvaluationsAreTimezoneIndependent) {
+TEST(get_next_valid_time_timezone_test,
+     concurrent_evaluations_are_timezone_independent) {
   set_time(k_sunday);
   std::atomic<time_t> paris{static_cast<time_t>(-1)};
   std::atomic<time_t> new_york{static_cast<time_t>(-1)};

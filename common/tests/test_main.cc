@@ -42,7 +42,7 @@ class CentreonEngineEnvironment : public testing::Environment {
 // tests, reset it before every test: only a test that explicitly calls
 // set_time() sees the fake clock, everything else gets the real wall clock
 // (see enable_real_time_fallback below).
-class FakeClockResetter : public testing::EmptyTestEventListener {
+class fake_clock_resetter : public testing::EmptyTestEventListener {
   void OnTestStart(const testing::TestInfo&) override {
     set_time(static_cast<time_t>(-1));
     enable_time_travel(false, 0);
@@ -68,7 +68,8 @@ int main(int argc, char* argv[]) {
   glogger = spdlog::default_logger();
   // Make the fake clock opt-in: inactive unless a test calls set_time().
   enable_real_time_fallback(true);
-  testing::UnitTest::GetInstance()->listeners().Append(new FakeClockResetter());
+  testing::UnitTest::GetInstance()->listeners().Append(
+      new fake_clock_resetter());
 
   com::centreon::common::pool::load(g_io_context, glogger);
   com::centreon::common::pool::set_pool_size(0);

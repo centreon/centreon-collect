@@ -73,7 +73,7 @@ time_t next_invalid(timeperiod* tp, time_t preferred, bool notif = false) {
 }  // namespace
 
 // preferred_time inside a weekly range → the end of that range.
-TEST(GetNextInvalidTime, InsideWeeklyRangeReturnsRangeEnd) {
+TEST(get_next_invalid_time_test, inside_weekly_range_returns_range_end) {
   timeperiod_creator creator;
   timeperiod* tp = creator.new_timeperiod();
   creator.new_timerange(9, 0, 17, 0, kMonday);  // Monday 09:00-17:00
@@ -82,7 +82,7 @@ TEST(GetNextInvalidTime, InsideWeeklyRangeReturnsRangeEnd) {
 }
 
 // preferred_time after the day's range → already invalid → preferred_time.
-TEST(GetNextInvalidTime, AfterRangeReturnsPreferredTime) {
+TEST(get_next_invalid_time_test, after_range_returns_preferred_time) {
   timeperiod_creator creator;
   timeperiod* tp = creator.new_timeperiod();
   creator.new_timerange(9, 0, 17, 0, kMonday);
@@ -91,7 +91,7 @@ TEST(GetNextInvalidTime, AfterRangeReturnsPreferredTime) {
 }
 
 // preferred_time before the day's range → already invalid → preferred_time.
-TEST(GetNextInvalidTime, BeforeRangeReturnsPreferredTime) {
+TEST(get_next_invalid_time_test, before_range_returns_preferred_time) {
   timeperiod_creator creator;
   timeperiod* tp = creator.new_timeperiod();
   creator.new_timerange(9, 0, 17, 0, kMonday);
@@ -101,7 +101,7 @@ TEST(GetNextInvalidTime, BeforeRangeReturnsPreferredTime) {
 
 // Two contiguous ranges the same day: the method stops at the end of the first
 // range containing preferred_time and does NOT extend to the second one.
-TEST(GetNextInvalidTime, ContiguousRangesStopAtFirstEnd) {
+TEST(get_next_invalid_time_test, contiguous_ranges_stop_at_first_end) {
   timeperiod_creator creator;
   timeperiod* tp = creator.new_timeperiod();
   creator.new_timerange(9, 0, 12, 0, kMonday);
@@ -112,7 +112,7 @@ TEST(GetNextInvalidTime, ContiguousRangesStopAtFirstEnd) {
 
 // A 24x7 period: the current day's range ends at the next midnight, and the
 // method returns that (it does not roll across days).
-TEST(GetNextInvalidTime, TwentyFourSevenReturnsNextMidnight) {
+TEST(get_next_invalid_time_test, twenty_four_seven_returns_next_midnight) {
   timeperiod_creator creator;
   timeperiod* tp = creator.new_timeperiod();
   for (int day = 0; day < 7; ++day)
@@ -123,7 +123,7 @@ TEST(GetNextInvalidTime, TwentyFourSevenReturnsNextMidnight) {
 
 // An exclusion that becomes valid before the natural range end cuts the window
 // short: the next invalid time is the start of the exclusion.
-TEST(GetNextInvalidTime, ExclusionShortensWindow) {
+TEST(get_next_invalid_time_test, exclusion_shortens_window) {
   timeperiod_creator creator;
   timeperiod* main = creator.new_timeperiod();
   creator.new_timerange(9, 0, 17, 0, kMonday);   // targets `main` (front)
@@ -136,7 +136,7 @@ TEST(GetNextInvalidTime, ExclusionShortensWindow) {
 
 // Same exclusion case, but going through the notification path (notif = true):
 // the result is identical here.
-TEST(GetNextInvalidTime, ExclusionShortensWindowForNotif) {
+TEST(get_next_invalid_time_test, exclusion_shortens_window_for_notif) {
   timeperiod_creator creator;
   timeperiod* main = creator.new_timeperiod();
   creator.new_timerange(9, 0, 17, 0, kMonday);
@@ -149,7 +149,8 @@ TEST(GetNextInvalidTime, ExclusionShortensWindowForNotif) {
 
 // preferred_time inside a date-range exception (a specific calendar date) →
 // the end of that exception's timerange. Exercises the daterange branch.
-TEST(GetNextInvalidTime, InsideCalendarDateExceptionReturnsRangeEnd) {
+TEST(get_next_invalid_time_test,
+     inside_calendar_date_exception_returns_range_end) {
   timeperiod_creator creator;
   timeperiod* tp = creator.new_timeperiod();
   // calendar_date uses tm_mon (0-based): month 5 == June. 2024-06-24.
@@ -162,7 +163,7 @@ TEST(GetNextInvalidTime, InsideCalendarDateExceptionReturnsRangeEnd) {
 // An exception covering the day replaces the weekly schedule, as in
 // get_next_valid_time(): outside its timeranges the period is invalid, even if
 // the weekly range of that day contains preferred_time.
-TEST(GetNextInvalidTime, ExceptionOverridesWeeklyRange) {
+TEST(get_next_invalid_time_test, exception_overrides_weekly_range) {
   timeperiod_creator creator;
   timeperiod* tp = creator.new_timeperiod();
   creator.new_timerange(0, 0, 24, 0, kMonday);
@@ -177,7 +178,8 @@ TEST(GetNextInvalidTime, ExceptionOverridesWeeklyRange) {
 
 // The same period excluded from a 24x7 one: the 24x7 period is valid again
 // once the exception's range is over.
-TEST(GetNextInvalidTime, ExclusionWithExceptionEndsWithTheException) {
+TEST(get_next_invalid_time_test,
+     exclusion_with_exception_ends_with_the_exception) {
   timeperiod_creator creator;
   timeperiod* main = creator.new_timeperiod();
   for (int day = 0; day < 7; ++day)
