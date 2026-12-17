@@ -345,7 +345,7 @@ struct kpi_binder {
  *  @brief Read the BAM configuration in the database and apply it. The first
  *  call, at the opening of the stream, loads the BAs and the cache; the
  *  following ones are reloads of Broker (section 9 and 10 of
- *  doc/broker/bam-inherited-downtimes-en.md).
+ *  docs/architecture/broker/bam-inherited-downtimes-en.md).
  */
 void monitoring_stream::update() {
   SPDLOG_LOGGER_TRACE(_logger, "BAM: monitoring_stream update");

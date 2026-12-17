@@ -1,6 +1,6 @@
 # Broker development conventions
 
-Component file of [`global.md`](global.md), which applies first. Architecture: [`../architecture/broker.md`](../architecture/broker.md). Tests: [`../testing.md`](../testing.md).
+Component file of [`global.md`](global.md), which applies first. Architecture: [`../architecture/broker/README.md`](../architecture/broker/README.md). Tests: [`../testing.md`](../testing.md).
 
 These rules apply to `broker/` and to the BBDO contract seen from Broker (`bbdo/`, `engine/src/broker.cc`). In `common/` and `clib/`, only the global conventions apply. CMA rules never apply here.
 
@@ -31,7 +31,7 @@ Adding a protobuf event, in one pull request:
 2. `de_pb_<name>` at the end of its enum in `bbdo/events.hh`, below 64.
 3. The `pb_<name>` alias and its `register_event(type, "<Name>", &pb_<name>::operations, "<table>")` in the module's `broker_module_init` (`broker/neb/src/broker.cc` for NEB events). Names must be unique: the first registration wins.
 4. Producer: `engine/src/broker.cc` (through `cbm->write()`), only when `cbm->use_protobuf()`, or the Broker module that creates it.
-5. Consumers: an entry in `unified_sql::stream::neb_processing_table` at the element's index (`nullptr` if ignored), the global cache when outputs need it (`broker/doc/broker-doc.md` § Adding a new proto class to the cache), BAM if it is a BAM input.
+5. Consumers: an entry in `unified_sql::stream::neb_processing_table` at the element's index (`nullptr` if ignored), the global cache when outputs need it (`docs/architecture/broker/broker-doc.md` § Adding a new proto class to the cache), BAM if it is a BAM input.
 6. Unit test of the serialisation and a Robot test of the producer–consumer path.
 
 Rules:

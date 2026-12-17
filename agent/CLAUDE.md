@@ -18,7 +18,7 @@ Robot: `tests/broker-engine/cma.robot`, `cma2.robot` (setup in `tests/README.md`
 
 ## Architecture
 
-@../docs/architecture/cma.md
+@../docs/architecture/agent/README.md
 
 ## Conventions
 

@@ -97,7 +97,7 @@ void applier::state::apply(const bam::configuration::state& my_state) {
 
 /**
  *  @brief Apply the configuration on a reload of Broker, in three steps
- *  (section 10 of doc/broker/bam-inherited-downtimes-en.md): snapshot of the
+ *  (section 10 of docs/architecture/broker/bam-inherited-downtimes-en.md): snapshot of the
  *  BAs on which Engine has an inherited downtime, application without any
  *  event nor command, then publication of what changed for each BA.
  *

@@ -1,6 +1,6 @@
 ---
 name: update-guidelines
-description: Update the architecture description or the development guidelines of centreon-collect (ARCHITECTURE.md, docs/architecture/*.md, docs/conventions/*.md, docs/testing.md), for one component or for the whole repository, and hand over to /create-adr when the change is structuring. Use when the user wants to add, change or remove a convention, a review criterion, a test rule or a piece of architecture description, or says "update the architecture", "update the conventions", "add a rule", "mets à jour l'architecture", "mets à jour les guidelines", "ajoute une convention".
+description: Update the architecture description or the development guidelines of centreon-collect (ARCHITECTURE.md, docs/architecture/<component>/*.md, docs/conventions/*.md, docs/testing.md), for one component or for the whole repository, and hand over to /create-adr when the change is structuring. Use when the user wants to add, change or remove a convention, a review criterion, a test rule or a piece of architecture description, or says "update the architecture", "update the conventions", "add a rule", "mets à jour l'architecture", "mets à jour les guidelines", "ajoute une convention".
 argument-hint: "[change in a few words] [Jira key]"
 ---
 
@@ -30,7 +30,7 @@ Decide from the Components table and the Zones of `ARCHITECTURE.md`:
 
 | The change concerns | File |
 |---|---|
-| One documented component (CMA, Engine, Broker) | `docs/architecture/<component>.md` or `docs/conventions/<component>.md`, the section it changes |
+| One documented component (CMA, Engine, Broker) | `docs/architecture/<component>/README.md` (or another note of that folder) or `docs/conventions/<component>.md`, the section it changes |
 | Every component, or code shared between them (`common/`, `clib/`) | `docs/conventions/global.md` |
 | A contract between components, the dependency direction, the review criteria, the build, the CI | `ARCHITECTURE.md` |
 | Tests or CI dispatch | `docs/testing.md`, in the component section when it has one |

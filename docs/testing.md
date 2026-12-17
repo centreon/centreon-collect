@@ -121,7 +121,7 @@ Robot always runs with `GRPC_ENABLE_FORK_SUPPORT=0`. Robot hosts gRPC servers (t
 
 ## Centreon Monitoring Agent
 
-Architecture: [`architecture/cma.md`](architecture/cma.md). Conventions: [`conventions/cma.md`](conventions/cma.md).
+Architecture: [`architecture/agent/README.md`](architecture/agent/README.md). Conventions: [`conventions/cma.md`](conventions/cma.md).
 
 ### `ut_agent`
 
@@ -145,5 +145,5 @@ Architecture: [`architecture/cma.md`](architecture/cma.md). Conventions: [`conve
 1. `centagent` and `ut_agent` build on Linux; the Windows job is green when Windows-compiled code changed.
 2. `ut_agent` passes; the impacted `cma*.robot` suites pass.
 3. Every new test file is registered in `agent/test/CMakeLists.txt`.
-4. User-visible check options are documented in `agent/doc/agent-doc.md` and `--help`.
+4. User-visible check options are documented in `docs/architecture/agent/agent-doc.md` and `--help`.
 5. A proto or OTLP change includes the Engine side and its tests.

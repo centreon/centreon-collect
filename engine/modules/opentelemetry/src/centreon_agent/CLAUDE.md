@@ -4,6 +4,6 @@ This folder and `inc/com/centreon/engine/modules/opentelemetry/centreon_agent/` 
 
 Tests: `ut_engine` (`engine/tests/opentelemetry/`), `tests/broker-engine/cma*.robot`; rules in `docs/testing.md` § Centreon Monitoring Agent.
 
-@../../../../../docs/architecture/cma.md
+@../../../../../docs/architecture/agent/README.md
 
 @../../../../../docs/conventions/cma.md

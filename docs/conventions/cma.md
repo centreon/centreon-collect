@@ -1,8 +1,8 @@
 # Centreon Monitoring Agent development conventions
 
-Read the [global conventions](global.md) first. These rules apply to the Agent and Contracts zones in [CMA scope](../architecture/cma.md#scope), including the Engine bridge sources and headers. [Engine conventions](engine.md) govern `common/engine_conf/`. The rest of `common/` follows global conventions and the [shared-code review criteria](../../ARCHITECTURE.md#zones).
+Read the [global conventions](global.md) first. These rules apply to the Agent and Contracts zones in [CMA scope](../architecture/agent/README.md#scope), including the Engine bridge sources and headers. [Engine conventions](engine.md) govern `common/engine_conf/`. The rest of `common/` follows global conventions and the [shared-code review criteria](../../ARCHITECTURE.md#zones).
 
-[Owner agreement](../architecture/cma.md#changes-that-need-the-owners-agreement-first) · [Native check example](../architecture/cma-checks.md#add-a-native-check) · [Tests and readiness](../testing.md#centreon-monitoring-agent) · [Known deviations](#known-deviations--do-not-copy)
+[Owner agreement](../architecture/agent/README.md#changes-that-need-the-owners-agreement-first) · [Native check example](../architecture/agent/cma-checks.md#add-a-native-check) · [Tests and readiness](../testing.md#centreon-monitoring-agent) · [Known deviations](#known-deviations--do-not-copy)
 
 ## Language and platform
 
@@ -48,7 +48,7 @@ Read the [global conventions](global.md) first. These rules apply to the Agent a
 - A capability Engine must know before sending something new is announced in `AgentInfo` (examples include `encryption_ready` and `event_handler_managed`). A new `AgentInfo` field is filled on both platforms (`native_linux/src/agent_info.cc`, `native_windows/src/agent_info.cc`), with OpenTelemetry semantic-convention names where one exists (`os.type`, `host.arch`).
 - The Engine side (`engine/modules/opentelemetry/src/centreon_agent/`) changes in the same pull request.
 
-### [OTLP encoding](../architecture/cma.md#otlp-export-contract)
+### [OTLP encoding](../architecture/agent/README.md#otlp-export-contract)
 
 - Never rename the metric `status`, the attributes `host.name` / `service.name`, the exemplar labels or the perfdata type keys. New data is a new exemplar label or attribute, with the Engine side in the same change.
 - At most one result per service in a request: flush before adding a second one.
@@ -66,7 +66,7 @@ Read the [global conventions](global.md) first. These rules apply to the Agent a
 
 ## Checks
 
-- Derive from `check`, `native_check_base<N>` or `native_check_cpu<N>`. Follow the [constructor and registration example](../architecture/cma-checks.md#add-a-native-check). Forward the completion handler, statistics, credential decryptor and command executor to [`check`](../../agent/inc/com/centreon/agent/check.hh). Create with `std::make_shared` or a static `load(...)`.
+- Derive from `check`, `native_check_base<N>` or `native_check_cpu<N>`. Follow the [constructor and registration example](../architecture/agent/cma-checks.md#add-a-native-check). Forward the completion handler, statistics, credential decryptor and command executor to [`check`](../../agent/inc/com/centreon/agent/check.hh). Create with `std::make_shared` or a static `load(...)`.
 - Parse and validate arguments in the constructor and throw on invalid input; the builder turns the exception into a `check_dummy`.
 - `start_check(timeout)` starts with `if (!_start_check(timeout)) return;`. Capture `_get_running_check_index()` when the job starts, and deliver the result through `on_completion(index, status, perfdata, outputs)` asynchronously, error paths included. Never let an exception escape `start_check`.
 - A run-time failure is `unknown`, with an output naming the failed operation; a configuration error is `critical` through `check_dummy`.
@@ -82,12 +82,12 @@ Read the [global conventions](global.md) first. These rules apply to the Agent a
 - New perfdata: `<object>.<measure>.<unit>`, lower case, ASCII, dot separators, instance prefixed with `#` (`<n>#core.cpu.utilization.percentage`); base units (`B`, `s`, `%`) and unscaled values, never `KB` or `MB`. A unit without base form uses a self-describing token (`exit_code`).
 - Never rename an existing perfdata label or argument: installed packs depend on them. Tell the pack owners (CTOR) about a new one in the pull request.
 - Use the Windows APIs already used in `native_windows` (`Pdh*`, `ntdll`, `Evt*`, Task Scheduler COM) before adding another. Convert wide strings with `common::wstring_to_utf8` as in [`windows_util.cc`](../../agent/native_windows/src/windows_util.cc) and [`check_network.cc`](../../agent/native_windows/src/check_network.cc).
-- Every native check has a `static void help(std::ostream&)` (each argument, its default, a JSON example), a section in [`agent-doc.md`](../../agent/doc/agent-doc.md#native-checks), and a [test](../testing.md#centreon-monitoring-agent).
+- Every native check has a `static void help(std::ostream&)` (each argument, its default, a JSON example), a section in [`agent-doc.md`](../architecture/agent/agent-doc.md#native-checks), and a [test](../testing.md#centreon-monitoring-agent).
 - Filter grammars: boost::parser in `filter_rules.cc`, explicit whitespace tokens. A filter without a checker is disabled, not false.
 
 ## Local configuration
 
-- Add a new local key in one change across the [configuration files and installers](../architecture/cma-startup.md#local-configuration). Update the JSON schema and parser (`config.cc`), registry reader (`config_win.cc`), getter (`config.hh`), Linux installer, Windows installer and silent-install script, default template when its value differs from the default, and [`agent-doc.md`](../../agent/doc/agent-doc.md#configuration). Use the same snake_case key everywhere.
+- Add a new local key in one change across the [configuration files and installers](../architecture/agent/cma-startup.md#local-configuration). Update the JSON schema and parser (`config.cc`), registry reader (`config_win.cc`), getter (`config.hh`), Linux installer, Windows installer and silent-install script, default template when its value differs from the default, and [`agent-doc.md`](../architecture/agent/agent-doc.md#configuration). Use the same snake_case key everywhere.
 - Every key has a default that keeps the previous behaviour; its unit is in its name or description. `endpoint` stays the only required key.
 - JSON aliases are accepted forever and mutually exclusive by schema; a renamed key keeps the old name as an alias. The registry uses canonical names only.
 - Start-up stops with a message naming the key when validation fails; what the schema cannot express is checked in code (as for `endpoint`).
@@ -134,7 +134,7 @@ Do not use these existing deviations as models. Fix them only in a dedicated pul
 |---|---|
 | `check.cc`, `check_exec.cc`, `check_dummy`; `scheduler::_check_handler` (DEBUG), `check_exec::start_check` (ERROR) | Timeout and failure outputs and logs embed `get_command_line()`: for a non-encrypted command, plugin arguments (possibly passwords) reach Engine, the UI and the logs. The fix outputs the command name only |
 | [`check_exec::start_check`](../../agent/src/check_exec.cc) | The success and `boost::system::system_error` paths clear decrypted arguments. The generic `std::exception` catch lacks that explicit cleanup. |
-| [`streaming_server::Import` and `server_reactor::shutdown`](../../agent/src/streaming_server.cc) | Reversed-mode setup and error shutdown can touch the scheduler on gRPC threads. See [thread boundaries](../architecture/cma.md#threading-model). |
+| [`streaming_server::Import` and `server_reactor::shutdown`](../../agent/src/streaming_server.cc) | Reversed-mode setup and error shutdown can touch the scheduler on gRPC threads. See [thread boundaries](../architecture/agent/README.md#threading-model). |
 | [`scheduler::_start_waiting_check` and `force_check`](../../agent/src/scheduler.cc) | These paths start the check before erasing its queue entry. Forced starts bypass the normal concurrency and period checks. On reload, `update` resets the active count while old work may still finish. |
 | `scheduler::_add_metric_to_scope` | Picks `warn_le`/`warn_lt` with `perf.critical_mode()` instead of `perf.warning_mode()` |
 | `scheduler::_store_result_in_metrics` | Empty stub (the `use_exemplar == false` path) with a commented-out body; to be removed, not extended |

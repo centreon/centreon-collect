@@ -1,6 +1,6 @@
 # broker/ — Centreon Broker (`cbd`, `cbmod`)
 
-BBDO contract: `bbdo/`. Engine side of `cbmod`: `engine/src/broker.cc` (see `docs/architecture/engine.md`). Database schema reference: `resources/centreon.sql`, `resources/centreon_storage.sql`. Testing rules: `docs/testing.md`.
+BBDO contract: `bbdo/`. Engine side of `cbmod`: `engine/src/broker.cc` (see `docs/architecture/engine/README.md`). Database schema reference: `resources/centreon.sql`, `resources/centreon_storage.sql`. Testing rules: `docs/testing.md`.
 
 ## Commands
 
@@ -18,7 +18,7 @@ Robot: `tests/broker/`, `tests/broker-engine/`, `tests/bam/` (setup in `tests/RE
 
 ## Architecture
 
-@../docs/architecture/broker.md
+@../docs/architecture/broker/README.md
 
 ## Conventions
 

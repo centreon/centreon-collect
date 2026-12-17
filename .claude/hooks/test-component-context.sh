@@ -34,7 +34,7 @@ says() { grep -qF -- "$1" "${TMPDIR}/err" && echo yes || echo no; }
 
 # agent/ without a Read: every file listed.
 hook 2 PreToolUse s1 agent/src/main.cc 'agent/ without Read: first edit refused'
-check yes "$(says 'docs/architecture/cma.md')" 'agent/ without Read: lists cma.md'
+check yes "$(says 'docs/architecture/agent/README.md')" 'agent/ without Read: lists cma.md'
 check yes "$(says 'docs/conventions/cma.md')" 'agent/ without Read: lists conventions/cma.md'
 check yes "$(says 'ARCHITECTURE.md, docs/conventions/global.md')" 'agent/ without Read: lists the global files'
 hook 0 PreToolUse s1 agent/src/scheduler.cc 'agent/: second edit passes'
@@ -53,7 +53,7 @@ check yes "$(says 'docs/conventions/global.md, docs/testing.md.')" 'agent/ test 
 # A Read elsewhere does not mark agent/.
 hook 0 PostToolUse s3 engine/src/main.cc 'Read under engine/'
 hook 2 PreToolUse s3 agent/src/main.cc 'agent/ after a Read of engine/: refused'
-check yes "$(says 'docs/architecture/cma.md')" 'agent/ after a Read of engine/: cma.md listed'
+check yes "$(says 'docs/architecture/agent/README.md')" 'agent/ after a Read of engine/: cma.md listed'
 
 # Contract: agent.proto.
 hook 0 PostToolUse s4 agent/proto/agent.proto 'Read of agent.proto'
@@ -71,13 +71,13 @@ check yes "$(says 'centreon_agent/CLAUDE.md')" 'engine centreon_agent/ after Rea
 # bbdo/: broker files imported, engine files still listed.
 hook 0 PostToolUse s6 bbdo/events.hh 'Read under bbdo/'
 hook 2 PreToolUse s6 bbdo/events.hh 'bbdo/: refused'
-check no "$(says 'docs/architecture/broker.md')" 'bbdo/ after Read: broker files not listed'
-check yes "$(says 'docs/architecture/engine.md, docs/conventions/engine.md.')" 'bbdo/ after Read: engine files listed'
+check no "$(says 'docs/architecture/broker/README.md')" 'bbdo/ after Read: broker files not listed'
+check yes "$(says 'docs/architecture/engine/README.md, docs/conventions/engine.md.')" 'bbdo/ after Read: engine files listed'
 
 # Engine-Broker boundary under engine/ and broker/: unchanged.
 hook 0 PostToolUse s7 engine/src/broker.cc 'Read of engine/src/broker.cc'
 hook 2 PreToolUse s7 engine/src/broker.cc 'engine/src/broker.cc: refused'
-check yes "$(says 'docs/architecture/engine.md, docs/conventions/engine.md, docs/architecture/broker.md')" 'engine/src/broker.cc: both sides listed'
+check yes "$(says 'docs/architecture/engine/README.md, docs/conventions/engine.md, docs/architecture/broker/README.md')" 'engine/src/broker.cc: both sides listed'
 
 # Shared code.
 hook 0 PostToolUse s8 common/log_v2/log_v2.cc 'Read under common/'
@@ -88,7 +88,7 @@ check yes "$(says 'shared by Engine, Broker and the CMA')" 'common/: shared code
 hook 0 PostToolUse s9 tests/broker/sql.robot 'Read under tests/'
 hook 2 PreToolUse s9 tests/broker/sql.robot 'tests/: refused'
 check yes "$(says 'docs/testing.md')" 'tests/: lists testing.md'
-check yes "$(says 'docs/architecture/broker.md')" 'tests/: lists the component files'
+check yes "$(says 'docs/architecture/broker/README.md')" 'tests/: lists the component files'
 
 # Framework files: never refused.
 hook 0 PreToolUse s10 AGENTS.md 'AGENTS.md: not refused'

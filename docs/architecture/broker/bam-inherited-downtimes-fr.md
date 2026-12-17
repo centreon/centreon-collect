@@ -2,7 +2,7 @@
 
 Ce document explique comment le module BAM de `Broker` suit les downtimes des services, des KPI et des BA, comment un BA hérite d'un downtime de ses KPI, et ce qui se passe quand `Engine` ou `Broker` s'arrête, redémarre ou se recharge. Il décrit le fonctionnement après le correctif de MON-212913 (plan : [`doc/mon-212913-bam-downtime-plan-fr.md`](../mon-212913-bam-downtime-plan-fr.md)).
 
-Version anglaise : [`inherited-downtimes-en.md`](inherited-downtimes-en.md).
+Version anglaise : [`inherited-downtimes-en.md`](bam-inherited-downtimes-en.md).
 
 ## 1. Vue d'ensemble
 
