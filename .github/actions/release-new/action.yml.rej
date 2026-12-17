@@ -1,9 +1,0 @@
-diff a/.github/actions/release-new/action.yml b/.github/actions/release-new/action.yml	(rejected hunks)
-@@ -188,6 +192,7 @@ runs:
- 
-     - name: Add new stable tags to release branch
-       env:
-+        EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
-         RELEASE_BRANCH: ${{ inputs.release_branch }}
-         RELEASE_BUNDLE_TAG: ${{ inputs.release_bundle_tag }}
-         RELEASE_TYPE: ${{ inputs.release_type }}
