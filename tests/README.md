@@ -1172,9 +1172,9 @@ Here is the list of the currently implemented tests:
 1. **BERRDRESTART1**: 
       * Given a passive service with its RRD files
       * And a late result buffered by the RRD output
-      * When the RRD broker is stopped
+      * When the Brokers are stopped
       * Then the buffers are written to their files
-      * When the RRD broker is started again
+      * When the Brokers are started again
       * Then the buffers are merged into their RRD files once orphaned
 1. **BERRDSPILL1**: 
       * Given a passive service with 200 metrics and its RRD files
