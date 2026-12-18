@@ -97,16 +97,9 @@ BERRDRESTART1
     ${result}    Ctn Find In Log With Timeout    ${rrdLog}    ${start}    ${content}    60
     Should Be True    ${result}    The buffers should be found at start.
 
-    # Merges are evaluated when the output receives events. One result per
-    # second: RRD files have a resolution of one second, two results in the
-    # same second would be duplicates.
-    FOR    ${i}    IN RANGE    60
-        Ctn Process Service Check Result    host_1    service_1    0    ok | metric=5    check_time=${{int(time.time())}}
-        Sleep    1s
-        ${exists}    Run Keyword And Return Status    File Should Exist    ${metric_buffer}
-        IF    not ${exists}    BREAK
-    END
-    File Should Not Exist    ${metric_buffer}    The metric buffer should be merged.
+    # Without new point, the buffers become orphans and the idle flush() of
+    # the failover merges them.
+    Wait Until Removed    ${metric_buffer}    timeout=60s
     Wait Until Removed    ${status_buffer}    timeout=30s
     ${max}    Ctn Get Rrd Max Value    ${rrd}    ${now - 900}    ${now - 600}
     Should Be Equal As Numbers    ${max}    1000    msg=The late metric should be in its row of the RRD file.
