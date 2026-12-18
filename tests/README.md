@@ -1176,6 +1176,13 @@ Here is the list of the currently implemented tests:
       * Then the buffers are written to their files
       * When the RRD broker is started again
       * Then the buffers are merged into their RRD files once orphaned
+1. **BERRDSPILL1**: 
+      * Given a passive service with 200 metrics and its RRD files
+      * And RRD files updated by another writer after the last result of the service
+      * And an RRD output whose retention memory is limited to 1 MiB
+      * When the service receives late results whose points exceed this limit
+      * Then the RRD output writes buffers to disk while it runs
+      * And it merges them into their RRD files once orphaned
 1. **BESERVCHECK**: external command CHECK_SERVICE_RESULT
 1. **BESS1**: Start-Stop Broker/Engine - Broker started first - Broker stopped first
 1. **BESS2**: Start-Stop Broker/Engine - Broker started first - Engine stopped first

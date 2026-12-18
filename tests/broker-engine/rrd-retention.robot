@@ -104,8 +104,69 @@ BERRDRESTART1
     ${max}    Ctn Get Rrd Max Value    ${rrd}    ${now - 900}    ${now - 600}
     Should Be Equal As Numbers    ${max}    1000    msg=The late metric should be in its row of the RRD file.
 
+BERRDSPILL1
+    [Documentation]    Given a passive service with 200 metrics and its RRD files
+    ...    And RRD files updated by another writer after the last result of the service
+    ...    And an RRD output whose retention memory is limited to 1 MiB
+    ...    When the service receives late results whose points exceed this limit
+    ...    Then the RRD output writes buffers to disk while it runs
+    ...    And it merges them into their RRD files once orphaned
+    [Tags]    rrd    retention    bbdo3    MON-206113    MON-219368
+    Ctn Config Rrd Retention    ${EMPTY}
+    # No merge before the buffers are orphaned: no size threshold, an episode
+    # left incomplete (the RRD files are updated at now, the last late point
+    # at now - 751 does not reach it).
+    Ctn Broker Config Output Set    rrd    central-rrd-master-output    retention_merge_samples_threshold    100000
+    Ctn Broker Config Output Set    rrd    central-rrd-master-output    retention_buffer_orphan_interval    30
+    Ctn Broker Config Output Set    rrd    central-rrd-master-output    retention_buffer_memory_limit    1048576
+    ${start}    Ctn Start Rrd Retention Test
+    ${now}    Evaluate    int(time.time()) // 300 * 300    modules=time
+    # 200 metrics per result: 350 late results give 200 buffers of 350 points,
+    # 16 bytes each in a vector of capacity 512, so about 1.6 MiB.
+    ${output}    Evaluate    "ok | " + " ".join(f"m{i}=1000" for i in range(200))
+
+    Ctn Process Service Check Result    host_1    service_1    0    ${output}    check_time=${now - 1200}
+    Wait Until Keyword Succeeds    60s    1s    Ctn Service 1 Should Have 200 Metrics
+    ${metrics}    Ctn Get Metrics For Service    1    m%
+    ${index}    Ctn Get Service Index    1    1
+    FOR    ${metric_id}    IN    @{metrics}
+        Wait Until Created    ${VarRoot}/lib/centreon/metrics/${metric_id}.rrd    timeout=60s
+        ${result}    Ctn Rrd Update    ${VarRoot}/lib/centreon/metrics/${metric_id}.rrd    ${now}    4
+        Should Be True    ${result}    The RRD file of metric ${metric_id} should be updated at ${now}.
+    END
+    Wait Until Created    ${VarRoot}/lib/centreon/status/${index}.rrd    timeout=60s
+    ${result}    Ctn Rrd Update    ${VarRoot}/lib/centreon/status/${index}.rrd    ${now}    100
+    Should Be True    ${result}    The status RRD file should be updated at ${now}.
+
+    FOR    ${t}    IN RANGE    ${now - 1100}    ${now - 750}
+        Ctn Process Service Check Result    host_1    service_1    0    ${output}    check_time=${t}
+    END
+    ${content}    Create List    RRD: memory limit of the retention reached
+    ${result}    Ctn Find In Log With Timeout    ${rrdLog}    ${start}    ${content}    60
+    Should Be True    ${result}    The memory limit of the retention should be reached.
+    # Only the memory limit writes a buffer to disk while cbd runs.
+    ${spilled}    List Files In Directory    ${VarRoot}/lib/centreon/metrics    *.prot
+    Should Not Be Empty    ${spilled}    Buffers should be written to disk before any stop.
+
+    # Without new point, the buffers become orphans and the idle flush() of
+    # the failover merges them, those on disk included.
+    ${buffer}    Set Variable    ${VarRoot}/lib/centreon/metrics/${spilled[0]}
+    Wait Until Removed    ${buffer}    timeout=120s
+    ${metric_id}    Fetch From Left    ${spilled[0]}    .prot
+    ${rrd}    Set Variable    ${VarRoot}/lib/centreon/metrics/${metric_id}.rrd
+    ${max}    Ctn Get Rrd Max Value    ${rrd}    ${now - 1200}    ${now - 600}
+    Should Be Equal As Numbers
+    ...    ${max}
+    ...    1000
+    ...    msg=The points written to disk should be merged into their RRD file.
+
 
 *** Keywords ***
+Ctn Service 1 Should Have 200 Metrics
+    [Documentation]    Fail unless service_1 of host_1 has its 200 metrics m0 to m199 in the database.
+    ${metrics}    Ctn Get Metrics For Service    1    m%
+    Length Should Be    ${metrics}    200    service_1 should have 200 metrics.
+
 Ctn Config Rrd Retention
     [Documentation]    One Engine with passive services, BBDO 3, RRD output on librrd or on rrdcached (its socket in ${daemon}), a merge as soon as a point is buffered.
     [Arguments]    ${daemon}

@@ -48,10 +48,8 @@ class stream : public io::stream {
   using rebuild_metric_to_index =
       boost::container::flat_map<uint64_t, uint64_t>;
 
-  std::filesystem::path _metrics_path;
   rebuild_cache _metrics_last_rebuilt;
   rebuild_metric_to_index _metrics_to_index_rebuild;
-  std::filesystem::path _status_path;
   rebuild_cache _status_last_rebuilt;
   const bool _write_metrics;
   const bool _write_status;
@@ -66,8 +64,8 @@ class stream : public io::stream {
   /// Directories of the RRD files, ending with a separator: a path is built
   /// for each point, and a std::filesystem::path would cost more than the rest
   /// of its routing.
-  std::string _metrics_prefix;
-  std::string _status_prefix;
+  const std::string _metrics_prefix;
+  const std::string _status_prefix;
   /// The last path built by _path(), reused to avoid an allocation per point.
   std::string _path_buffer;
 
@@ -85,29 +83,29 @@ class stream : public io::stream {
   void _rebuild_end(const RebuildMessage& rm);
   void _remove_graphs(const RemoveGraphMessage& rgm);
 
-  stream(std::filesystem::path metrics_path,
-         std::filesystem::path status_path,
+  stream(const std::filesystem::path& metrics_path,
+         const std::filesystem::path& status_path,
          const std::filesystem::path& backend_path,
          uint32_t cache_size,
          bool write_metrics,
          bool write_status);
 
  public:
-  stream(std::filesystem::path metrics_path,
-         std::filesystem::path status_path,
+  stream(const std::filesystem::path& metrics_path,
+         const std::filesystem::path& status_path,
          uint32_t cache_size,
          const retention_config& retention_cfg,
          bool write_metrics = true,
          bool write_status = true);
-  stream(std::filesystem::path metrics_path,
-         std::filesystem::path status_path,
+  stream(const std::filesystem::path& metrics_path,
+         const std::filesystem::path& status_path,
          uint32_t cache_size,
          std::string const& local,
          const retention_config& retention_cfg,
          bool write_metrics = true,
          bool write_status = true);
-  stream(std::filesystem::path metrics_path,
-         std::filesystem::path status_path,
+  stream(const std::filesystem::path& metrics_path,
+         const std::filesystem::path& status_path,
          uint32_t cache_size,
          unsigned short port,
          const retention_config& retention_cfg,

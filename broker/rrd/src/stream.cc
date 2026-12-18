@@ -112,21 +112,19 @@ std::unique_ptr<retention_manager> _make_retention(const retention_config& cfg,
  * @param write_status Whether statuses are written.
  */
 template <typename T>
-stream<T>::stream(std::filesystem::path metrics_path,
-                  std::filesystem::path status_path,
+stream<T>::stream(const std::filesystem::path& metrics_path,
+                  const std::filesystem::path& status_path,
                   const std::filesystem::path& backend_path,
                   uint32_t cache_size,
                   bool write_metrics,
                   bool write_status)
     : io::stream("RRD"),
-      _metrics_path(std::move(metrics_path)),
-      _status_path(std::move(status_path)),
       _write_metrics(write_metrics),
       _write_status(write_status),
       _backend(backend_path, cache_size),
       _logger{log_v2::instance().get(log_v2::RRD)},
-      _metrics_prefix{(_metrics_path / "").string()},
-      _status_prefix{(_status_path / "").string()} {}
+      _metrics_prefix{(metrics_path / "").string()},
+      _status_prefix{(status_path / "").string()} {}
 
 /**
  *  Standard constructor.
@@ -144,8 +142,8 @@ stream<T>::stream(std::filesystem::path metrics_path,
  *                                  written.
  */
 template <>
-stream<lib>::stream(std::filesystem::path metrics_path,
-                    std::filesystem::path status_path,
+stream<lib>::stream(const std::filesystem::path& metrics_path,
+                    const std::filesystem::path& status_path,
                     uint32_t cache_size,
                     const retention_config& retention_cfg,
                     bool write_metrics,
@@ -167,8 +165,8 @@ stream<lib>::stream(std::filesystem::path metrics_path,
  */
 template <>
 stream<cached<asio::local::stream_protocol::socket>>::stream(
-    std::filesystem::path metrics_path,
-    std::filesystem::path status_path,
+    const std::filesystem::path& metrics_path,
+    const std::filesystem::path& status_path,
     uint32_t cache_size,
     const std::string& local,
     const retention_config& retention_cfg,
@@ -192,8 +190,8 @@ stream<cached<asio::local::stream_protocol::socket>>::stream(
  */
 template <>
 stream<cached<asio::ip::tcp::socket>>::stream(
-    std::filesystem::path metrics_path,
-    std::filesystem::path status_path,
+    const std::filesystem::path& metrics_path,
+    const std::filesystem::path& status_path,
     uint32_t cache_size,
     unsigned short port,
     const retention_config& retention_cfg,
