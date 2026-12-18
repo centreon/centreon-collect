@@ -92,7 +92,7 @@ Where no file answers, the code around the change is the reference. In a documen
 | Build with the standard of each host, warnings `-Wall -Wextra` | `collect.yml`, `monitoring-agent.yml` | Windows code (`agent/native_windows/`) builds only on the Windows runner |
 | Unit and Robot tests | Same workflows, `robot-test.yml`, `windows-agent-robot-test.yml` | |
 | Secrets and dependencies | `secu-secret-scan.yml`, `secu-dependency-scan.yml`, `.githooks/` (gitleaks) | |
-| Formatting | Local only: `clang-format`, `robottidy`, autopep8 | No CI job: check it before pushing |
+| Formatting | Local only: `clang-format`, `robocop format`, autopep8 | No CI job: check it before pushing |
 
 A rule a tool checks is not repeated in a prompt or a skill.
 

@@ -49,6 +49,7 @@ check yes "$(says 'agent/CLAUDE.md are already loaded')" 'agent/ after Read: say
 hook 0 PreToolUse s2 agent/src/scheduler.cc 'agent/ after Read: second edit passes'
 hook 2 PreToolUse s2 agent/test/scheduler_test.cc 'agent/ test after Read: refused once'
 check yes "$(says 'docs/conventions/global.md, docs/testing.md.')" 'agent/ test after Read: lists testing.md only beyond global'
+check no "$(says 'docs/conventions/tests.md')" 'agent/ test: no Robot conventions for a unit test'
 
 # A Read elsewhere does not mark agent/.
 hook 0 PostToolUse s3 engine/src/main.cc 'Read under engine/'
@@ -88,7 +89,14 @@ check yes "$(says 'shared by Engine, Broker and the CMA')" 'common/: shared code
 hook 0 PostToolUse s9 tests/broker/sql.robot 'Read under tests/'
 hook 2 PreToolUse s9 tests/broker/sql.robot 'tests/: refused'
 check yes "$(says 'docs/testing.md')" 'tests/: lists testing.md'
+check yes "$(says 'docs/conventions/tests.md')" 'tests/: lists the Robot conventions'
 check yes "$(says 'docs/architecture/broker.md')" 'tests/: lists the component files'
+
+# A Robot suite after a unit test of the same component: refused again.
+hook 2 PreToolUse s11 broker/rrd/test/merge.cc 'broker/ unit test: refused'
+hook 0 PreToolUse s11 broker/rrd/test/merge.cc 'broker/ unit test: second edit passes'
+hook 2 PreToolUse s11 tests/broker/sql.robot 'Robot suite after a unit test: refused'
+check yes "$(says 'docs/conventions/tests.md')" 'Robot suite after a unit test: lists the Robot conventions'
 
 # Framework files: never refused.
 hook 0 PreToolUse s10 AGENTS.md 'AGENTS.md: not refused'
