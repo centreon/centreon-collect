@@ -24,8 +24,6 @@
 #include "bbdo/bam/dimension_truncate_table_signal.hh"
 #include "bbdo/bam/inherited_downtime.hh"
 #include "bbdo/storage/index_mapping.hh"
-#include "bbdo/storage/metric.hh"
-#include "bbdo/storage/status.hh"
 #include "com/centreon/broker/bam/internal.hh"
 #include "com/centreon/broker/neb/custom_variable.hh"
 #include "com/centreon/broker/neb/downtime.hh"
@@ -65,13 +63,6 @@ using namespace com::centreon::broker;
  * It's so traduced in s_pb(name); s_pb(pid);
  */
 #define translate(not_used_1, not_used2, seq_head) s_pb(seq_head)
-
-namespace com::centreon::broker::storage {
-using pb_metric =
-    io::protobuf<Metric, make_type(io::storage, storage::de_pb_metric)>;
-using pb_status =
-    io::protobuf<Status, make_type(io::storage, storage::de_pb_status)>;
-}  // namespace com::centreon::broker::storage
 
 namespace {
 
@@ -415,55 +406,6 @@ std::shared_ptr<io::data> _index_mapping_to_pb(
   return pb;
 }
 
-/**
- * @brief Convert a legacy storage::metric into a storage::pb_metric.
- *
- * Field by field: storage::metric::convert_to_pb() is in bbdo_storage, which
- * the core does not link.
- *
- * @param d The legacy event.
- *
- * @return The protobuf event.
- */
-std::shared_ptr<io::data> _metric_to_pb(const std::shared_ptr<io::data>& d) {
-  const auto& in = *std::static_pointer_cast<storage::metric>(d).get();
-  auto pb = std::make_shared<storage::pb_metric>();
-  pb->destination_id = d->destination_id;
-  pb->source_id = d->source_id;
-  auto& obj = pb->mut_obj();
-  obj.set_metric_id(in.metric_id);
-  obj.set_rrd_len(in.rrd_len);
-  obj.set_interval(in.interval);
-  obj.set_value_type(static_cast<Metric_ValueType>(in.value_type));
-  obj.set_time(in.time.get_time_t());
-  obj.set_value(in.value);
-  obj.set_name(in.name);
-  obj.set_host_id(in.host_id);
-  obj.set_service_id(in.service_id);
-  return pb;
-}
-
-/**
- * @brief Convert a legacy storage::status into a storage::pb_status.
- *
- * @param d The legacy event.
- *
- * @return The protobuf event.
- */
-std::shared_ptr<io::data> _status_to_pb(const std::shared_ptr<io::data>& d) {
-  const auto& in = *std::static_pointer_cast<storage::status>(d).get();
-  auto pb = std::make_shared<storage::pb_status>();
-  pb->destination_id = d->destination_id;
-  pb->source_id = d->source_id;
-  auto& obj = pb->mut_obj();
-  obj.set_index_id(in.index_id);
-  obj.set_interval(in.interval);
-  obj.set_rrd_len(in.rrd_len.get_time_t());
-  obj.set_time(in.time.get_time_t());
-  obj.set_state(in.state);
-  return pb;
-}
-
 std::shared_ptr<io::data> _metric_mapping_to_pb(
     const std::shared_ptr<io::data>& d) {
   const auto& in = *std::static_pointer_cast<storage::metric_mapping>(d).get();
@@ -578,10 +520,6 @@ std::shared_ptr<io::data> com::centreon::broker::bbdo2_to_bbdo3(
       return _index_mapping_to_pb(d);
     case storage::metric_mapping::static_type():
       return _metric_mapping_to_pb(d);
-    case storage::metric::static_type():
-      return _metric_to_pb(d);
-    case storage::status::static_type():
-      return _status_to_pb(d);
     case bam::dimension_ba_event::static_type():
       return _dimension_ba_event_to_pb(d);
     case bam::dimension_ba_bv_relation_event::static_type():

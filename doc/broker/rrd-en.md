@@ -89,7 +89,7 @@ The filter of the endpoint (`connector.cc`, `_rrd_stream_filter`) accepts only t
 |---|---|---|
 | `storage::pb_metric` (BBDO 3) | `unified_sql`, `stream_storage.cc`: one per perfdata metric and per check, unless the index is locked | Point of the metric `metric_id`: `time`, `value`, `value_type`, `interval` (check interval × `interval_length`), `rrd_len` |
 | `storage::pb_status` (BBDO 3) | `unified_sql`, `stream_storage.cc`: one per check done | Point of the status of the index `index_id`: `time`, `state` (last HARD state), `interval`, `rrd_len` |
-| `storage::metric`, `storage::status` (BBDO 2) | `unified_sql` of a `cbd` in BBDO 2 | Converted to protobuf by `bbdo2_to_bbdo3()` (`broker/core/src/bbdo2_to_bbdo3.cc`), then handled as in BBDO 3: a single code path |
+| `storage::metric`, `storage::status` (BBDO 2) | `unified_sql` of a `cbd` in BBDO 2 | Converted to protobuf by their `convert_to_pb()` (`bbdo/storage/`), then handled as in BBDO 3: a single code path |
 | `storage::pb_rebuild_message` | `unified_sql`, `rebuilder.cc` | Rebuild of the graphs from `data_bin` (§ 5) |
 | `storage::pb_remove_graph_message`, `storage::remove_graph` | `unified_sql`, `stream.cc` (metrics or indexes removed) | Removal of the files and of their retention (§ 5.3) |
 
@@ -715,12 +715,11 @@ Unit tests (`broker/rrd/test/`, in `ut_broker`):
 |---|---|---|
 | `merge.cc` | `rrd_merge_test`, `rrd_merge_format_test` | Building of the temporary file, priority of the batch, exact start, COUNTER and DERIVE, value formats |
 | `retention_manager.cc` | `rrd_retention_manager_test` | Routing, memory budget, `.prot` files and header reading, choice of the merges with an injectable clock, failures and retries, stop |
-| `stream_retention.cc` | `rrd_stream_retention_test` | The stream end to end: duplicate, late point, rebuild, removal |
+| `stream_retention.cc` | `rrd_stream_retention_test` | The stream end to end: duplicate, late point, rebuild, removal, BBDO 2 events |
 | `rrd.cc`, `lib.cc`, `cached.cc`, `factory.cc`, `exceptions.cc` | `Rrd`, `RRDLib`, `RRDCached`, `RRDFactory`, `RrdExceptions` | Backends, configuration |
-| `broker/core/test/bbdo2_to_bbdo3_test.cc` | `bbdo2_to_bbdo3` | Conversion of `storage::metric` and `storage::status` |
 
 ```bash
-(cd build && tests/ut_broker --gtest_filter='rrd_*:RRD*:Rrd*:bbdo2_to_bbdo3.*')
+(cd build && tests/ut_broker --gtest_filter='rrd_*:RRD*:Rrd*')
 ```
 
 Robot tests: `tests/broker-engine/rrd.robot` (writes, rebuild, removal) and `tests/broker-engine/rrd-retention.robot` (BERRDLATE1 with librrd, BERRDLATE2 with rrdcached, BERRDDUP1 for the duplicate, BERRDRESTART1 for the buffers written at stop and merged after restart). On `develop`, `unified_sql` drops a status older than the previous one of its service: the late points of these tests come from RRD files updated by another tool.

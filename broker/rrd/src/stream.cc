@@ -18,7 +18,6 @@
 
 #include "com/centreon/broker/rrd/stream.hh"
 
-#include "com/centreon/broker/bbdo2_to_bbdo3.hh"
 #include "com/centreon/broker/exceptions/shutdown.hh"
 #include "com/centreon/broker/rrd/exceptions/open.hh"
 #include "com/centreon/broker/rrd/exceptions/update.hh"
@@ -441,20 +440,22 @@ int stream<T>::write(std::shared_ptr<io::data> const& d) {
   _retention->event_received();
   switch (d->type()) {
     case storage::metric::static_type():
-      if (_write_metrics)
-        _process_metric(
-            std::static_pointer_cast<storage::pb_metric>(bbdo2_to_bbdo3(d))
-                ->obj());
+      if (_write_metrics) {
+        Metric m;
+        std::static_pointer_cast<storage::metric>(d)->convert_to_pb(m);
+        _process_metric(m);
+      }
       break;
     case storage::pb_metric::static_type():
       if (_write_metrics)
         _process_metric(std::static_pointer_cast<storage::pb_metric>(d)->obj());
       break;
     case storage::status::static_type():
-      if (_write_status)
-        _process_status(
-            std::static_pointer_cast<storage::pb_status>(bbdo2_to_bbdo3(d))
-                ->obj());
+      if (_write_status) {
+        Status s;
+        std::static_pointer_cast<storage::status>(d)->convert_to_pb(s);
+        _process_status(s);
+      }
       break;
     case storage::pb_status::static_type():
       if (_write_status)

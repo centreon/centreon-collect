@@ -89,7 +89,7 @@ Le filtre de l'endpoint (`connector.cc`, `_rrd_stream_filter`) n'accepte que ces
 |---|---|---|
 | `storage::pb_metric` (BBDO 3) | `unified_sql`, `stream_storage.cc` : un par métrique de perfdata et par contrôle, sauf si l'index est verrouillé | Point de la métrique `metric_id` : `time`, `value`, `value_type`, `interval` (intervalle de contrôle × `interval_length`), `rrd_len` |
 | `storage::pb_status` (BBDO 3) | `unified_sql`, `stream_storage.cc` : un par contrôle effectué | Point du statut de l'index `index_id` : `time`, `state` (dernier état HARD), `interval`, `rrd_len` |
-| `storage::metric`, `storage::status` (BBDO 2) | `unified_sql` d'un `cbd` en BBDO 2 | Convertis en protobuf par `bbdo2_to_bbdo3()` (`broker/core/src/bbdo2_to_bbdo3.cc`), puis traités comme en BBDO 3 : un seul chemin de code |
+| `storage::metric`, `storage::status` (BBDO 2) | `unified_sql` d'un `cbd` en BBDO 2 | Convertis en protobuf par leur `convert_to_pb()` (`bbdo/storage/`), puis traités comme en BBDO 3 : un seul chemin de code |
 | `storage::pb_rebuild_message` | `unified_sql`, `rebuilder.cc` | Reconstruction des graphes depuis `data_bin` (§ 5) |
 | `storage::pb_remove_graph_message`, `storage::remove_graph` | `unified_sql`, `stream.cc` (suppression de métriques ou d'index) | Suppression des fichiers et de leur rétention (§ 5.3) |
 
@@ -715,12 +715,11 @@ Tests unitaires (`broker/rrd/test/`, dans `ut_broker`) :
 |---|---|---|
 | `merge.cc` | `rrd_merge_test`, `rrd_merge_format_test` | Construction du temporaire, priorité du lot, départ exact, COUNTER et DERIVE, formats de valeur |
 | `retention_manager.cc` | `rrd_retention_manager_test` | Aiguillage, budget mémoire, fichiers `.prot` et lecture des en-têtes, choix des fusions avec horloge injectable, échecs et réessais, arrêt |
-| `stream_retention.cc` | `rrd_stream_retention_test` | Le stream de bout en bout : doublon, point en retard, rebuild, suppression |
+| `stream_retention.cc` | `rrd_stream_retention_test` | Le stream de bout en bout : doublon, point en retard, rebuild, suppression, événements BBDO 2 |
 | `rrd.cc`, `lib.cc`, `cached.cc`, `factory.cc`, `exceptions.cc` | `Rrd`, `RRDLib`, `RRDCached`, `RRDFactory`, `RrdExceptions` | Backends, configuration |
-| `broker/core/test/bbdo2_to_bbdo3_test.cc` | `bbdo2_to_bbdo3` | Conversion de `storage::metric` et `storage::status` |
 
 ```bash
-(cd build && tests/ut_broker --gtest_filter='rrd_*:RRD*:Rrd*:bbdo2_to_bbdo3.*')
+(cd build && tests/ut_broker --gtest_filter='rrd_*:RRD*:Rrd*')
 ```
 
 Tests Robot : `tests/broker-engine/rrd.robot` (écriture, rebuild, suppression) et `tests/broker-engine/rrd-retention.robot` (BERRDLATE1 avec librrd, BERRDLATE2 avec rrdcached, BERRDDUP1 pour le doublon, BERRDRESTART1 pour l'écriture des buffers à l'arrêt et leur fusion après redémarrage). Sur `develop`, `unified_sql` écarte un statut plus ancien que le précédent de son service : les points en retard de ces tests viennent de fichiers RRD mis à jour par un autre outil.
