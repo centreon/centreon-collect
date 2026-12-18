@@ -124,7 +124,6 @@ jobs:
         "common/**"
         "custom-triplets/**"
         "packaging/centreon-monitoring-agent/**"
-        "cmake.sh"
         "cmake-vcpkg.sh"
         "CMakeLists.txt"
         "CMakeListsLinux.txt"
