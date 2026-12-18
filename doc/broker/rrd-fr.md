@@ -265,17 +265,17 @@ sequenceDiagram
         S->>R: add(k, params, p, 0, rebuilding = true)
     else
         S->>S: _write_point(k, params, p)
-        Note over S,R: merge_guard(k) s'il existe un buffer : attend la fin d'une fusion de ce fichier
         S->>R: route(k, t)
+        Note over S,R: k a un buffer : merge_guard(k) attend la fin d'une fusion de ce fichier, puis route(k, t) de nouveau
         alt duplicate (t == L connu)
             S-->>S: ERROR « ignored update error »
         else buffer (t < L connu)
             S->>R: add(k, params, p, 0)
-        else write
+        else write, write_with_buffer
             S->>B: open(path), sinon création (départ t − 1)
             S->>B: update(t, valeur)
             alt écrit
-                S->>R: written(k, t)
+                S->>R: written(k, t), si k a un buffer
             else refusé, Y == t
                 S-->>S: ERROR « ignored update error »
             else refusé, Y < t ou inconnu
@@ -514,7 +514,7 @@ flowchart TD
 
 Une écriture et une fusion du même fichier ne se croisent jamais. La fusion pose `_merging_key` (l'identifiant en cours) sous `_merging_key_m` quand elle commence sur le pool, pas quand elle est postée. Le `merge_guard` du stream prend `_merging_key_m` (`absl::Mutex`, `LockWhen`) quand le fichier visé n'est plus en fusion ; il garde le mutex pendant toute l'écriture, donc une fusion qui commence attend aussi la fin de l'écriture en cours. `_merging_key` est annoté `ABSL_GUARDED_BY(_merging_key_m)` et `merge_guard` est un verrou à portée annoté : clang avec `-Wthread-safety` vérifie que `_merging_key` n'est jamais lu ni écrit hors du verrou.
 
-Sans aucun buffer (`has_buffers()`, compteur atomique `_buffer_count`), le stream ne prend pas de `merge_guard` : aucune fusion ne tourne, et aucune ne peut commencer pendant l'écriture, puisque seul le stream crée des buffers. Pour la même raison, `route()` répond « écriture directe » et `written()` ne fait rien sans prendre `_data_m`. Le cas courant, sans point en retard, ne prend donc aucun verrou de la rétention.
+Le stream ne prend le `merge_guard` que pour un identifiant qui a un buffer. Une fusion ne porte que sur un identifiant qui a un buffer, et seul le stream crée des buffers : sans buffer, aucune fusion de ce fichier ne tourne, et aucune ne peut commencer pendant l'écriture. Une fusion qui vient de finir a renommé son fichier avant de supprimer le buffer sous `_data_m`, que `route()` prend : l'écriture voit le fichier fusionné. `route()` répond donc `write` pour un identifiant sans buffer, écrit sans `merge_guard` ni `written()`, et `write_with_buffer`, `buffer` ou `duplicate` sinon ; le stream prend alors le `merge_guard` et interroge `route()` de nouveau, car la fusion attendue a pu changer ou supprimer le buffer. Un point d'un identifiant sans buffer ne prend donc qu'un verrou en lecture de `_data_m`, même pendant la fusion d'autres fichiers, et aucun quand il n'existe aucun buffer (`has_buffers()`, compteur atomique `_buffer_count`).
 
 ```mermaid
 sequenceDiagram
@@ -650,7 +650,7 @@ Causes possibles : fichier RRD corrompu, droits, disque plein, `FLUSH` rrdcached
 | Verrou | Protège |
 |---|---|
 | `retention_manager::_data_m` (`absl::Mutex`) | Table des buffers, compteur de mémoire, `_busy`, `_stopping`, candidats, statistiques. Jamais tenu pendant `merge_into_rrd()` ; tenu pendant l'écriture d'un `.prot` (budget, arrêt) et la lecture d'un `.prot` par `take_rebuilt()` |
-| `_merging_key_m` (`absl::Mutex`) | Identifiant en cours de fusion (`_merging_key`) ; tenu par le `merge_guard` pendant toute une écriture du stream, s'il existe un buffer |
+| `_merging_key_m` (`absl::Mutex`) | Identifiant en cours de fusion (`_merging_key`) ; tenu par le `merge_guard` pendant toute une écriture du stream, si l'identifiant a un buffer |
 | `cached::_socket_m` | Socket rrdcached, partagée entre le stream (`UPDATE`) et la fusion (`FLUSH`) |
 
 ## 11. Exploitation

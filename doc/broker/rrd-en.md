@@ -265,17 +265,17 @@ sequenceDiagram
         S->>R: add(k, params, p, 0, rebuilding = true)
     else
         S->>S: _write_point(k, params, p)
-        Note over S,R: merge_guard(k) if a buffer exists: waits for the end of a merge of this file
         S->>R: route(k, t)
+        Note over S,R: k has a buffer: merge_guard(k) waits for the end of a merge of this file, then route(k, t) again
         alt duplicate (t == known L)
             S-->>S: ERROR "ignored update error"
         else buffer (t < known L)
             S->>R: add(k, params, p, 0)
-        else write
+        else write, write_with_buffer
             S->>B: open(path), otherwise creation (start t − 1)
             S->>B: update(t, value)
             alt written
-                S->>R: written(k, t)
+                S->>R: written(k, t), if k has a buffer
             else refused, Y == t
                 S-->>S: ERROR "ignored update error"
             else refused, Y < t or unknown
@@ -514,7 +514,7 @@ flowchart TD
 
 A write and a merge of the same file never overlap. The merge sets `_merging_key` (the identifier being merged) under `_merging_key_m` when it starts on the pool, not when it is posted. The `merge_guard` of the stream takes `_merging_key_m` (`absl::Mutex`, `LockWhen`) once the target file is no longer being merged; it keeps the mutex during the whole write, so a merge that starts also waits for the end of the write in progress. `_merging_key` is annotated `ABSL_GUARDED_BY(_merging_key_m)` and `merge_guard` is an annotated scoped lock: clang with `-Wthread-safety` checks that `_merging_key` is never read or written outside the lock.
 
-Without any buffer (`has_buffers()`, atomic counter `_buffer_count`), the stream takes no `merge_guard`: no merge runs, and none can start during the write, since only the stream creates buffers. For the same reason, `route()` answers "direct write" and `written()` does nothing without taking `_data_m`. The usual case, without late point, thus takes no lock of the retention.
+The stream takes the `merge_guard` only for an identifier that has a buffer. A merge only runs on an identifier with a buffer, and only the stream creates buffers: without buffer, no merge of this file runs, and none can start during the write. A merge that just ended renamed its file before removing the buffer under `_data_m`, which `route()` takes: the write sees the merged file. So `route()` answers `write` for an identifier without buffer, written without `merge_guard` nor `written()`, and `write_with_buffer`, `buffer` or `duplicate` otherwise; the stream then takes the `merge_guard` and asks `route()` again, since the merge waited for may have changed or removed the buffer. A point of an identifier without buffer thus takes one read lock of `_data_m`, even while other files are merged, and none at all when no buffer exists (`has_buffers()`, atomic counter `_buffer_count`).
 
 ```mermaid
 sequenceDiagram
@@ -650,7 +650,7 @@ Possible causes: corrupted RRD file, permissions, full disk, failed rrdcached `F
 | Lock | Guards |
 |---|---|
 | `retention_manager::_data_m` (`absl::Mutex`) | Buffer table, memory counter, `_busy`, `_stopping`, candidates, statistics. Never held during `merge_into_rrd()`; held while a `.prot` is written (budget, stop) and while `take_rebuilt()` reads a `.prot` |
-| `_merging_key_m` (`absl::Mutex`) | Identifier being merged (`_merging_key`); held by the `merge_guard` during a whole write of the stream, if a buffer exists |
+| `_merging_key_m` (`absl::Mutex`) | Identifier being merged (`_merging_key`); held by the `merge_guard` during a whole write of the stream, if the identifier has a buffer |
 | `cached::_socket_m` | rrdcached socket, shared by the stream (`UPDATE`) and the merge (`FLUSH`) |
 
 ## 11. Operations

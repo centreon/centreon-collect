@@ -20,12 +20,17 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <cmath>
+#include <thread>
 
 #include "bbdo/storage/metric.hh"
 #include "bbdo/storage/status.hh"
 #include "com/centreon/broker/rrd/internal.hh"
 #include "test_rrd_files.hh"
+
+#include <absl/cleanup/cleanup.h>
+#include <absl/synchronization/notification.h>
 
 using namespace com::centreon::broker;
 using namespace com::centreon::broker::rrd;
@@ -295,4 +300,37 @@ TEST_F(rrd_stream_retention_test, second_rebuild_start_keeps_postponed_points) {
   ASSERT_EQ(_stream->retention().buffer_points({1, false}), 0u);
   ASSERT_EQ(lib::last_update(_rrd(1)), static_cast<time_t>(t0 + 660));
   ASSERT_EQ(fetch(_rrd(1), t0, t0 + 660, 60)[t0 + 660], 7);
+}
+
+/* A point of a metric without buffer is written without merge_guard: it does
+ * not wait while another file is merged, or written under a merge_guard. */
+TEST_F(rrd_stream_retention_test, write_without_buffer_takes_no_merge_guard) {
+  _open();
+  // A buffer for metric 1: the stream has buffers.
+  _stream->retention().add(
+      {1, false}, {interval, 86400, Metric_ValueType_GAUGE}, {t0, 1}, 0);
+  // A merge_guard on metric 1 holds the mutex of the merges.
+  absl::Notification held;
+  absl::Notification release;
+  std::thread holder([&] {
+    retention_manager::merge_guard lock(&_stream->retention(), {1, false});
+    held.Notify();
+    release.WaitForNotification();
+  });
+  absl::Cleanup join_holder = [&] {
+    if (!release.HasBeenNotified())
+      release.Notify();
+    holder.join();
+  };
+  ASSERT_TRUE(held.WaitForNotificationWithTimeout(absl::Seconds(10)));
+
+  std::atomic<bool> written{false};
+  std::thread writer([&] {
+    _metric(2, t0 + 60, 5);
+    written = true;
+  });
+  EXPECT_TRUE(wait_for([&] { return written.load(); }));
+  release.Notify();
+  writer.join();
+  EXPECT_EQ(lib::last_update(_rrd(2)), static_cast<time_t>(t0 + 60));
 }

@@ -194,7 +194,8 @@ TEST_F(rrd_retention_manager_test, route_from_the_last_refusal) {
   m->add(k, gauge, {t0 - 60, 1}, t0);
   ASSERT_EQ(m->route(k, t0 - 120), retention_manager::route_decision::buffer);
   ASSERT_EQ(m->route(k, t0), retention_manager::route_decision::duplicate);
-  ASSERT_EQ(m->route(k, t0 + 60), retention_manager::route_decision::write);
+  ASSERT_EQ(m->route(k, t0 + 60),
+            retention_manager::route_decision::write_with_buffer);
   m->written(k, t0 + 60);
   ASSERT_EQ(m->route(k, t0 + 30), retention_manager::route_decision::buffer);
   ASSERT_EQ(m->route({1, true}, t0), retention_manager::route_decision::write);

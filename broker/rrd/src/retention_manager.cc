@@ -359,8 +359,9 @@ void retention_manager::_load() {
  * @param k The metric or status.
  * @param time The time of the point.
  *
- * @return write if the last update is unknown or before time, buffer if it is
- * after time, duplicate if it is time.
+ * @return write if the identifier has no buffer; otherwise
+ * write_with_buffer if the last update is unknown or before time, buffer if it
+ * is after time, duplicate if it is time.
  */
 retention_manager::route_decision retention_manager::route(
     const key& k,
@@ -370,9 +371,10 @@ retention_manager::route_decision retention_manager::route(
     return route_decision::write;
   absl::ReaderMutexLock lck(_data_m);
   auto it = _buffers.find(k);
-  if (it == _buffers.end() || it->second.last_update == 0 ||
-      it->second.last_update < time)
+  if (it == _buffers.end())
     return route_decision::write;
+  if (it->second.last_update == 0 || it->second.last_update < time)
+    return route_decision::write_with_buffer;
   if (it->second.last_update == time)
     return route_decision::duplicate;
   return route_decision::buffer;
@@ -380,7 +382,10 @@ retention_manager::route_decision retention_manager::route(
 
 /**
  * @brief A point has been written in the file: the last update of the file is
- * its time.
+ * its time. Called after a route() that answered write_with_buffer.
+ *
+ * @param k The metric or status.
+ * @param time The time of the point.
  */
 void retention_manager::written(const key& k, uint64_t time) {
   if (!has_buffers())

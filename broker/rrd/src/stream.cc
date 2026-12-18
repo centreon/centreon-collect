@@ -270,12 +270,18 @@ void stream<T>::_write_point(const retention_manager::key& k,
                         "the last update time of the file",
                         path, p.time);
   };
-  /* Without buffer, no merge runs and none can start during this write: only
-   * this stream creates buffers. */
+  /* A merge only runs on an identifier with a buffer, and only this stream
+   * creates buffers: without buffer, no merge of this file runs nor can start
+   * during this write. A merge that ended renamed the file before removing the
+   * buffer, under _data_m, which route() takes. */
+  retention_manager::route_decision decision = _retention->route(k, p.time);
   std::optional<retention_manager::merge_guard> lock;
-  if (_retention->has_buffers())
+  if (decision != retention_manager::route_decision::write) {
     lock.emplace(_retention.get(), k);
-  switch (_retention->route(k, p.time)) {
+    // The merge waited for may have changed or removed the buffer.
+    decision = _retention->route(k, p.time);
+  }
+  switch (decision) {
     case retention_manager::route_decision::duplicate:
       log_duplicate();
       return;
@@ -285,6 +291,7 @@ void stream<T>::_write_point(const retention_manager::key& k,
       _retention->add(k, params, p, 0);
       return;
     case retention_manager::route_decision::write:
+    case retention_manager::route_decision::write_with_buffer:
       break;
   }
 
@@ -299,7 +306,8 @@ void stream<T>::_write_point(const retention_manager::key& k,
                       value);
   update_result result = _backend.update(p.time, value);
   if (result.written) {
-    _retention->written(k, p.time);
+    if (decision == retention_manager::route_decision::write_with_buffer)
+      _retention->written(k, p.time);
     return;
   }
   if (!result.refused)

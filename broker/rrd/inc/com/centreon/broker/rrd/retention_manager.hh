@@ -268,7 +268,12 @@ class retention_manager {
    * @brief What to do with a point (see route()).
    */
   enum class route_decision {
-    write,      ///< Try to write it in the RRD file.
+    /// Try to write it in the RRD file: the identifier has no buffer, so no
+    /// merge of its file runs nor can start during the write.
+    write,
+    /// Try to write it under a merge_guard, then tell written(): the
+    /// identifier has a buffer, a merge of its file may run.
+    write_with_buffer,
     buffer,     ///< Older than the last update of the file: to the buffer.
     duplicate,  ///< At the last update of the file.
   };
