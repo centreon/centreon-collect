@@ -21,96 +21,15 @@
 #include "com/centreon/broker/cache/global_cache.hh"
 #include "com/centreon/broker/config/applier/state.hh"
 #include "com/centreon/broker/otlp/connector.hh"
-#include "com/centreon/common/file_system.hh"
+#include "com/centreon/broker/otlp/endpoint_params.hh"
 #include "com/centreon/common/pool.hh"
 #include "common/log_v2/log_v2.hh"
 
 using namespace com::centreon::broker;
 using namespace com::centreon::broker::otlp;
+using namespace com::centreon::broker::otlp::params;
 using com::centreon::exceptions::msg_fmt;
 using log_v2 = com::centreon::common::log_v2::log_v2;
-
-namespace {
-
-/**
- * @brief String parameter of an endpoint.
- *
- * @param cfg endpoint configuration
- * @param key parameter name
- * @param def value when the parameter is absent
- * @return the parameter value, or def
- */
-std::string get_string(const config::endpoint& cfg,
-                       const std::string& key,
-                       const std::string& def) {
-  auto it = cfg.params.find(key);
-  return it == cfg.params.end() ? def : it->second;
-}
-
-/**
- * @brief Unsigned integer parameter of an endpoint.
- *
- * @param cfg endpoint configuration
- * @param key parameter name
- * @param def value when the parameter is absent
- * @return the parameter value, or def
- * @throw msg_fmt if the value is not a number
- */
-uint32_t get_uint(const config::endpoint& cfg,
-                  const std::string& key,
-                  uint32_t def) {
-  auto it = cfg.params.find(key);
-  if (it == cfg.params.end())
-    return def;
-  uint32_t out = 0;
-  if (!absl::SimpleAtoi(it->second, &out))
-    throw msg_fmt("otlp: '{}' must be numeric for endpoint '{}'", key,
-                  cfg.name);
-  return out;
-}
-
-/**
- * @brief Boolean parameter of an endpoint.
- *
- * @param cfg endpoint configuration
- * @param key parameter name
- * @param def value when the parameter is absent
- * @return the parameter value, or def
- * @throw msg_fmt if the value is not a boolean
- */
-bool get_bool(const config::endpoint& cfg, const std::string& key, bool def) {
-  auto it = cfg.params.find(key);
-  if (it == cfg.params.end())
-    return def;
-  bool out = def;
-  if (!absl::SimpleAtob(it->second, &out))
-    throw msg_fmt("otlp: '{}' must be a boolean for endpoint '{}'", key,
-                  cfg.name);
-  return out;
-}
-
-/**
- * @brief Read the PEM file named by a TLS parameter of an endpoint.
- *
- * @param cfg endpoint configuration
- * @param key parameter name, its value is a file path
- * @return the file content, or an empty string if the parameter is absent or
- * empty
- * @throw msg_fmt if the file cannot be read
- */
-std::string read_tls_file(const config::endpoint& cfg, const std::string& key) {
-  const std::string path = get_string(cfg, key, "");
-  if (path.empty())
-    return {};
-  try {
-    return com::centreon::common::read_file_content(path);
-  } catch (const std::exception& e) {
-    throw msg_fmt("otlp: cannot read '{}' for endpoint '{}': {}", key, cfg.name,
-                  e.what());
-  }
-}
-
-}  // namespace
 
 /**
  * @brief Tell whether an endpoint configuration is an OTLP output.
@@ -138,23 +57,7 @@ bool factory::has_endpoint(const config::endpoint& cfg,
 otlp_config::pointer factory::parse_config(const config::endpoint& cfg) {
   auto conf = std::make_shared<otlp_config>();
 
-  const std::string endpoint = get_string(cfg, "endpoint", "");
-  if (endpoint.empty())
-    throw msg_fmt("otlp: no 'endpoint' defined for endpoint '{}'", cfg.name);
-
-  const bool encryption = get_bool(cfg, "encryption", false);
-  // The TLS parameters are file paths, as in the gRPC module; they are only
-  // read when encryption is on.
-  std::string certificate, private_key, ca_certificate;
-  if (encryption) {
-    certificate = read_tls_file(cfg, "certificate");
-    private_key = read_tls_file(cfg, "private_key");
-    ca_certificate = read_tls_file(cfg, "ca_certificate");
-  }
-  conf->grpc = std::make_shared<com::centreon::common::grpc::grpc_config>(
-      endpoint, encryption, certificate, private_key, ca_certificate,
-      get_string(cfg, "ca_name", ""), get_bool(cfg, "compression", false),
-      static_cast<int>(get_uint(cfg, "keepalive_interval", 30)));
+  conf->grpc = parse_grpc_config(cfg);
 
   conf->max_datapoints_per_batch =
       get_uint(cfg, "max_datapoints_per_batch", 5000);

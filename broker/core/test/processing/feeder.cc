@@ -24,6 +24,7 @@
 #include "com/centreon/broker/file/disk_accessor.hh"
 #include "com/centreon/broker/io/events.hh"
 #include "com/centreon/broker/io/protocols.hh"
+#include "com/centreon/broker/io/raw.hh"
 #include "com/centreon/broker/multiplexing/engine.hh"
 #include "com/centreon/broker/multiplexing/muxer_filter.hh"
 #include "com/centreon/broker/stats/center.hh"
@@ -36,6 +37,24 @@ class TestStream : public io::stream {
   TestStream() : io::stream("TestStream") {}
   bool read(std::shared_ptr<io::data>&, time_t) override { return true; }
 
+  int32_t write(std::shared_ptr<io::data> const&) override { return 1; }
+  int32_t stop() override { return 0; }
+};
+
+/* Gives three events, then nothing. */
+class ThreeEventsStream : public io::stream {
+  int _left = 3;
+
+ public:
+  ThreeEventsStream() : io::stream("ThreeEventsStream") {}
+  bool read(std::shared_ptr<io::data>& d, time_t) override {
+    if (_left > 0) {
+      --_left;
+      d = std::make_shared<io::raw>();
+    } else
+      d.reset();
+    return _left >= 0 && d;
+  }
   int32_t write(std::shared_ptr<io::data> const&) override { return 1; }
   int32_t stop() override { return 0; }
 };
@@ -87,4 +106,26 @@ TEST_F(TestFeeder, isFinished) {
   nlohmann::json tree;
   _feeder->stats(tree);
   ASSERT_EQ(tree["state"].get<std::string>(), "connected");
+}
+
+TEST_F(TestFeeder, eventsReadAreCounted) {
+  multiplexing::muxer_filter filters;
+  std::shared_ptr<io::stream> client = std::make_shared<ThreeEventsStream>();
+  auto f =
+      feeder::create("counting-feeder", multiplexing::engine::instance_ptr(),
+                     client, filters, filters);
+  nlohmann::json tree;
+  for (int i = 0; i < 100; ++i) {
+    tree.clear();
+    f->stats(tree);
+    if (tree["events_read"].get<uint64_t>() >= 3)
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  f->stop();
+  std::weak_ptr<feeder> alive = f;
+  f.reset();
+  for (int i = 0; i < 500 && !alive.expired(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  EXPECT_EQ(tree["events_read"].get<uint64_t>(), 3u);
 }
