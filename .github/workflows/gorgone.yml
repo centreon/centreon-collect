@@ -774,7 +774,7 @@ jobs:
 
       - name: Dump compose logs on failure
         if: failure()
-        run: docker compose -f .github/docker/centreon-gorgone/docker-compose.config-wiring-test.yml -p gorgone-config-wiring-test logs
+        run: docker compose -f .github/docker/centreon-gorgone/tests/docker-compose.config-wiring-test.yml -p gorgone-config-wiring-test logs
         shell: bash
 
   docker-test-summary:
