@@ -240,22 +240,8 @@ void lib::update_or_throw(const std::filesystem::path& filename,
  * @return The last update time, -1 if the file can't be opened or read.
  */
 time_t lib::last_update(const std::filesystem::path& filename) {
-  unsigned long ds_cnt = 0;
-  char** ds_names = nullptr;
-  char** last_ds = nullptr;
-
-  time_t last_update;
   rrd_clear_error();
-  if (rrd_lastupdate_r(filename.c_str(), &last_update, &ds_cnt, &ds_names,
-                       &last_ds))
-    return -1;
-  for (unsigned long i = 0; i < ds_cnt; i++) {
-    free(ds_names[i]);
-    free(last_ds[i]);
-  }
-  free(ds_names);
-  free(last_ds);
-  return last_update;
+  return rrd_last_r(filename.c_str());
 }
 
 /**
@@ -275,7 +261,7 @@ rrd_params lib::info(const std::filesystem::path& filename) {
   rrd_params result;
 
   rrd_clear_error();
-  rrd_info_t* info = rrd_info_r(const_cast<char*>(filename.c_str()));
+  rrd_info_t* info = rrd_info_r(filename.c_str());
   if (!info)
     throw exceptions::open("RRD: could not read the header of '{}': {}",
                            filename.string(), rrd_get_error());
