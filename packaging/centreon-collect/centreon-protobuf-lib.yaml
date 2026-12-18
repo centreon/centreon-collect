@@ -32,6 +32,14 @@ contents:
     dst: "/usr/lib/"
     packager: deb
 
+overrides:
+  rpm:
+    depends:
+      - libstdc++
+  deb:
+    depends:
+      - libstdc++6
+
 rpm:
   summary: Centreon protobuf object libraries.
   compression: zstd
