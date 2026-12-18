@@ -696,7 +696,7 @@ void stream<T>::_rebuild_data(const RebuildMessage& rm) {
   for (auto& p : rm.timeserie()) {
     std::deque<std::string> query;
     SPDLOG_LOGGER_DEBUG(_logger, "RRD: Rebuilding metric {}", p.first);
-    auto path = _metrics_path / fmt::format("{}.rrd", p.first);
+    const std::string& path = _path({p.first, false});
     auto index_id_search = _metrics_to_index_rebuild.find(p.first);
     uint64_t index_id = 0;
     if (index_id_search != _metrics_to_index_rebuild.end()) {
@@ -756,8 +756,8 @@ void stream<T>::_rebuild_data(const RebuildMessage& rm) {
   for (const auto& by_index_status_values : status_values) {
     SPDLOG_LOGGER_DEBUG(_logger, "RRD: Rebuilding status {}",
                         by_index_status_values.first);
-    auto status_path =
-        _status_path / fmt::format("{}.rrd", by_index_status_values.first);
+    const std::string& status_path =
+        _path({by_index_status_values.first, true});
 
     time_t start_time =
         by_index_status_values.second.time_to_state.begin()->first -
