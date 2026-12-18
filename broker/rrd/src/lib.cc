@@ -145,11 +145,11 @@ update_result lib::update(time_t t, const std::string& value) {
                           "RRD: failed to update value in file '{}': {}",
                           _filename, msg);
     } else {
-      result.refused = true;
+      result.outcome = update_outcome::refused;
       result.last_update = last_update_in_refusal(msg);
     }
   } else
-    result.written = true;
+    result.outcome = update_outcome::written;
   return result;
 }
 

@@ -71,15 +71,12 @@ static std::vector<std::string> answer_updates(Socket& socket) {
 template <typename Cached>
 static void check_updates(Cached& cached) {
   rrd::update_result r = cached.update(100, "1");
-  EXPECT_FALSE(r.written);
-  EXPECT_TRUE(r.refused);
+  EXPECT_EQ(r.outcome, rrd::update_outcome::refused);
   EXPECT_EQ(r.last_update, 200);
   r = cached.update(300, "2");
-  EXPECT_TRUE(r.written);
-  EXPECT_FALSE(r.refused);
+  EXPECT_EQ(r.outcome, rrd::update_outcome::written);
   r = cached.update(400, "3");
-  EXPECT_FALSE(r.written);
-  EXPECT_FALSE(r.refused);
+  EXPECT_EQ(r.outcome, rrd::update_outcome::failed);
 }
 
 TEST(RRDCached, LibExisting) {

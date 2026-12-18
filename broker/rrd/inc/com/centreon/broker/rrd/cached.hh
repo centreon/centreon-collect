@@ -271,10 +271,10 @@ class cached : public backend {
     try {
       absl::MutexLock lck(_socket_m);
       _send_to_cached(cmd, _filename);
-      result.written = true;
+      result.outcome = update_outcome::written;
     } catch (const broker::rrd::exceptions::update& e) {
       if (strstr(e.what(), "illegal attempt to update using time")) {
-        result.refused = true;
+        result.outcome = update_outcome::refused;
         result.last_update = last_update_in_refusal(e.what());
       } else
         SPDLOG_LOGGER_ERROR(_logger,

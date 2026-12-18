@@ -50,7 +50,7 @@ class rrd_merge_test : public ::testing::Test {
     lib l(_dir.path(), 0);
     l.open(_path, rrd_len, pts.front().first - 1, interval, value_type);
     for (auto& [t, v] : pts)
-      ASSERT_TRUE(l.update(t, v).written) << t;
+      ASSERT_EQ(l.update(t, v).outcome, update_outcome::written) << t;
   }
 
   /** Points every 5 minutes from t0 + 300 to end, of value v. */
@@ -162,7 +162,7 @@ TEST_F(rrd_merge_test, late_gauge_fills_its_row) {
 
   lib l(_dir.path(), 0);
   l.open(_path);
-  ASSERT_TRUE(l.update(t0 + 7500, "7500").written);
+  ASSERT_EQ(l.update(t0 + 7500, "7500").outcome, update_outcome::written);
   ASSERT_EQ(fetch(_path, t0, t0 + 7500)[t0 + 7500], 7500);
 }
 
@@ -226,7 +226,8 @@ TEST_F(rrd_merge_test, counter_rates_with_primer) {
 
   lib l(_dir.path(), 0);
   l.open(_path);
-  ASSERT_TRUE(l.update(t0 + 7500, std::to_string(v)).written);
+  ASSERT_EQ(l.update(t0 + 7500, std::to_string(v)).outcome,
+            update_outcome::written);
   ASSERT_NEAR(fetch(_path, t0, t0 + 7500)[t0 + 7500], 10, 0.001);
 }
 

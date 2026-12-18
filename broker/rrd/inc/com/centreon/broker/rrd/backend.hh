@@ -40,12 +40,19 @@ namespace rrd {
  * is not an error for the backend: it is reported here, and the stream decides
  * what to do with the point (duplicate or late point, see stream::write()).
  */
-struct update_result {
+enum class update_outcome {
   /// The point is in the file (or in the rrdcached queue).
-  bool written = false;
+  written,
   /// RRD refused the point: it is not after the last update of the file.
-  bool refused = false;
-  /// The last update of the file given with the refusal, 0 if unknown.
+  refused,
+  /// Another error, logged by the backend: the point is dropped.
+  failed
+};
+
+struct update_result {
+  update_outcome outcome = update_outcome::failed;
+  /// With refused, the last update of the file given with the refusal, 0 if
+  /// unknown.
   time_t last_update = 0;
 };
 

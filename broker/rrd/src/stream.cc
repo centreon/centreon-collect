@@ -315,13 +315,16 @@ void stream<T>::_write_point(const retention_manager::key& k,
   SPDLOG_LOGGER_TRACE(_logger, "RRD: update '{}' with {}:{}", path, p.time,
                       value);
   update_result result = _backend.update(p.time, value);
-  if (result.written) {
-    if (decision == retention_manager::route_decision::write_with_buffer)
-      _retention->set_last_update(k, p.time);
-    return;
+  switch (result.outcome) {
+    case update_outcome::written:
+      if (decision == retention_manager::route_decision::write_with_buffer)
+        _retention->set_last_update(k, p.time);
+      return;
+    case update_outcome::failed:
+      return;
+    case update_outcome::refused:
+      break;
   }
-  if (!result.refused)
-    return;
   if (result.last_update == static_cast<time_t>(p.time)) {
     log_duplicate();
     return;
