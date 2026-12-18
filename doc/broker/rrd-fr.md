@@ -535,7 +535,7 @@ Le blocage ne survient que si un point vise le fichier pendant sa fusion, et dur
 
 ### 8.3 Arrêt et durée de vie
 
-La tâche de fusion capture `this` : le `retention_manager` maîtrise la durée de vie de ses tâches, sans `shared_from_this()`.
+La tâche de fusion capture `this`, comme le demande `docs/conventions/broker.md` § Streams, endpoints, events pour un objet qui possède des fichiers : le `retention_manager` possède les fichiers `.prot` des buffers, et `stop()` attend la tâche en cours (`_not_busy`) avant de sauver les buffers. Avec `shared_from_this()`, le dernier propriétaire pourrait être cette tâche, et les buffers seraient sauvés sur un thread du pool après leur lecture par le stream suivant.
 
 ```mermaid
 sequenceDiagram

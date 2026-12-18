@@ -535,7 +535,7 @@ The blocking happens only if a point targets the file during its merge, and last
 
 ### 8.3 Stop and lifetime
 
-The merge task captures `this`: the `retention_manager` controls the lifetime of its tasks, without `shared_from_this()`.
+The merge task captures `this`, as `docs/conventions/broker.md` § Streams, endpoints, events asks for an object that owns files: the `retention_manager` owns the `.prot` buffer files, and `stop()` waits for the running task (`_not_busy`) before it saves the buffers. With `shared_from_this()`, the last owner could be this task, and the buffers would be saved on a pool thread after the next stream had read them.
 
 ```mermaid
 sequenceDiagram
