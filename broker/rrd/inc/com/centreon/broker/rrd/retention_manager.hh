@@ -56,10 +56,10 @@ struct retention_config {
  *
  * One per RRD stream, with the directories of this stream.
  *
- * Routing (stream::write()): a point is written directly; if RRD refuses it,
- * the date of the refusal is kept in the buffer of the metric or status, the
- * point goes to the buffer, and the next points older than this date go to the
- * buffer without a write attempt (route()).
+ * Routing (stream::_write_point()): a point is written directly; if RRD refuses
+ * it, the date of the refusal is kept in the buffer of the metric or status,
+ * the point goes to the buffer, and the next points older than this date go to
+ * the buffer without a write attempt (route()).
  *
  * Buffers: their points in memory, up to memory_limit for the whole output;
  * above it, the biggest ones are appended to their file <id>.prot in the
@@ -82,7 +82,7 @@ struct retention_config {
  * the end of each merge, which posts the next one. A buffer whose merge failed
  * waits retry_delay, doubled at each failure up to max_retry_delay.
  *
- * Writes to a file being merged wait for the end of the merge (lock_file()):
+ * Writes to a file being merged wait for the end of the merge (merge_guard):
  * the stream thread is blocked, the events stay in the muxer, unacknowledged.
  */
 class retention_manager {

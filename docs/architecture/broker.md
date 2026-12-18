@@ -12,7 +12,7 @@ Centreon Broker moves monitoring events. On each poller, `cbmod` runs inside Eng
 | Engine module | `broker/neb/` (`cbmod.cc`, NEB events, module `10-neb.so`); Engine side in `engine/src/broker.cc`, `engine/src/main.cc` | Runs inside `centengine`. Producers and `cbmod` change together |
 | Transports | `broker/tcp/` (`50-tcp`), `broker/grpc/` (`50-grpc`), `broker/tls/` (`60-tls`, GnuTLS); compression in `broker/core/src/compression/` | Stacked under the BBDO layer |
 | Database outputs | `broker/unified_sql/` (`20-unified_sql`); `broker/sql/` (`80-sql`) and `broker/storage/` (`20-storage`) for BBDO 2 only | Write `centreon_storage` |
-| Other outputs | `broker/rrd/` (`70-rrd`), `broker/bam/` (`20-bam`, types `bam` and `bam_bi`), `broker/lua/` (`70-lua`), `broker/graphite/`, `broker/influxdb/`, `broker/victoria_metrics/` (on the static `broker/http_tsdb/`), `broker/otlp/` (`70-otlp`), `broker/event_script/` (`80-event_script`), `broker/stats/` (`15-stats`) | One shared library each |
+| Other outputs | `broker/rrd/` (`70-rrd`, design in `doc/broker/rrd-en.md`), `broker/bam/` (`20-bam`, types `bam` and `bam_bi`), `broker/lua/` (`70-lua`), `broker/graphite/`, `broker/influxdb/`, `broker/victoria_metrics/` (on the static `broker/http_tsdb/`), `broker/otlp/` (`70-otlp`), `broker/event_script/` (`80-event_script`), `broker/stats/` (`15-stats`) | One shared library each |
 | Optional | `broker/simu/` (`WITH_MODULE_SIMU`, on in CI), `broker/generator/` (`90-generator`, off), `broker/tls2/` (`60-tls2`, OpenSSL, off) | Not in packages unless enabled |
 | Watchdog | `broker/watchdog/` (`cbwd`) | Forks the `cbd` instances of `watchdog.json`, restarts them, forwards `SIGHUP` to those with `reload` set |
 | Contracts | `bbdo/*.proto`, `bbdo/events.hh`, legacy event mappings (`broker/neb/src/*.cc`, `bbdo/bam/`, `bbdo/storage/`, `bbdo/bbdo/`); `broker/core/src/broker.proto` | Read by peers of other versions, by retention files, by Lua scripts, by `ccc` and the Robot tests |
@@ -83,7 +83,7 @@ A type is `category << 16 | element` (`make_type`, `bbdo/events.hh`). Categories
 
 | Thread | Created by | Runs |
 |---|---|---|
-| asio pool `pool_thread<N>` | `common::pool` (`common/src/pool.cc`); size `pool_size` or `cbd -s`, default `max(cores, 3)` | TCP and gRPC I/O, signals, multiplexing fan-out, feeders, muxer handlers, module timers |
+| asio pool `pool_thread<N>` | `common::pool` (`common/src/pool.cc`); size `pool_size` or `cbd -s`, default `max(cores, 3)` | TCP and gRPC I/O, signals, multiplexing fan-out, feeders, muxer handlers, module timers, RRD merges (one at a time, long file writes: rrdcached `FLUSH`, `rrd_create --source`, `fsync`) |
 | One per output | `processing::failover::_run` | Open, read muxer, write stream, retry |
 | One per input | `processing::acceptor::_callback` | Accept connections, create feeders |
 | One per MySQL connection | `mysql_connection` (`connections_count`) | Queued queries and statements, commits |

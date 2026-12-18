@@ -181,7 +181,7 @@ classDiagram
 | `retention_merge_samples_threshold` | Un buffer qui atteint ce nombre de points est fusionné | 2048 |
 | `retention_buffer_memory_limit` | Mémoire des points de l'ensemble des buffers de l'output, en octets, au moins 1 Mio ; au-delà, les plus gros vont sur disque | 268435456 (256 Mio) |
 
-Les trois clés de rétention refusent 0 et une valeur non numérique (`msg_fmt` qui nomme l'endpoint). L'ancienne clé `ignore_update_errors`, lue mais jamais utilisée, n'existe plus ; une clé inconnue est ignorée.
+Les trois clés de rétention refusent 0 et une valeur non numérique (`msg_fmt` qui nomme l'endpoint). Une clé inconnue est ignorée, `ignore_update_errors` comprise.
 
 ## 3. Fichiers RRD
 
@@ -311,9 +311,9 @@ flowchart TD
 
 Conséquences :
 
-- **Le legacy ne coûte rien de plus.** Des données ordonnées sont écrites directement, sans buffer ni fusion : le seul surcoût est la recherche de l'identifiant dans la table des buffers.
+- **Les données dans l'ordre ne coûtent rien de plus.** Des données ordonnées sont écrites directement, sans buffer ni fusion : le seul surcoût est la recherche de l'identifiant dans la table des buffers.
 - **Un refus par épisode.** Après le premier refus, L est connu : les points suivants plus anciens vont au buffer sans tentative d'écriture, avec un log DEBUG. Le WARNING n'est donc émis qu'une fois par épisode de désordre et par identifiant. Un point écrit avec succès fait avancer L.
-- **Le doublon exact reste une ERROR.** Un point à L est le dernier point déjà écrit : `Engine` ne devrait jamais l'envoyer deux fois. Ce log a servi à corriger de nombreux doublons d'`Engine` (MON-200073) ; le teardown des tests Robot (`tests/resources/resources.resource`) échoue s'il le trouve. Seul le doublon de L est détecté : un doublon d'un point plus ancien va au buffer comme un point en retard, et la fusion le traite sans dommage.
+- **Le doublon exact reste une ERROR.** Un point à L est le dernier point déjà écrit : `Engine` ne devrait jamais l'envoyer deux fois. Il révèle un doublon envoyé par `Engine` ; le teardown des tests Robot (`tests/resources/resources.resource`) échoue s'il le trouve. Seul le doublon de L est détecté : un doublon d'un point plus ancien va au buffer comme un point en retard, et la fusion le traite sans dommage.
 - **Si Y ne peut pas être lu**, le point va au buffer avec L inconnu : le point suivant est de nouveau tenté, et redonne un WARNING s'il est refusé.
 
 ## 5. Rebuild et suppression de graphes
@@ -363,18 +363,18 @@ sequenceDiagram
 
 ### 5.3 Suppression
 
-`RemoveGraphsMessage` (liste de métriques et d'index) et l'ancien `remove_graph` suppriment le fichier et la rétention de chaque identifiant (`stream::_remove()`) : prise du `merge_guard` (attente de la fin d'une fusion de ce fichier), suppression du buffer et de son `.prot`, puis du fichier RRD (`FORGET` d'abord avec rrdcached). `remove_graph` retire aussi l'identifiant des rebuilds en cours.
+`RemoveGraphsMessage` (liste de métriques et d'index) et l'ancien `remove_graph` suppriment le fichier et la rétention de chaque identifiant (`stream::_remove()`) : prise du `merge_guard` (attente de la fin d'une fusion de ce fichier), suppression du buffer et de son `.prot`, puis du fichier RRD (`FORGET` d'abord avec rrdcached). Les deux retirent aussi l'identifiant des rebuilds en cours.
 
 ## 6. Rétention : le problème et les principes
 
 ### 6.1 Pourquoi des points arrivent en retard
 
-RRD n'accepte un point que s'il est strictement postérieur à la dernière mise à jour (L) de son fichier. Les points d'un identifiant n'arrivent pas toujours dans l'ordre : arriéré d'un poller après une coupure, rechargement depuis le disque des files d'un muxer, fichier RRD écrit par un autre outil, plus tard pollers en haute disponibilité. Avant la rétention, un point refusé était perdu, avec une ERROR.
+RRD n'accepte un point que s'il est strictement postérieur à la dernière mise à jour (L) de son fichier. Les points d'un identifiant n'arrivent pas toujours dans l'ordre : arriéré d'un poller après une coupure, rechargement depuis le disque des files d'un muxer, fichier RRD écrit par un autre outil, plus tard pollers en haute disponibilité. RRD refuse un tel point : la rétention le garde jusqu'à pouvoir le fusionner dans son fichier.
 
 ### 6.2 Principes
 
 1. **Aucun point perdu**, quel que soit le type (GAUGE, COUNTER, DERIVE, ABSOLUTE, statut) : un point refusé parce qu'il est en retard est gardé, puis fusionné dans son fichier.
-2. **Le legacy ne coûte rien de plus** : des données ordonnées s'écrivent directement (§ 4.3).
+2. **Les données dans l'ordre ne coûtent rien de plus** : des données ordonnées s'écrivent directement (§ 4.3).
 3. **L'ERROR de doublon reste un détecteur** réservé au doublon exact ; un point en retard donne un WARNING, une fois par épisode.
 4. **On ne conçoit pas pour le plantage** : un plantage perd déjà ce que gardent en mémoire les files du muxer et rrdcached. En revanche, **un arrêt propre ou un reload ne perd rien**, sauf si l'écriture des buffers échoue (disque plein, droits) : leurs points sont alors absents des graphes, mais restent dans la table `data_bin`, et un rebuild des graphes concernés les récupère (voir § 7.4).
 5. **Le format des buffers peut évoluer** d'une version de `Broker` à l'autre sans être mal relu : protobuf, champs jamais réutilisés.
@@ -401,9 +401,12 @@ stateDiagram-v2
     Amorce --> [*]: orphelin sans point (_scan)
     Memoire --> [*]: remove() ou START d'un rebuild
     Disque --> [*]: remove() ou START d'un rebuild
+    [*] --> MisDeCote: add() pendant un rebuild
+    MisDeCote --> MisDeCote: add() d'un point, budget mémoire dépassé ou stop()
+    MisDeCote --> [*]: take_rebuilt() au END du rebuild, ou remove()
 ```
 
-« Mixte » désigne un buffer qui a des points sur disque et en mémoire. Les nouveaux points vont toujours en mémoire ; ceux du disque ne sont lus qu'à la fusion. L'état « Amorce » est un buffer vide qui ne garde que le dernier point fusionné d'un COUNTER ou d'un DERIVE (§ 9.3) et sa date L.
+« Mixte » désigne un buffer qui a des points sur disque et en mémoire. Les nouveaux points vont toujours en mémoire ; ceux du disque ne sont lus qu'à la fusion. L'état « MisDeCote » est un buffer marqué `rebuilding` : jamais fusionné, ses points, en mémoire ou sur disque, sont écrits par le stream au END du rebuild (§ 5.1). L'état « Amorce » est un buffer vide qui ne garde que le dernier point fusionné d'un COUNTER ou d'un DERIVE (§ 9.3) et sa date L.
 
 Contenu d'un buffer (`retention_manager::buffer`) :
 
@@ -463,7 +466,9 @@ Limites :
 
 - avec `store_in_data_bin` désactivé, rien n'est en base et les points sont perdus ;
 - `data_bin` stocke la valeur en `float` (environ 7 chiffres significatifs) : le rebuild d'un COUNTER ou d'un DERIVE de grande valeur donne des taux approchés ;
-- le rebuild est manuel : il faut lire l'ERROR ou remarquer le trou dans le graphe.
+- le rebuild est manuel : il faut lire l'ERROR ou remarquer le trou dans le graphe ;
+- un statut n'est dans `data_bin` qu'avec une métrique : le buffer de statut d'un service sans perfdata ne se récupère pas ;
+- un statut reconstruit est la colonne `status` de `data_bin`, l'état courant (`ss.state()`), alors que le statut écrit en direct est le dernier état HARD (`ss.last_hard_state()`, `stream_storage.cc`) : avec des états SOFT, le statut reconstruit diffère de celui perdu.
 
 ## 8. Fusions
 
@@ -553,7 +558,7 @@ sequenceDiagram
         P->>R: voit _stopping, _busy = false, ne fusionne pas
     end
     loop chaque buffer avec des points en mémoire
-        R->>R: _append_to_disk()
+        R->>R: _write_to_disk()
     end
     R-->>S: INFO « N retention buffers written to disk »
 ```
@@ -649,7 +654,7 @@ Causes possibles : fichier RRD corrompu, droits, disque plein, `FLUSH` rrdcached
 
 | Verrou | Protège |
 |---|---|
-| `retention_manager::_data_m` (`absl::Mutex`) | Table des buffers, compteur de mémoire, `_busy`, `_stopping`, candidats, statistiques. Jamais tenu pendant `merge_into_rrd()` ; tenu pendant l'écriture d'un `.prot` (budget, arrêt) et la lecture d'un `.prot` par `take_rebuilt()` |
+| `retention_manager::_data_m` (`absl::Mutex`) | Table des buffers, compteur de mémoire, `_busy`, `_stopping`, candidats, statistiques. Jamais tenu pendant `merge_into_rrd()` ; tenu pendant l'écriture d'un `.prot` (budget, arrêt, fusion en échec) et la lecture d'un `.prot` par `take_rebuilt()` |
 | `_merging_key_m` (`absl::Mutex`) | Identifiant en cours de fusion (`_merging_key`) ; tenu par le `merge_guard` pendant toute une écriture du stream, si l'identifiant a un buffer |
 | `cached::_socket_m` | Socket rrdcached, partagée entre le stream (`UPDATE`) et la fusion (`FLUSH`) |
 
@@ -722,4 +727,4 @@ Tests unitaires (`broker/rrd/test/`, dans `ut_broker`) :
 (cd build && tests/ut_broker --gtest_filter='rrd_*:RRD*:Rrd*')
 ```
 
-Tests Robot : `tests/broker-engine/rrd.robot` (écriture, rebuild, suppression) et `tests/broker-engine/rrd-retention.robot` (BERRDLATE1 avec librrd, BERRDLATE2 avec rrdcached, BERRDDUP1 pour le doublon, BERRDRESTART1 pour l'écriture des buffers à l'arrêt et leur fusion après redémarrage). Sur `develop`, `unified_sql` écarte un statut plus ancien que le précédent de son service : les points en retard de ces tests viennent de fichiers RRD mis à jour par un autre outil.
+Tests Robot : `tests/broker-engine/rrd.robot` (écriture, rebuild, suppression), `rrdcached.robot` (rebuild et suppression avec rrdcached), `rrd-from-db.robot` et `rrdcached-from-db.robot` (suppression par la requête du PHP, avec librrd et rrdcached), et `tests/broker-engine/rrd-retention.robot` (BERRDLATE1 avec librrd, BERRDLATE2 avec rrdcached, BERRDDUP1 pour le doublon, BERRDRESTART1 pour l'écriture des buffers à l'arrêt et leur fusion après redémarrage). `unified_sql` écarte un statut plus ancien que le précédent de son service, si bien qu'un résultat en retard n'atteint jamais la sortie RRD : les points en retard de ces tests viennent de fichiers RRD mis à jour par un autre outil.

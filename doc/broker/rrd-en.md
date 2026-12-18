@@ -181,7 +181,7 @@ classDiagram
 | `retention_merge_samples_threshold` | A buffer that reaches this number of points is merged | 2048 |
 | `retention_buffer_memory_limit` | Memory of the points of all the buffers of the output, in bytes, at least 1 MiB; above it, the biggest ones go to disk | 268435456 (256 MiB) |
 
-The three retention keys refuse 0 and a non-numeric value (`msg_fmt` naming the endpoint). The old `ignore_update_errors` key, read but never used, no longer exists; an unknown key is ignored.
+The three retention keys refuse 0 and a non-numeric value (`msg_fmt` naming the endpoint). An unknown key is ignored, `ignore_update_errors` included.
 
 ## 3. RRD files
 
@@ -201,7 +201,7 @@ The interval comes from the event (60 s if it is 0); `creator` uses 300 s and 31
 
 ### 3.2 Creation and template cache
 
-The first point of an identifier creates its file with a start at `t − 1`, so that this point is accepted. Not to call `rrd_create` for each new metric, `creator::create()` keeps up to `cache_size` empty templates, one per combination (retention, interval, type), in the metrics directory (`tmpl_<from>_<len>_<step>_<type>.rrd`), and copies a template (`sendfile`) when its start is before the requested one. The cache is emptied at reload (`stream::update()` → `backend::clean()`). The rebuild and the merge create files without template.
+The first point of an identifier creates its file with a start at `t − 1`, so that this point is accepted. To avoid a call to `rrd_create` for each new metric, `creator::create()` keeps up to `cache_size` empty templates, one per combination (retention, interval, type), in the metrics directory (`tmpl_<from>_<len>_<step>_<type>.rrd`), and copies a template (`sendfile`) when its start is before the requested one. The cache is emptied at reload (`stream::update()` → `backend::clean()`). The rebuild and the merge create files without template.
 
 ### 3.3 Values written
 
@@ -311,9 +311,9 @@ flowchart TD
 
 Consequences:
 
-- **Legacy costs nothing more.** Ordered data are written directly, without buffer or merge: the only extra cost is the lookup of the identifier in the buffer table.
+- **Data in order costs nothing more.** Ordered data are written directly, without buffer or merge: the only extra cost is the lookup of the identifier in the buffer table.
 - **One refusal per episode.** After the first refusal, L is known: the next older points go to the buffer without a write attempt, with a DEBUG log. The WARNING is thus logged once per out-of-order episode and per identifier. A point written successfully moves L on.
-- **The exact duplicate stays an ERROR.** A point at L is the last point already written: `Engine` should never send it twice. This log has been used to fix many duplicates sent by `Engine` (MON-200073); the teardown of the Robot tests (`tests/resources/resources.resource`) fails if it finds it. Only the duplicate of L is detected: a duplicate of an older point goes to the buffer like a late point, and the merge handles it harmlessly.
+- **The exact duplicate stays an ERROR.** A point at L is the last point already written: `Engine` should never send it twice. It reveals a duplicate sent by `Engine`; the teardown of the Robot tests (`tests/resources/resources.resource`) fails if it finds it. Only the duplicate of L is detected: a duplicate of an older point goes to the buffer like a late point, and the merge handles it harmlessly.
 - **If Y can't be read**, the point goes to the buffer with an unknown L: the next point is tried again, and gives a WARNING again if it is refused.
 
 ## 5. Rebuild and removal of graphs
@@ -363,18 +363,18 @@ sequenceDiagram
 
 ### 5.3 Removal
 
-`RemoveGraphsMessage` (list of metrics and indexes) and the old `remove_graph` remove the file and the retention of each identifier (`stream::_remove()`): the `merge_guard` is taken (waiting for the end of a merge of this file), the buffer and its `.prot` are removed, then the RRD file (`FORGET` first with rrdcached). `remove_graph` also removes the identifier from the running rebuilds.
+`RemoveGraphsMessage` (list of metrics and indexes) and the old `remove_graph` remove the file and the retention of each identifier (`stream::_remove()`): the `merge_guard` is taken (waiting for the end of a merge of this file), the buffer and its `.prot` are removed, then the RRD file (`FORGET` first with rrdcached). Both also remove the identifier from the running rebuilds.
 
 ## 6. Retention: the problem and the principles
 
 ### 6.1 Why points arrive late
 
-RRD accepts a point only if it is strictly after the last update (L) of its file. The points of an identifier do not always arrive in order: backlog of a poller after an outage, queues of a muxer reloaded from disk, RRD file written by another tool, later pollers in high availability. Before the retention, a refused point was lost, with an ERROR.
+RRD accepts a point only if it is strictly after the last update (L) of its file. The points of an identifier do not always arrive in order: backlog of a poller after an outage, queues of a muxer reloaded from disk, RRD file written by another tool, later pollers in high availability. Such a point is refused by RRD: the retention keeps it until it can be merged into its file.
 
 ### 6.2 Principles
 
 1. **No point lost**, whatever the type (GAUGE, COUNTER, DERIVE, ABSOLUTE, status): a point refused because it is late is kept, then merged into its file.
-2. **Legacy costs nothing more**: ordered data are written directly (§ 4.3).
+2. **Data in order costs nothing more**: ordered data are written directly (§ 4.3).
 3. **The duplicate ERROR stays a detector** reserved to the exact duplicate; a late point gives a WARNING, once per episode.
 4. **No design for crashes**: a crash already loses what the muxer queues and rrdcached keep in memory. On the other hand, **a clean stop or a reload loses nothing**, unless the buffers can't be written (full disk, permissions): their points are then missing from the graphs, but they stay in the `data_bin` table, and a rebuild of these graphs recovers them (see § 7.4).
 5. **The format of the buffers can evolve** from one `Broker` version to the next without being misread: protobuf, fields never reused.
@@ -401,9 +401,12 @@ stateDiagram-v2
     Primer --> [*]: orphan without point (_scan)
     Memory --> [*]: remove() or START of a rebuild
     Disk --> [*]: remove() or START of a rebuild
+    [*] --> SetAside: add() during a rebuild
+    SetAside --> SetAside: add() of a point, memory budget exceeded or stop()
+    SetAside --> [*]: take_rebuilt() at the END of the rebuild, or remove()
 ```
 
-"Mixed" is a buffer with points on disk and in memory. New points always go to memory; those on disk are read only at the merge. The "Primer" state is an empty buffer that only keeps the last merged point of a COUNTER or DERIVE (§ 9.3) and its date L.
+"Mixed" is a buffer with points on disk and in memory. New points always go to memory; those on disk are read only at the merge. The "SetAside" state is a buffer marked `rebuilding`: never merged, its points, in memory or on disk, are written by the stream at the END of the rebuild (§ 5.1). The "Primer" state is an empty buffer that only keeps the last merged point of a COUNTER or DERIVE (§ 9.3) and its date L.
 
 Content of a buffer (`retention_manager::buffer`):
 
@@ -463,7 +466,9 @@ Limits:
 
 - with `store_in_data_bin` disabled, nothing is in the database and the points are lost;
 - `data_bin` stores the value as a `float` (about 7 significant digits): the rebuild of a COUNTER or DERIVE of large value gives approximate rates;
-- the rebuild is manual: someone has to read the ERROR or notice the hole in the graph.
+- the rebuild is manual: someone has to read the ERROR or notice the hole in the graph;
+- a status is in `data_bin` only with a metric: the status buffer of a service without perfdata can't be recovered;
+- a rebuilt status is the `status` column of `data_bin`, the current state (`ss.state()`), while the status written live is the last hard state (`ss.last_hard_state()`, `stream_storage.cc`): with SOFT states, the rebuilt status differs from the lost one.
 
 ## 8. Merges
 
@@ -553,7 +558,7 @@ sequenceDiagram
         P->>R: sees _stopping, _busy = false, no merge
     end
     loop each buffer with points in memory
-        R->>R: _append_to_disk()
+        R->>R: _write_to_disk()
     end
     R-->>S: INFO "N retention buffers written to disk"
 ```
@@ -649,7 +654,7 @@ Possible causes: corrupted RRD file, permissions, full disk, failed rrdcached `F
 
 | Lock | Guards |
 |---|---|
-| `retention_manager::_data_m` (`absl::Mutex`) | Buffer table, memory counter, `_busy`, `_stopping`, candidates, statistics. Never held during `merge_into_rrd()`; held while a `.prot` is written (budget, stop) and while `take_rebuilt()` reads a `.prot` |
+| `retention_manager::_data_m` (`absl::Mutex`) | Buffer table, memory counter, `_busy`, `_stopping`, candidates, statistics. Never held during `merge_into_rrd()`; held while a `.prot` is written (budget, stop, failed merge) and while `take_rebuilt()` reads a `.prot` |
 | `_merging_key_m` (`absl::Mutex`) | Identifier being merged (`_merging_key`); held by the `merge_guard` during a whole write of the stream, if the identifier has a buffer |
 | `cached::_socket_m` | rrdcached socket, shared by the stream (`UPDATE`) and the merge (`FLUSH`) |
 
@@ -722,4 +727,4 @@ Unit tests (`broker/rrd/test/`, in `ut_broker`):
 (cd build && tests/ut_broker --gtest_filter='rrd_*:RRD*:Rrd*')
 ```
 
-Robot tests: `tests/broker-engine/rrd.robot` (writes, rebuild, removal) and `tests/broker-engine/rrd-retention.robot` (BERRDLATE1 with librrd, BERRDLATE2 with rrdcached, BERRDDUP1 for the duplicate, BERRDRESTART1 for the buffers written at stop and merged after restart). On `develop`, `unified_sql` drops a status older than the previous one of its service: the late points of these tests come from RRD files updated by another tool.
+Robot tests: `tests/broker-engine/rrd.robot` (writes, rebuild, removal), `rrdcached.robot` (rebuild and removal with rrdcached), `rrd-from-db.robot` and `rrdcached-from-db.robot` (removal through the query of the PHP, with librrd and rrdcached), and `tests/broker-engine/rrd-retention.robot` (BERRDLATE1 with librrd, BERRDLATE2 with rrdcached, BERRDDUP1 for the duplicate, BERRDRESTART1 for the buffers written at stop and merged after restart). `unified_sql` drops a status older than the previous one of its service, so a late result never reaches the RRD output: the late points of these tests come from RRD files updated by another tool.

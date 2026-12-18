@@ -62,9 +62,9 @@ BERRDDUP1
 BERRDRESTART1
     [Documentation]    Given a passive service with its RRD files
     ...    And a late result buffered by the RRD output
-    ...    When the RRD broker is stopped
+    ...    When the Brokers are stopped
     ...    Then the buffers are written to their files
-    ...    When the RRD broker is started again
+    ...    When the Brokers are started again
     ...    Then the buffers are merged into their RRD files once orphaned
     [Tags]    rrd    retention    bbdo3    MON-206113    MON-219368
     Ctn Config Rrd Retention    ${EMPTY}
