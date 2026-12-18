@@ -96,5 +96,11 @@
         ".github/workflows/lua-curl.yml"
       ]
     }
+  ],
+  "stages": [
+    ["common.yml", "docker-collect-testing.yml", "libzmq.yml", "lua-curl.yml"],
+    ["collect.yml", "monitoring-agent.yml"],
+    ["docker-gorgone-testing.yml"],
+    ["gorgone.yml"]
   ]
 }
