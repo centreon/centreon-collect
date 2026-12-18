@@ -181,7 +181,7 @@ classDiagram
 | `retention_merge_samples_threshold` | A buffer that reaches this number of points is merged | 2048 |
 | `retention_buffer_memory_limit` | Memory of the points of all the buffers of the output, in bytes, at least 1 MiB; above it, the biggest ones go to disk | 268435456 (256 MiB) |
 
-The three retention keys refuse 0 and a non-numeric value (`msg_fmt` naming the endpoint). An unknown key is ignored, `ignore_update_errors` included.
+The three retention keys refuse 0 and a non-numeric value (`msg_fmt` naming the endpoint). An unknown key is ignored; `ignore_update_errors`, which had no effect, is ignored with a WARN that names the endpoint.
 
 ## 3. RRD files
 
@@ -679,6 +679,7 @@ Logger `rrd`.
 | INFO | `RRD: removing '…' left by an interrupted merge` | Start |
 | ERROR | `RRD: retention buffer '…' (… bytes) is unreadable, it is removed: …` | `.prot` file whose content can't be decoded; the message names the graph to rebuild |
 | ERROR | `RRD: cannot open retention buffer '…': …, it is ignored until the next start` | `.prot` file that can't be opened at start; it is kept |
+| WARN | `RRD: 'ignore_update_errors' of endpoint '…' is no longer used, it can be removed` | Configuration that still sets this key, at the creation of the endpoint |
 | WARN | `RRD: cannot remove retention buffer '…', it is emptied: …` | `.prot` file whose points are merged or dropped and that can't be removed; emptied, it is removed at the next start |
 | ERROR | `RRD: cannot remove nor empty retention buffer '…': …, its points will be merged again` | Same, and the file can't be emptied either: its old points come back at the next merge, rebuild or start |
 | ERROR | `RRD: … retention buffers (… points) could not be written to disk, …` | Stop: buffers not written (full disk, permissions), points to recover with a rebuild |

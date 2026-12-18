@@ -181,7 +181,7 @@ classDiagram
 | `retention_merge_samples_threshold` | Un buffer qui atteint ce nombre de points est fusionné | 2048 |
 | `retention_buffer_memory_limit` | Mémoire des points de l'ensemble des buffers de l'output, en octets, au moins 1 Mio ; au-delà, les plus gros vont sur disque | 268435456 (256 Mio) |
 
-Les trois clés de rétention refusent 0 et une valeur non numérique (`msg_fmt` qui nomme l'endpoint). Une clé inconnue est ignorée, `ignore_update_errors` comprise.
+Les trois clés de rétention refusent 0 et une valeur non numérique (`msg_fmt` qui nomme l'endpoint). Une clé inconnue est ignorée ; `ignore_update_errors`, qui n'avait aucun effet, est ignorée avec un WARN qui nomme l'endpoint.
 
 ## 3. Fichiers RRD
 
@@ -679,6 +679,7 @@ Logger `rrd`.
 | INFO | `RRD: removing '…' left by an interrupted merge` | Démarrage |
 | ERROR | `RRD: retention buffer '…' (… bytes) is unreadable, it is removed: …` | Fichier `.prot` dont le contenu ne se décode pas ; le message nomme le graphe à reconstruire |
 | ERROR | `RRD: cannot open retention buffer '…': …, it is ignored until the next start` | Fichier `.prot` qui ne s'ouvre pas au démarrage ; il est gardé |
+| WARN | `RRD: 'ignore_update_errors' of endpoint '…' is no longer used, it can be removed` | Configuration qui donne encore cette clé, à la création de l'endpoint |
 | WARN | `RRD: cannot remove retention buffer '…', it is emptied: …` | Fichier `.prot` dont les points sont fusionnés ou abandonnés et qui ne peut pas être supprimé ; vidé, il est supprimé au démarrage suivant |
 | ERROR | `RRD: cannot remove nor empty retention buffer '…': …, its points will be merged again` | Idem, et le fichier ne peut pas non plus être vidé : ses anciens points reviennent à la fusion, au rebuild ou au démarrage suivants |
 | ERROR | `RRD: … retention buffers (… points) could not be written to disk, …` | Arrêt : buffers non écrits (disque plein, droits), points à récupérer par un rebuild |

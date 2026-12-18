@@ -89,6 +89,12 @@ io::endpoint* factory::new_endpoint(
     const std::map<std::string, std::string>& global_params [[maybe_unused]],
     bool& is_acceptor,
     std::shared_ptr<persistent_cache> cache [[maybe_unused]]) const {
+  if (cfg.params.find("ignore_update_errors") != cfg.params.end())
+    SPDLOG_LOGGER_WARN(log_v2::instance().get(log_v2::RRD),
+                       "RRD: 'ignore_update_errors' of endpoint '{}' is no "
+                       "longer used, it can be removed",
+                       cfg.name);
+
   // Local socket path.
   std::string path{_find_param(cfg, "path", false)};
 
