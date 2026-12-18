@@ -851,8 +851,10 @@ void retention_manager::_run_job() {
   try {
     _merge(*j);
   } catch (const std::exception& e) {
-    SPDLOG_LOGGER_ERROR(
-        _logger, "RRD: unexpected error in a retention merge: {}", e.what());
+    SPDLOG_LOGGER_ERROR(_logger,
+                        "RRD: unexpected error in the retention merge of '{}': "
+                        "{}",
+                        _rrd_path(j->k).string(), e.what());
   }
   absl::MutexLock lck(_data_m);
   if (_stopping)
