@@ -1,12 +1,12 @@
 *** Settings ***
-Documentation     Centreon Broker RRD metric deletion
+Documentation       Centreon Broker RRD metric deletion
 
-Resource          ../resources/import.resource
+Resource            ../resources/import.resource
 
-Suite Setup       Ctn Clean Before Suite
-Suite Teardown    Ctn Clean After Suite
-Test Setup        Ctn Stop Processes
-Test Teardown     Ctn Stop Engine Broker And Save Logs
+Suite Setup         Ctn Clean Before Suite
+Suite Teardown      Ctn Clean After Suite
+Test Setup          Ctn Stop Processes
+Test Teardown       Ctn Stop Engine Broker And Save Logs
 
 
 *** Test Cases ***

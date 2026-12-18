@@ -1,14 +1,14 @@
 *** Settings ***
-Documentation     Centreon Broker RRD retention: points older than the last update of their RRD file are buffered and merged into it.
-...               unified_sql drops a status older than the previous one of its service, so the late points of these tests come from
-...               RRD files ahead of the stream: another writer has updated them with rrdtool.
+Documentation       Centreon Broker RRD retention: points older than the last update of their RRD file are buffered and merged into it.
+...                 unified_sql drops a status older than the previous one of its service, so the late points of these tests come from
+...                 RRD files ahead of the stream: another writer has updated them with rrdtool.
 
-Resource          ../resources/import.resource
+Resource            ../resources/import.resource
 
-Suite Setup       Ctn Clean Before Suite With rrdcached
-Suite Teardown    Ctn Clean After Suite With rrdcached
-Test Setup        Ctn Stop Processes
-Test Teardown     Ctn Stop Engine Broker And Save Logs
+Suite Setup         Ctn Clean Before Suite With rrdcached
+Suite Teardown      Ctn Clean After Suite With rrdcached
+Test Setup          Ctn Stop Processes
+Test Teardown       Ctn Stop Engine Broker And Save Logs
 
 
 *** Test Cases ***

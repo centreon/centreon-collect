@@ -15,6 +15,7 @@
 
 [format]
 configure = [
+    "AlignSettingsSection.min_width=20",
     "NormalizeTags.enabled=False",
     "NormalizeTags.normalize_case=False",
 ]
