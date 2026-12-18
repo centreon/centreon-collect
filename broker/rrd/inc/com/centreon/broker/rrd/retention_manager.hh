@@ -134,12 +134,12 @@ class retention_manager {
     /// points reach it.
     uint64_t episode_end = 0;
     /// Newest time among the points of the episode.
-    uint64_t newest = 0;
+    uint64_t newest_time = 0;
     clock::time_point last_activity;
     /// Events received by the stream at the last activity.
     uint64_t events_at_activity = 0;
     clock::time_point no_merge_before;
-    uint32_t failures = 0;
+    uint32_t failure_count = 0;
     std::string last_error;
     bool in_merge = false;
     bool rebuilding = false;
@@ -233,7 +233,8 @@ class retention_manager {
    * @return true if no merge task is posted or running.
    */
   bool _not_busy() const ABSL_SHARED_LOCKS_REQUIRED(_data_m) { return !_busy; }
-  void _summaries(clock::time_point now) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
+  void _log_summaries(clock::time_point now)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
   void _spill_if_needed() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
   bool _write_to_disk(const key& k, buffer& b)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
@@ -281,7 +282,7 @@ class retention_manager {
     /// Try to write it in the RRD file: the identifier has no buffer, so no
     /// merge of its file runs nor can start during the write.
     write,
-    /// Try to write it under a merge_guard, then tell written(): the
+    /// Try to write it under a merge_guard, then tell set_last_update(): the
     /// identifier has a buffer, a merge of its file may run.
     write_with_buffer,
     buffer,     ///< Older than the last update of the file: to the buffer.
@@ -331,7 +332,8 @@ class retention_manager {
   }
   route_decision route(const key& k, uint64_t time) const
       ABSL_LOCKS_EXCLUDED(_data_m);
-  void written(const key& k, uint64_t time) ABSL_LOCKS_EXCLUDED(_data_m);
+  void set_last_update(const key& k, uint64_t time)
+      ABSL_LOCKS_EXCLUDED(_data_m);
   void add(const key& k,
            const file_params& params,
            const retention_point& p,

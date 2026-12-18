@@ -317,7 +317,7 @@ void stream<T>::_write_point(const retention_manager::key& k,
   update_result result = _backend.update(p.time, value);
   if (result.written) {
     if (decision == retention_manager::route_decision::write_with_buffer)
-      _retention->written(k, p.time);
+      _retention->set_last_update(k, p.time);
     return;
   }
   if (!result.refused)

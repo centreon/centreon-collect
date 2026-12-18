@@ -402,7 +402,7 @@ retention_manager::route_decision retention_manager::route(
  * @param k The metric or status.
  * @param time The time of the point.
  */
-void retention_manager::written(const key& k, uint64_t time) {
+void retention_manager::set_last_update(const key& k, uint64_t time) {
   if (!has_buffers())
     return;
   absl::MutexLock lck(_data_m);
@@ -444,10 +444,10 @@ void retention_manager::add(const key& k,
     b.last_update = last_update;
   if (b.points() == 0) {
     b.episode_end = b.last_update;
-    b.newest = 0;
+    b.newest_time = 0;
   }
-  if (p.time > b.newest)
-    b.newest = p.time;
+  if (p.time > b.newest_time)
+    b.newest_time = p.time;
   if (rebuilding)
     b.rebuilding = true;
 
@@ -778,7 +778,7 @@ bool retention_manager::_eligible(const buffer& b,
               b.points() >= 4 * _config.merge_samples_threshold);
     case criterion::complete: {
       uint32_t interval = effective_interval(b.params.interval);
-      return b.episode_end && b.newest + interval >= b.episode_end &&
+      return b.episode_end && b.newest_time + interval >= b.episode_end &&
              now - b.last_activity >= settle_delay;
     }
     case criterion::activity: {
@@ -933,7 +933,7 @@ void retention_manager::_run_job() {
       return;
     }
     clock::time_point now = _now();
-    _summaries(now);
+    _log_summaries(now);
     j = _next_job(now);
     if (!j) {
       _set_busy(false);
@@ -1047,7 +1047,7 @@ void retention_manager::_merge(job& j) {
     _summary_points += result.merged_points;
     _merge_duration += duration;
     _summary_duration += duration;
-    b.failures = 0;
+    b.failure_count = 0;
     b.no_merge_before = clock::time_point();
     b.last_error.clear();
     _failing_keys.erase(j.k);
@@ -1088,8 +1088,9 @@ void retention_manager::_merge(job& j) {
     // disk, often the cause of the merge failure), they stay in memory.
     if (!b.memory_points.empty())
       _write_to_disk(j.k, b);
-    ++b.failures;
-    auto delay = retry_delay * (1 << std::min<uint32_t>(b.failures - 1, 5));
+    ++b.failure_count;
+    auto delay =
+        retry_delay * (1 << std::min<uint32_t>(b.failure_count - 1, 5));
     if (delay > max_retry_delay)
       delay = max_retry_delay;
     b.no_merge_before = _now() + delay;
@@ -1106,7 +1107,7 @@ void retention_manager::_merge(job& j) {
  *
  * @param now The current time.
  */
-void retention_manager::_summaries(clock::time_point now) {
+void retention_manager::_log_summaries(clock::time_point now) {
   if (now >= _next_merge_summary) {
     if (_summary_merges)
       SPDLOG_LOGGER_INFO(

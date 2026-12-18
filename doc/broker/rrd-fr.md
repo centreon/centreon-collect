@@ -143,7 +143,7 @@ classDiagram
     }
     class retention_manager {
         route(k, t) route_decision
-        written(k, t)
+        set_last_update(k, t)
         add(k, params, p, last_update, rebuilding)
         remove(k)
         take_rebuilt(k)
@@ -275,7 +275,7 @@ sequenceDiagram
             S->>B: open(path), sinon création (départ t − 1)
             S->>B: update(t, valeur)
             alt écrit
-                S->>R: written(k, t), si k a un buffer
+                S->>R: set_last_update(k, t), si k a un buffer
             else refusé, Y == t
                 S-->>S: ERROR « ignored update error »
             else refusé, Y < t ou inconnu
@@ -302,7 +302,7 @@ flowchart TD
     Q -->|"oui, t == L"| DUP["ERROR doublon<br/>point écarté"]
     Q -->|"oui, t < L"| BUF["buffer<br/>sans tentative (DEBUG)"]
     W --> RES{"résultat"}
-    RES -->|écrit| OK["written(k, t) :<br/>L avance si un buffer existe"]
+    RES -->|écrit| OK["set_last_update(k, t) :<br/>L avance si un buffer existe"]
     RES -->|"refusé, Y == t"| DUP
     RES -->|"refusé, Y < t"| LATE["WARNING point en retard<br/>buffer, L = Y"]
     RES -->|"refusé, Y illisible"| LATE2["WARNING format inconnu<br/>buffer, L inconnu"]
@@ -417,9 +417,9 @@ Contenu d'un buffer (`retention_manager::buffer`) :
 | `primer` | Amorce d'un COUNTER ou d'un DERIVE |
 | `on_disk`, `disk_points` | Fichier `.prot` présent et nombre de points qu'il contient |
 | `last_update` | L connu par un refus, 0 si inconnu (§ 4.3) |
-| `episode_end`, `newest` | L connu au premier point de l'épisode (buffer vide), et date la plus récente des points de l'épisode : pour le critère d'épisode complet |
+| `episode_end`, `newest_time` | L connu au premier point de l'épisode (buffer vide), et date la plus récente des points de l'épisode : pour le critère d'épisode complet |
 | `last_activity`, `events_at_activity` | Réception du dernier point (`steady_clock`) et nombre d'événements reçus par le stream à ce moment (§ 8.1) |
-| `no_merge_before`, `failures`, `last_error` | Délai de réessai après un échec de fusion (§ 9.5) |
+| `no_merge_before`, `failure_count`, `last_error` | Délai de réessai après un échec de fusion (§ 9.5) |
 | `in_merge`, `rebuilding` | En cours de fusion ; mis de côté par un rebuild |
 | `generation` | Change quand le buffer est supprimé puis recréé : une fusion reconnaît ainsi un buffer qui n'est plus le sien |
 
@@ -519,7 +519,7 @@ flowchart TD
 
 Une écriture et une fusion du même fichier ne se croisent jamais. La fusion pose `_merging_key` (l'identifiant en cours) sous `_merging_key_m` quand elle commence sur le pool, pas quand elle est postée. Le `merge_guard` du stream prend `_merging_key_m` (`absl::Mutex`, `LockWhen`) quand le fichier visé n'est plus en fusion ; il garde le mutex pendant toute l'écriture, donc une fusion qui commence attend aussi la fin de l'écriture en cours. `_merging_key` est annoté `ABSL_GUARDED_BY(_merging_key_m)` et `merge_guard` est un verrou à portée annoté : clang avec `-Wthread-safety` vérifie que `_merging_key` n'est jamais lu ni écrit hors du verrou.
 
-Le stream ne prend le `merge_guard` que pour un identifiant qui a un buffer. Une fusion ne porte que sur un identifiant qui a un buffer, et seul le stream crée des buffers : sans buffer, aucune fusion de ce fichier ne tourne, et aucune ne peut commencer pendant l'écriture. Une fusion qui vient de finir a renommé son fichier avant de supprimer le buffer sous `_data_m`, que `route()` prend : l'écriture voit le fichier fusionné. `route()` répond donc `write` pour un identifiant sans buffer, écrit sans `merge_guard` ni `written()`, et `write_with_buffer`, `buffer` ou `duplicate` sinon ; le stream prend alors le `merge_guard` et interroge `route()` de nouveau, car la fusion attendue a pu changer ou supprimer le buffer. Un point d'un identifiant sans buffer ne prend donc qu'un verrou en lecture de `_data_m`, même pendant la fusion d'autres fichiers, et aucun quand il n'existe aucun buffer (`has_buffers()`, compteur atomique `_buffer_count`).
+Le stream ne prend le `merge_guard` que pour un identifiant qui a un buffer. Une fusion ne porte que sur un identifiant qui a un buffer, et seul le stream crée des buffers : sans buffer, aucune fusion de ce fichier ne tourne, et aucune ne peut commencer pendant l'écriture. Une fusion qui vient de finir a renommé son fichier avant de supprimer le buffer sous `_data_m`, que `route()` prend : l'écriture voit le fichier fusionné. `route()` répond donc `write` pour un identifiant sans buffer, écrit sans `merge_guard` ni `set_last_update()`, et `write_with_buffer`, `buffer` ou `duplicate` sinon ; le stream prend alors le `merge_guard` et interroge `route()` de nouveau, car la fusion attendue a pu changer ou supprimer le buffer. Un point d'un identifiant sans buffer ne prend donc qu'un verrou en lecture de `_data_m`, même pendant la fusion d'autres fichiers, et aucun quand il n'existe aucun buffer (`has_buffers()`, compteur atomique `_buffer_count`).
 
 ```mermaid
 sequenceDiagram

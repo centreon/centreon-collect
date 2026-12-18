@@ -143,7 +143,7 @@ classDiagram
     }
     class retention_manager {
         route(k, t) route_decision
-        written(k, t)
+        set_last_update(k, t)
         add(k, params, p, last_update, rebuilding)
         remove(k)
         take_rebuilt(k)
@@ -275,7 +275,7 @@ sequenceDiagram
             S->>B: open(path), otherwise creation (start t − 1)
             S->>B: update(t, value)
             alt written
-                S->>R: written(k, t), if k has a buffer
+                S->>R: set_last_update(k, t), if k has a buffer
             else refused, Y == t
                 S-->>S: ERROR "ignored update error"
             else refused, Y < t or unknown
@@ -302,7 +302,7 @@ flowchart TD
     Q -->|"yes, t == L"| DUP["duplicate ERROR<br/>point dropped"]
     Q -->|"yes, t < L"| BUF["buffer<br/>no attempt (DEBUG)"]
     W --> RES{"result"}
-    RES -->|written| OK["written(k, t):<br/>L moves on if a buffer exists"]
+    RES -->|written| OK["set_last_update(k, t):<br/>L moves on if a buffer exists"]
     RES -->|"refused, Y == t"| DUP
     RES -->|"refused, Y < t"| LATE["late point WARNING<br/>buffer, L = Y"]
     RES -->|"refused, Y unreadable"| LATE2["unknown format WARNING<br/>buffer, L unknown"]
@@ -417,9 +417,9 @@ Content of a buffer (`retention_manager::buffer`):
 | `primer` | Primer of a COUNTER or DERIVE |
 | `on_disk`, `disk_points` | `.prot` file present and number of points in it |
 | `last_update` | L known from a refusal, 0 if unknown (§ 4.3) |
-| `episode_end`, `newest` | L known at the first point of the episode (empty buffer), and newest time among the points of the episode: for the complete episode criterion |
+| `episode_end`, `newest_time` | L known at the first point of the episode (empty buffer), and newest time among the points of the episode: for the complete episode criterion |
 | `last_activity`, `events_at_activity` | Reception of the last point (`steady_clock`) and number of events received by the stream at that time (§ 8.1) |
-| `no_merge_before`, `failures`, `last_error` | Retry delay after a failed merge (§ 9.5) |
+| `no_merge_before`, `failure_count`, `last_error` | Retry delay after a failed merge (§ 9.5) |
 | `in_merge`, `rebuilding` | Being merged; set aside by a rebuild |
 | `generation` | Changes when the buffer is removed and created again: a merge thus recognizes a buffer that is not its own anymore |
 
@@ -519,7 +519,7 @@ flowchart TD
 
 A write and a merge of the same file never overlap. The merge sets `_merging_key` (the identifier being merged) under `_merging_key_m` when it starts on the pool, not when it is posted. The `merge_guard` of the stream takes `_merging_key_m` (`absl::Mutex`, `LockWhen`) once the target file is no longer being merged; it keeps the mutex during the whole write, so a merge that starts also waits for the end of the write in progress. `_merging_key` is annotated `ABSL_GUARDED_BY(_merging_key_m)` and `merge_guard` is an annotated scoped lock: clang with `-Wthread-safety` checks that `_merging_key` is never read or written outside the lock.
 
-The stream takes the `merge_guard` only for an identifier that has a buffer. A merge only runs on an identifier with a buffer, and only the stream creates buffers: without buffer, no merge of this file runs, and none can start during the write. A merge that just ended renamed its file before removing the buffer under `_data_m`, which `route()` takes: the write sees the merged file. So `route()` answers `write` for an identifier without buffer, written without `merge_guard` nor `written()`, and `write_with_buffer`, `buffer` or `duplicate` otherwise; the stream then takes the `merge_guard` and asks `route()` again, since the merge waited for may have changed or removed the buffer. A point of an identifier without buffer thus takes one read lock of `_data_m`, even while other files are merged, and none at all when no buffer exists (`has_buffers()`, atomic counter `_buffer_count`).
+The stream takes the `merge_guard` only for an identifier that has a buffer. A merge only runs on an identifier with a buffer, and only the stream creates buffers: without buffer, no merge of this file runs, and none can start during the write. A merge that just ended renamed its file before removing the buffer under `_data_m`, which `route()` takes: the write sees the merged file. So `route()` answers `write` for an identifier without buffer, written without `merge_guard` nor `set_last_update()`, and `write_with_buffer`, `buffer` or `duplicate` otherwise; the stream then takes the `merge_guard` and asks `route()` again, since the merge waited for may have changed or removed the buffer. A point of an identifier without buffer thus takes one read lock of `_data_m`, even while other files are merged, and none at all when no buffer exists (`has_buffers()`, atomic counter `_buffer_count`).
 
 ```mermaid
 sequenceDiagram
