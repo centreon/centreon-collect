@@ -540,86 +540,12 @@ jobs:
 
       - name: Compute Docker tag
         id: compute-tag
-        env:
-          RAW_REF: ${{ github.head_ref || github.ref_name }}
-          MAJOR_VERSION: ${{ needs.get-environment.outputs.major_version }}
-          MINOR_VERSION: ${{ needs.get-environment.outputs.minor_version }}
-          REF_TYPE: ${{ github.ref_type }}
-        run: |
-          # Floating tags on candidate refs are applied only by promote-docker-tag. Computed once so
-          # a re-run of failed jobs keeps the same candidate.
-          candidate_tag="ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          is_testing_tag=false
-          if [[ "$REF_TYPE" == "tag" && "$RAW_REF" =~ ^testing-(cloud|onprem)-(release|hotfix)-[0-9]{8}-[0-9]{2}\.[0-9]{2}-[1-9][0-9]*$ ]]; then
-            is_testing_tag=true
-          fi
-          if [[ "$RAW_REF" == "develop" ]]; then
-            tag="develop-${MAJOR_VERSION}"
-            additional_tag="develop"
-            candidate=true
-            guard_ref="$RAW_REF"
-          elif [[ "$RAW_REF" =~ ^dev-[0-9]+\.[0-9]+\.x$ ]]; then
-            tag="${MAJOR_VERSION}"
-            additional_tag=""
-            candidate=true
-            guard_ref="$RAW_REF"
-          elif [[ "$RAW_REF" =~ ^(release|hotfix)-[0-9]+\.[0-9]+-next$ ]]; then
-            tag="$RAW_REF"
-            additional_tag=""
-            candidate=true
-            guard_ref="$RAW_REF"
-          else
-            tag=$(printf '%s' "$RAW_REF" | sed -E 's#[^[:alnum:]_.-]+#-#g; s#^[.-]+##; s#-+#-#g' | cut -c1-128)
-            if [[ -z "$tag" ]]; then
-              echo "::error::Unable to derive a valid Docker tag from ref '$RAW_REF'"
-              exit 1
-            fi
-            additional_tag=""
-            guard_ref=""
-            if [[ "$is_testing_tag" == "true" ]]; then
-              candidate=true
-            else
-              candidate=false
-              # Feature branch tags must not overwrite reserved tags.
-              if [[ "$tag" =~ ^develop(-[0-9]+\.[0-9]+)?$ ||
-                    "$tag" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ||
-                    "$tag" =~ ^(release|hotfix)-[0-9]+\.[0-9]+-next$ ||
-                    "$tag" =~ ^testing-(cloud|onprem)- ||
-                    "$tag" =~ ^ci- ]]; then
-                echo "::error::Ref '$RAW_REF' gives the Docker tag '$tag', which is reserved for validated or candidate images. Rename the branch."
-                exit 1
-              fi
-            fi
-          fi
-          if [[ "$candidate" == "true" ]]; then
-            push_tag="$candidate_tag"
-          else
-            push_tag="$tag"
-          fi
-          {
-            echo "tag=${tag}"
-            echo "additional_tag=${additional_tag}"
-            echo "push_tag=${push_tag}"
-            echo "candidate=${candidate}"
-            echo "guard_ref=${guard_ref}"
-          } >> "$GITHUB_OUTPUT"
-
-          # Deterministic target version, looked up by promote-docker-to-ghcr on the stable event.
-          if [[ "$RAW_REF" =~ ^(release|hotfix)-[0-9]+\.[0-9]+-next$ ||
-                "$is_testing_tag" == "true" ]]; then
-            echo "version_tag=${MAJOR_VERSION}.${MINOR_VERSION}" >> "$GITHUB_OUTPUT"
-          else
-            echo "version_tag=" >> "$GITHUB_OUTPUT"
-          fi
-
-          # Testing bundle tag: also move the line tag (release/hotfix-XX.YY-next).
-          if [[ "$is_testing_tag" == "true" &&
-                "$RAW_REF" =~ ^testing-(cloud|onprem)-(release|hotfix)-[0-9]{8}-([0-9]{2}\.[0-9]{2})-[1-9][0-9]*$ ]]; then
-            echo "line_tag=${BASH_REMATCH[2]}-${BASH_REMATCH[3]}-next" >> "$GITHUB_OUTPUT"
-          else
-            echo "line_tag=" >> "$GITHUB_OUTPUT"
-          fi
-        shell: bash
+        uses: ./.github/actions/compute-docker-candidate-tag
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+          ref_type: ${{ github.ref_type }}
+          major_version: ${{ needs.get-environment.outputs.major_version }}
+          minor_version: ${{ needs.get-environment.outputs.minor_version }}
 
       - name: Compute build date
         id: build-date
@@ -984,6 +910,11 @@ jobs:
         operating_system: [trixie]
     name: promote centreon-gorgone-${{ matrix.operating_system }} validated tag
     steps:
+      - name: Checkout sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/actions
+
       - name: Login to registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -994,108 +925,31 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # Do not move floating tags back if a newer commit touching gorgone image paths exists.
-      - name: Check no newer commit of the branch will promote its tags
-        id: race-guard
-        if: needs.dockerize-image.outputs.guard_ref != ''
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPOSITORY: ${{ github.repository }}
-          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          GUARD_REF: ${{ needs.dockerize-image.outputs.guard_ref }}
-        run: |
-          compare=$(curl -fsSL --retry 3 --retry-all-errors \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer $GITHUB_TOKEN" \
-            "https://api.github.com/repos/${REPOSITORY}/compare/${SHA}...${GUARD_REF}")
-          status=$(jq -r '.status' <<< "$compare")
-          head_sha=$(jq -r '.commits[-1].sha // ""' <<< "$compare")
-          is_head=false
-          if [[ "$status" == "identical" ]]; then
-            is_head=true
-          elif [[ "$status" == "ahead" ]]; then
-            files_count=$(jq '.files | length' <<< "$compare")
-            if [[ "$files_count" -ge 300 ]]; then
-              echo "::notice::$GUARD_REF moved by $files_count+ files since $SHA: its tags are left to the next run."
-            else
-              blocking=""
-              while IFS= read -r file; do
-                case "$file" in
-                  .version|.version.centreon-gorgone|gorgone/*|perl-libs/*|.github/docker/centreon-gorgone/*|.github/scripts/gorgone-docker-*)
-                    blocking="$file"
-                    break
-                    ;;
-                esac
-              done < <(jq -r '.files[].filename' <<< "$compare")
-              if [[ -z "$blocking" ]]; then
-                is_head=true
-                echo "::notice::$GUARD_REF moved to $head_sha without gorgone image changes: promoting $SHA."
-              else
-                echo "::notice::$GUARD_REF moved to $head_sha with gorgone image changes ($blocking): its tags are left to the newer run."
-              fi
-            fi
-          else
-            echo "::notice::$SHA is $status compared to $GUARD_REF: its tags are not promoted."
-          fi
-          echo "is_head=$is_head" >> "$GITHUB_OUTPUT"
-        shell: bash
-
       - name: Promote validated tags (retag by digest, no rebuild)
         id: promote
-        env:
-          IMAGE_BASE: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/centreon-gorgone-${{ matrix.operating_system }}
-          DIGEST: ${{ needs.dockerize-image.outputs.digest }}
-          GUARD_REF: ${{ needs.dockerize-image.outputs.guard_ref }}
-          IS_HEAD: ${{ steps.race-guard.outputs.is_head }}
-          CANDIDATE: ${{ needs.dockerize-image.outputs.candidate }}
-          IMAGE_TAG: ${{ needs.dockerize-image.outputs.image_tag }}
-          ADDITIONAL_TAG: ${{ needs.dockerize-image.outputs.additional_tag }}
-          VERSION_TAG: ${{ needs.dockerize-image.outputs.version_tag }}
-          LINE_TAG: ${{ needs.dockerize-image.outputs.line_tag }}
-        run: |
-          if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "::error::Invalid candidate digest '$DIGEST'"
-            exit 1
-          fi
-          echo "promoted_version=false" >> "$GITHUB_OUTPUT"
-
-          if [[ -n "$GUARD_REF" && "$IS_HEAD" != "true" ]]; then
-            echo "::notice::A newer $GUARD_REF commit will promote its own image: no tag promoted for $IMAGE_BASE@$DIGEST"
-            exit 0
-          fi
-
-          tags=()
-          [[ "$CANDIDATE" == "true" ]] && tags+=("$IMAGE_TAG")
-          [[ -n "$ADDITIONAL_TAG" ]] && tags+=("$ADDITIONAL_TAG")
-          [[ -n "$VERSION_TAG" ]] && tags+=("$VERSION_TAG")
-          [[ -n "$LINE_TAG" ]] && tags+=("$LINE_TAG")
-
-          if [[ ${#tags[@]} -eq 0 ]]; then
-            echo "::notice::No tag to promote for $IMAGE_BASE@$DIGEST"
-            exit 0
-          fi
-
-          # Single source: imagetools copies the index as is, the digest is kept.
-          args=()
-          for tag in "${tags[@]}"; do
-            args+=(--tag "$IMAGE_BASE:$tag")
-          done
-          docker buildx imagetools create "${args[@]}" "$IMAGE_BASE@$DIGEST"
-          for tag in "${tags[@]}"; do
-            resolved=$(docker buildx imagetools inspect "$IMAGE_BASE:$tag" --format '{{json .Manifest}}' | jq -r '.digest // ""')
-            if [[ "$resolved" != "$DIGEST" ]]; then
-              echo "::error::$IMAGE_BASE:$tag resolves to $resolved, expected $DIGEST"
-              exit 1
-            fi
-            echo "::notice::$IMAGE_BASE:$tag -> $DIGEST"
-          done
-          [[ -n "$VERSION_TAG" ]] && echo "promoted_version=true" >> "$GITHUB_OUTPUT"
-          exit 0
-        shell: bash
+        uses: ./.github/actions/promote-docker-candidate
+        with:
+          image: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/centreon-gorgone-${{ matrix.operating_system }}
+          digest: ${{ needs.dockerize-image.outputs.digest }}
+          tags: |
+            ${{ needs.dockerize-image.outputs.candidate == 'true' && needs.dockerize-image.outputs.image_tag || '' }}
+            ${{ needs.dockerize-image.outputs.additional_tag }}
+            ${{ needs.dockerize-image.outputs.version_tag }}
+            ${{ needs.dockerize-image.outputs.line_tag }}
+          guard_ref: ${{ needs.dockerize-image.outputs.guard_ref }}
+          guard_paths: |
+            .version
+            .version.centreon-gorgone
+            gorgone/*
+            perl-libs/*
+            .github/docker/centreon-gorgone/*
+            .github/scripts/gorgone-docker-*
+          sha: ${{ github.event.pull_request.head.sha || github.sha }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Attest build provenance (deterministic candidate only)
         # Only for promoted version_tag builds; ghcr.io does not have the image yet.
-        if: steps.promote.outputs.promoted_version == 'true'
+        if: steps.promote.outputs.promoted == 'true' && needs.dockerize-image.outputs.version_tag != ''
         continue-on-error: true
         id: attest-build-provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -1168,47 +1022,22 @@ jobs:
         operating_system: [trixie]
     name: cleanup centreon-gorgone-${{ matrix.operating_system }} candidate tag
     steps:
+      - name: Checkout sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/actions
+
       - name: Delete the candidate tag on Harbor
         id: delete-tag
         continue-on-error: true
-        env:
-          REGISTRY_URL: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}
-          HARBOR_USERNAME: ${{ secrets.HARBOR_CENTREON_PUSH_USERNAME }}
-          HARBOR_TOKEN: ${{ secrets.HARBOR_CENTREON_PUSH_TOKEN }}
-          IMAGE_NAME: centreon-gorgone-${{ matrix.operating_system }}
-          CANDIDATE_TAG: ${{ needs.dockerize-image.outputs.push_tag }}
-          DIGEST: ${{ needs.dockerize-image.outputs.digest }}
-        run: |
-          # Repository path is double URL-encoded in the Harbor API.
-          registry="${REGISTRY_URL#*://}"
-          registry="${registry%/}"
-          host="${registry%%/*}"
-          path="${registry#"$host"}"
-          path="${path#/}"
-          project="${path%%/*}"
-          if [[ -z "$project" ]]; then
-            echo "::error::Unable to derive the Harbor project from the registry URL"
-            exit 1
-          fi
-          subpath="${path#"$project"}"
-          subpath="${subpath#/}"
-          repository="${subpath:+$subpath/}$IMAGE_NAME"
-          repository="${repository//\//%252F}"
-          reference="${DIGEST:-$CANDIDATE_TAG}"
-          code=$(curl -sS --retry 3 --retry-all-errors -o response.json -w '%{http_code}' \
-            -u "$HARBOR_USERNAME:$HARBOR_TOKEN" \
-            -X DELETE \
-            "https://${host}/api/v2.0/projects/${project}/repositories/${repository}/artifacts/${reference}/tags/${CANDIDATE_TAG}")
-          case "$code" in
-            200) echo "::notice::Deleted the candidate tag $IMAGE_NAME:$CANDIDATE_TAG" ;;
-            404) echo "::notice::Candidate tag $IMAGE_NAME:$CANDIDATE_TAG already gone" ;;
-            *)
-              cat response.json || true
-              echo "::error::Harbor answered HTTP $code when deleting $IMAGE_NAME:$CANDIDATE_TAG"
-              exit 1
-              ;;
-          esac
-        shell: bash
+        uses: ./.github/actions/delete-harbor-tag
+        with:
+          registry_url: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}
+          username: ${{ secrets.HARBOR_CENTREON_PUSH_USERNAME }}
+          password: ${{ secrets.HARBOR_CENTREON_PUSH_TOKEN }}
+          image_name: centreon-gorgone-${{ matrix.operating_system }}
+          tag: ${{ needs.dockerize-image.outputs.push_tag }}
+          digest: ${{ needs.dockerize-image.outputs.digest }}
 
       - name: Warn if the candidate tag was not deleted
         if: steps.delete-tag.outcome == 'failure'
