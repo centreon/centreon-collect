@@ -740,3 +740,32 @@ TEST_F(rrd_retention_manager_test, merge_retried_when_buffer_unopenable) {
   EXPECT_FALSE(std::filesystem::exists(path));
   EXPECT_EQ(fetch(_rrd(1), t0, t0 + 60, 60)[t0 + 60], 4);
 }
+
+/* A buffer file that can't be removed is emptied: its points don't come back,
+ * and the empty file is removed at the next start. */
+TEST_F(rrd_retention_manager_test, unremovable_buffer_file_emptied) {
+  if (::geteuid() == 0)
+    GTEST_SKIP() << "root ignores the permissions of the files";
+  _config.memory_limit = 1;
+  auto m = _manager();
+  m->add({1, false}, gauge, {t0 + 60, 4}, 0);
+  auto path = _metrics.path() / "1.prot";
+  ASSERT_TRUE(std::filesystem::exists(path));
+
+  // Without the write permission on its directory, the file can't be removed.
+  std::filesystem::permissions(_metrics.path(),
+                               std::filesystem::perms::owner_write,
+                               std::filesystem::perm_options::remove);
+  m->remove({1, false});
+  std::filesystem::permissions(_metrics.path(),
+                               std::filesystem::perms::owner_write,
+                               std::filesystem::perm_options::add);
+  ASSERT_TRUE(std::filesystem::exists(path));
+  ASSERT_EQ(std::filesystem::file_size(path), 0u);
+
+  m.reset();
+  m = _manager();
+  ASSERT_EQ(m->buffer_points({1, false}), 0u);
+  ASSERT_EQ(_stat(*m, "retention_buffers"), 0u);
+  ASSERT_FALSE(std::filesystem::exists(path));
+}

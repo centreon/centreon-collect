@@ -331,6 +331,12 @@ void retention_manager::_load() {
         std::filesystem::remove(path, size_ec);
         continue;
       }
+      if (header->points == 0) {
+        // Left empty by _remove_buffer_file(): nothing to merge.
+        std::error_code rm_ec;
+        std::filesystem::remove(path, rm_ec);
+        continue;
+      }
       buffer& b = _buffers[{id, is_status}];
       b.params.interval = header->interval;
       b.on_disk = true;
@@ -435,6 +441,34 @@ void retention_manager::add(const key& k,
 }
 
 /**
+ * @brief Remove the buffer file of a metric or status whose points are merged
+ * or dropped. If the file can't be removed, it is emptied: left as it is, its
+ * old points would be merged again, or come back in a graph rebuilt or
+ * recreated, and at the next start.
+ *
+ * @param k The metric or status.
+ */
+void retention_manager::_remove_buffer_file(const key& k) const {
+  std::filesystem::path path = _buffer_path(k);
+  std::error_code ec;
+  // false without error: the file was already missing.
+  if (std::filesystem::remove(path, ec) || !ec)
+    return;
+  std::error_code resize_ec;
+  std::filesystem::resize_file(path, 0, resize_ec);
+  if (resize_ec)
+    SPDLOG_LOGGER_ERROR(_logger,
+                        "RRD: cannot remove nor empty retention buffer '{}': "
+                        "{}, its points will be merged again",
+                        path.string(), ec.message());
+  else
+    SPDLOG_LOGGER_WARN(_logger,
+                       "RRD: cannot remove retention buffer '{}', it is "
+                       "emptied: {}",
+                       path.string(), ec.message());
+}
+
+/**
  * @brief Remove the buffer of a metric or status and its file. The caller
  * holds a merge_guard on it.
  */
@@ -442,10 +476,8 @@ void retention_manager::remove(const key& k) {
   absl::MutexLock lck(_data_m);
   auto it = _buffers.find(k);
   if (it != _buffers.end()) {
-    if (it->second.on_disk) {
-      std::error_code ec;
-      std::filesystem::remove(_buffer_path(k), ec);
-    }
+    if (it->second.on_disk)
+      _remove_buffer_file(k);
     _erase(it);
   }
 }
@@ -466,8 +498,7 @@ retention_manager::rebuilt_points retention_manager::take_rebuilt(
   if (b.on_disk) {
     if (std::optional<disk_buffer> disk = _read_disk(k))
       retval.points = std::move(disk->points);
-    std::error_code ec;
-    std::filesystem::remove(_buffer_path(k), ec);
+    _remove_buffer_file(k);
   }
   std::vector<retention_point> memory = _take_points(b);
   if (retval.points.empty())
@@ -958,8 +989,7 @@ void retention_manager::_merge(job& j) {
     b.last_error.clear();
     _failing.erase(j.k);
     if (j.on_disk) {
-      std::error_code ec;
-      std::filesystem::remove(_buffer_path(j.k), ec);
+      _remove_buffer_file(j.k);
       b.on_disk = false;
       b.disk_points = 0;
     }

@@ -674,6 +674,8 @@ Logger `rrd`.
 | INFO | `RRD: removing '…' left by an interrupted merge` | Start |
 | ERROR | `RRD: retention buffer '…' (… bytes) is unreadable, it is removed: …` | `.prot` file whose content can't be decoded; the message names the graph to rebuild |
 | ERROR | `RRD: cannot open retention buffer '…': …, it is ignored until the next start` | `.prot` file that can't be opened at start; it is kept |
+| WARN | `RRD: cannot remove retention buffer '…', it is emptied: …` | `.prot` file whose points are merged or dropped and that can't be removed; emptied, it is removed at the next start |
+| ERROR | `RRD: cannot remove nor empty retention buffer '…': …, its points will be merged again` | Same, and the file can't be emptied either: its old points come back at the next merge, rebuild or start |
 | ERROR | `RRD: … retention buffers (… points) could not be written to disk, …` | Stop: buffers not written (full disk, permissions), points to recover with a rebuild |
 | ERROR | `RRD: could not open/stat/write/truncate retention buffer '…'` | Failed write of a `.prot` |
 | DEBUG | `RRD: memory limit of the retention reached, … buffers written to disk, … bytes left in memory` | Memory budget exceeded |

@@ -207,6 +207,7 @@ class retention_manager {
 
   std::filesystem::path _rrd_path(const key& k) const;
   std::filesystem::path _buffer_path(const key& k) const;
+  void _remove_buffer_file(const key& k) const;
   static size_t _capacity(const buffer& b);
   void _release_points(buffer& b) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
   std::vector<retention_point> _take_points(buffer& b)
