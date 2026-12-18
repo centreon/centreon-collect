@@ -100,7 +100,6 @@ The code below predates these conventions. Do not use it as a model, and fix it 
 | `events/loop.cc` `_dispatching` | `std::async` future discarded at the end of its block: the reload is synchronous and `reloading` is dead logic |
 | `checks/checker.cc`, `commands/commands.cc`, `command_manager.cc`, `modules/opentelemetry/src/telegraf/nagios_check_result_builder.cc` | Designated initialisers (`timeval{.tv_sec = ...}`), not C++17 |
 | `configuration/extended_conf.cc` `update_state` | `JsonStringToMessage` status ignored: an invalid JSON file is silently merged as empty |
-| `docs/architecture/engine/engine-doc.md` § Extended configuration, § macros encryption | Describes `apply_from_cfg`/`apply_from_json`, a `secret::` prefix and a `credential_encryption` flag that no longer exist (code: `encrypt::`, no flag) |
 | `inc/com/centreon/engine/restart_stats.hh`, `my_lock.hh` | No header guard; `my_lock.hh` also has no licence header and is unused |
 | `inc/com/centreon/engine/dependency.hh` | Guard `CENTREON_ENGINE_DEPENDENCY_HH` instead of `CCE_` |
 | `command_manager.hh` | `#endif /* !CCE_STATISTICS_HH */` does not match its guard |

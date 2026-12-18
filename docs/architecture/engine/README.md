@@ -2,7 +2,45 @@
 
 Component file of [`ARCHITECTURE.md`](../../../ARCHITECTURE.md). Conventions: [`../conventions/global.md`](../../conventions/global.md), then [`../conventions/engine.md`](../../conventions/engine.md). Tests: [`../testing.md`](../../testing.md).
 
-Centreon Engine (binary `centengine`) is the poller scheduler, a fork of Nagios 3. It reads the poller configuration, schedules host and service checks, runs them (plugins, connectors, OpenTelemetry/CMA), computes states (HARD/SOFT), sends notifications, runs event handlers and keeps downtimes, comments, acknowledgements and retention. Every state change is written to Broker through `cbmod`, linked into the process. Design notes (whitelist, extended configuration, OpenTelemetry): [`engine-doc.md`](engine-doc.md), [`opentelemetry.md`](opentelemetry.md).
+**In short.** Centreon Engine (binary `centengine`) is the poller scheduler, a fork of Nagios 3. It reads the poller configuration, schedules host and service checks, runs them (plugins, connectors, monitoring agents), computes states (HARD/SOFT), sends notifications, runs event handlers and keeps downtimes, comments, acknowledgements and retention. Everything that changes Engine objects runs on one loop on the main thread. Every state change is written to Broker through `cbmod`, Broker code linked into the process.
+
+| Page | Main sections |
+|---|---|
+| This page | [What Engine does](#what-engine-does) · [Components](#components-and-runtime-flow) · [Where to look](#where-to-look) · [Scope](#scope) · [Layout and build](#layout-and-build) · [Threading model](#threading-model) · [Contracts](#contracts) · [Configuration](#configuration) · [Logging](#logging) · [Security model](#security-model) · [Owner's agreement](#changes-that-need-the-owners-agreement-first) · [Known limits](#known-limits-of-the-current-design) |
+| [From startup to shutdown](engine-startup.md) | [Startup](engine-startup.md#startup) · [Applying a configuration](engine-startup.md#applying-a-configuration) · [Reload](engine-startup.md#reload) · [Retention and status files](engine-startup.md#retention-and-status-files) · [Shutdown](engine-startup.md#shutdown) |
+| [The life of a check](engine-checks.md) | [The loop](engine-checks.md#the-loop-and-timed-events) · [First checks](engine-checks.md#scheduling-the-first-checks) · [Next check](engine-checks.md#scheduling-the-next-check) · [Running a check](engine-checks.md#running-a-check) · [Reaping](engine-checks.md#reaping-and-computing-the-state) · [Freshness](engine-checks.md#freshness-and-orphaned-checks) |
+| [After a state change](engine-notifications.md) | [Notifications](engine-notifications.md#notifications) · [Event handlers](engine-notifications.md#event-handlers-and-obsessive-commands) · [Downtimes](engine-notifications.md#downtimes) · [Comments and acknowledgements](engine-notifications.md#comments-and-acknowledgements) · [Flapping](engine-notifications.md#flapping) |
+| [Interfaces](engine-interfaces.md) | [Events to Broker](engine-interfaces.md#events-to-broker) · [External commands](engine-interfaces.md#external-commands) · [enginerpc](engine-interfaces.md#enginerpc) · [NEB modules](engine-interfaces.md#neb-modules) · [Files](engine-interfaces.md#files) |
+| [Threads, lifetimes and failures](engine-internals.md) | [Threads](engine-internals.md#threads) · [Object lifetimes](engine-internals.md#object-lifetimes) · [Failure handling](engine-internals.md#failure-handling) |
+| [OpenTelemetry module](opentelemetry.md) | [Metrics to a check result](opentelemetry.md#from-metrics-to-a-check-result) · [Talking to agents](opentelemetry.md#talking-to-agents) · [Configuration](opentelemetry.md#configuration) |
+| [Reference](engine-doc.md) | [Command whitelist](engine-doc.md#command-whitelist) · [Extended configuration](engine-doc.md#extended-configuration) · [Encrypted macros](engine-doc.md#encrypted-macros) |
+
+## What Engine does
+
+```mermaid
+flowchart LR
+    W["Centreon Web<br/>(via Gorgone)"] -->|"*.cfg files"| E["centengine"]
+    W -->|"external commands,<br/>enginerpc"| E
+    E -->|"plugins"| P["Monitored hosts"]
+    E <-->|"gRPC: configuration,<br/>results"| A["Monitoring agents (CMA)"]
+    E -->|"BBDO events<br/>(cbmod, same process)"| B["Broker"]
+    E -->|"notification commands"| C["Contacts"]
+```
+
+The path of one check, from its event to the next one: [the life of a check](engine-checks.md).
+
+
+## Where to look
+
+| Question | Page |
+|---|---|
+| How does Engine start, reload, stop? What survives a restart? | [From startup to shutdown](engine-startup.md) |
+| When will a check run? Why is it late? How is HARD/SOFT decided? | [The life of a check](engine-checks.md) |
+| Why was (or wasn't) a contact notified? How do downtimes and acknowledgements work? | [After a state change](engine-notifications.md) |
+| What does Engine send to Broker? Which external commands and RPCs exist? | [Interfaces](engine-interfaces.md) |
+| Which thread runs what, who owns objects, what happens on failure? | [Threads, lifetimes and failures](engine-internals.md) |
+| How do Telegraf and monitoring-agent results reach Engine? | [OpenTelemetry module](opentelemetry.md) |
+| Whitelist, extended configuration, encrypted macros | [Reference](engine-doc.md) |
 
 ## Scope
 
@@ -13,7 +51,7 @@ Centreon Engine (binary `centengine`) is the poller scheduler, a fork of Nagios 
 | Configuration model | `common/engine_conf/` (`state.proto`, `parser.cc`, `*_helper.cc`) | Owned by Engine, compiled as `centreon_engine_conf`; also parsed by Broker `unified_sql` (`broker/unified_sql/src/stream_sql.cc`) |
 | Configuration appliers | `engine/src/configuration/applier/`, `engine/src/configuration/{whitelist,extended_conf}.cc` | Turn a `configuration::State` into live objects |
 | Modules | `engine/modules/external_commands/` (`externalcmd.so`), `engine/modules/opentelemetry/` (`libopentelemetry.so`) | Loaded by `broker_module=` lines through the NEB loader |
-| CMA side of the OpenTelemetry module | `engine/modules/opentelemetry/**/centreon_agent/` | Governed by [`cma.md`](../agent/README.md), not by this file |
+| CMA side of the OpenTelemetry module | `engine/modules/opentelemetry/**/centreon_agent/` | Governed by the [CMA architecture](../agent/README.md) and [`cma.md`](../../conventions/cma.md), not by this file |
 | gRPC API | `engine/enginerpc/` (`engine.proto`, `engine_impl.cc`, `enginerpc.cc`) | Contract used by `ccc` and the Robot tests |
 | Broker bridge | `engine/src/broker.cc`, `engine/inc/com/centreon/engine/broker.hh`; `broker/neb/` (`cbmod`) | Engine fills BBDO events; `cbmod` is Broker code |
 | Tests | `engine/tests/` (`ut_engine`), `tests/engine/`, `tests/broker-engine/` (except `cma*`), `tests/resources/Engine.py` | See [`../testing.md`](../../testing.md) |
@@ -60,48 +98,23 @@ engine/
 
 | Component | Files | Role |
 |---|---|---|
-| Entry point | `src/main.cc` | Options (`-v`, `-s`, `-c` extended JSON, `-k` CMA CA), parse, start enginerpc, read retention, apply logging, register modules, apply (the first apply loads the modules), create `cbm`, run the loop, save retention on exit |
-| Main loop | `events/loop.cc`, `events/timed_event.cc` | Two time-ordered lists (`high`, `low`) of `timed_event`; reload; drains `command_manager` |
-| Scheduling | `configuration/applier/scheduler.cc`, `host.cc`, `service.cc` | Initial spreading (inter-check delay, interleave), recurring events (reaper, retention save, status save, orphan, freshness, expirations) |
-| Check execution | `checkable.cc`, `service::run_async_check`, `host::run_async_check`, `commands/` | Macros, whitelist, then `command::run`: `raw_v2` (process through `common::process` on `g_io_context`), `forward` to a `connector` (Perl/SSH) or to an `otel_connector` |
-| Result reaping | `checks/checker.cc` | `finished()` (any thread) queues results under `_mut_reap`; `reap()` (event `EVENT_CHECK_REAPER`) hands them to `handle_async_check_result` on the loop |
-| State computation | `service::handle_async_check_result`, `host::process_check_result_3x`, `flapping.cc` | Attempts, HARD/SOFT, dependencies, flapping (Nagios 3 semantics) |
-| Notifications, handlers | `notifier.cc`, `notification.cc`, escalations, `sehandlers.cc` | Contacts, escalations, event handlers, OCSP/OCHP |
-| Downtimes, comments, acks | `downtimes/downtime_manager.cc`, `comment.cc` (`comment::comments`), `notifier` acknowledgement state | Scheduled and expired by timed events; also mirrored in `cbm` |
-| Retention and status | `retention/` (`parser`, `applier`, `dump`), `statusdata.cc`, `xsddefault.cc` | `retention.dat` read at start, written by `EVENT_RETENTION_SAVE` and on shutdown; `status.dat` |
-| External commands | `commands/processing.cc` (table `_lst_command`), `commands/commands.cc` (`cmd_*`), `modules/external_commands/` | FIFO reader thread → `external_command_buffer` → executed on the loop |
+| Entry point | `src/main.cc` | Options, parse, enginerpc, retention, first apply (loads the modules), `cbm`, loop, retention on exit ([startup](engine-startup.md)) |
+| Main loop | `events/loop.cc`, `events/timed_event.cc` | Two time-ordered lists of `timed_event` (high: housekeeping, low: checks), one event per pass; reload; drains `command_manager` ([the loop](engine-checks.md#the-loop-and-timed-events)) |
+| Scheduling | `configuration/applier/scheduler.cc`, `service.cc`, `host.cc` | Initial spreading, next check after each result ([scheduling](engine-checks.md#scheduling-the-first-checks)) |
+| Check execution | `checkable.cc`, `service::run_async_check`, `host::run_async_check`, `commands/` | Macros, whitelist, then `command::run`: `raw_v2` (process on `g_io_context`), `forward` to a `connector` or to an `otel_connector` ([running a check](engine-checks.md#running-a-check)) |
+| Result reaping | `checks/checker.cc` | `finished()` (any thread) queues results under `_mut_reap`; `reap()` (`EVENT_CHECK_REAPER`) hands them to `handle_async_check_result` on the loop |
+| State computation | `service::handle_async_check_result`, `host::process_check_result_3x` | Attempts, HARD/SOFT, reachability, flapping (Nagios 3 semantics) |
+| Notifications, handlers | `notifier.cc`, `notification.cc`, escalations, `sehandlers.cc` | Run synchronously on the loop ([after a state change](engine-notifications.md)) |
+| Downtimes, comments, acks | `downtimes/downtime_manager.cc`, `comment.cc`, `notifier` | Scheduled and expired by timed events; mirrored in Broker |
+| Retention and status | `retention/`, `statusdata.cc`, `xsddefault.cc` | `retention.dat` read at start, written periodically and at shutdown; `status.dat` |
+| External commands | `commands/processing.cc`, `commands/commands.cc`, `modules/external_commands/` | FIFO worker → `external_command_buffer` → executed on the loop ([external commands](engine-interfaces.md#external-commands)) |
 | Command queue | `command_manager.cc` | `std::packaged_task` queue executed by the loop; used by enginerpc and the OpenTelemetry module |
-| Broker bridge | `broker.cc` | `broker_*()` build legacy `neb::*` or protobuf `neb::pb_*` events (choice: `cbm->use_protobuf()`) and `cbm->write()` them |
-| NEB modules | `nebmods.cc`, `broker/loader.cc`, `broker/handle.cc` | `dlopen` of `broker_module` entries (any `cbmod.so` entry is skipped), callback registry, `neb_make_callbacks` |
-
-```
-main.cc
-  └─ parser (common/engine_conf) → State ─ extended_conf (JSON) ─ applier::state::apply
-  └─ enginerpc (gRPC thread pool) ──────────────┐
-  └─ externalcmd.so (FIFO worker thread) ───────┤ command_manager / external_command_buffer
-  └─ libopentelemetry.so (gRPC, asio) ──────────┘
-  └─ events::loop::run()  (main thread)
-        ├─ EVENT_SERVICE_CHECK / HOST_CHECK → command::run → common::process (g_io_context)
-        │                                        └─ checker::finished → _to_reap_partial
-        ├─ EVENT_CHECK_REAPER → handle_async_check_result → notify / handlers / broker_*()
-        ├─ command_manager::execute()   (queued tasks)
-        └─ broker_*() → cbm->write() → cbmod (Broker code, same process)
-```
+| Broker bridge | `broker.cc` | `broker_*()` build legacy `neb::*` or protobuf `neb::pb_*` events (`cbm->use_protobuf()`) and `cbm->write()` them ([events to Broker](engine-interfaces.md#events-to-broker)) |
+| NEB modules | `nebmods.cc`, `broker/loader.cc`, `broker/handle.cc` | `dlopen` of `broker_module` entries (a `cbmod.so` entry is refused), callback registry |
 
 ## Threading model
 
-The Nagios core is single-threaded: objects (`host::hosts`, `service::services`, timeperiods, commands, downtimes, comments) and `pb_config` are touched from the main loop, except by the thread-safe external commands (table below), which read `host::hosts` and `service::services` from the FIFO worker. Each loop iteration holds `applier::state::lock()`.
-
-| Thread | Work | Boundary with the loop |
-|---|---|---|
-| Main thread | `events::loop::_dispatching()` | — |
-| `common::pool` threads running `g_io_context` (at least 1, `pool::set_pool_size`) | Process I/O and completion, `cbmod`/Broker I/O, asio timers of modules | Check results through `checker::finished` (mutex queue) |
-| enginerpc gRPC sync server threads | `engine_impl::*` | `command_manager::enqueue` a `packaged_task`, then `future.get()` when a response is needed |
-| OpenTelemetry module (gRPC, asio) | OTLP / CMA / Telegraf servers | `command_manager::enqueue`; `checker::add_check_result_to_reap` |
-| External command worker (`modules/external_commands/src/utils.cc`) | Reads the FIFO | Pushes to `external_command_buffer`, processed on the loop by `check_for_external_commands()`; commands flagged `thread_safe` (`PROCESS_SERVICE_CHECK_RESULT`, `PROCESS_HOST_CHECK_RESULT`) are executed on the worker itself |
-| Reload (`std::async` in `loop::_dispatching`) | `apply_conf`: parse, diff, apply | Apply section under `_apply_lock` |
-
-`command_manager::execute()` runs from the idle branches of the loop and, after a low-priority event, when its last run is more than 5 s old (`is_execution_overdue`); high-priority events never trigger it.
+The Nagios core is single-threaded: objects (`host::hosts`, `service::services`, timeperiods, commands, downtimes, comments) and `pb_config` are touched from the main loop, which holds `applier::state::lock()` during each pass. Other threads hand their work over: the `g_io_context` pool (size from `pool_size` of the Broker module configuration; 0 = cores, at least 3) queues check results with `checker::finished`; enginerpc and the OpenTelemetry module enqueue `std::packaged_task`s in `command_manager`; the external command worker fills `external_command_buffer`, except the two `thread_safe` commands (`PROCESS_SERVICE_CHECK_RESULT`, `PROCESS_HOST_CHECK_RESULT`) that it executes itself. A reload runs through `std::async`, but the loop waits for it. Details: [threads](engine-internals.md#threads).
 
 ## Contracts
 
@@ -113,17 +126,16 @@ The Nagios core is single-threaded: objects (`host::hosts`, `service::services`,
 | Configuration syntax | `common/engine_conf/state.proto` and the parser | Files generated by Centreon Web, deployed by Gorgone; Broker `unified_sql` parses the same files |
 | External commands | `processing.cc` names and argument order | Centreon Web, Gorgone, scripts writing to `centengine.cmd` |
 | Retention file | `retention/dump.cc`, `retention/*.cc` setters | The next Engine, possibly of another version; unknown keys are ignored |
-| CMA and OTLP | `engine/modules/opentelemetry/**/centreon_agent/` | See [`cma.md`](../agent/README.md) |
+| CMA and OTLP | `engine/modules/opentelemetry/**/centreon_agent/` | See the [CMA architecture](../agent/README.md) and [OpenTelemetry module](opentelemetry.md) |
 
 `event_broker_options` (bit mask in `broker.hh`) filters which `broker_*()` send anything (`broker_bench` and the `broker_agent_*` functions ignore it). `cbm` is null during `-s` runs and until `main` creates it after the first apply; most `broker_*()` check it, but `broker_bench`, `broker_agent_stats` and `broker_agent_unknown_host` do not.
 
 ## Configuration
 
 - **Read.** `configuration::parser::parse` (`common/engine_conf/parser.cc`) reads `centengine.cfg`, its `cfg_file`/`cfg_dir` and `resource_file`s into one `configuration::State` protobuf. Keys are mapped by protobuf reflection: key name = field name, aliases in the helper's correspondence table, special parsing in `hook()`, defaults in `_init()`, object checks in `check_validity()`. Templates are resolved in the parser. An unknown global key is logged at ERROR and ignored.
-- **Extend.** `-c file.json` (repeatable) merges a JSON `State` over the parsed one at start and on each reload (`extended_conf::update_state`).
-- **Apply.** `applier::state::apply`: expand objects, compute a `pb_difference` per object type, then under `_apply_lock` apply the legacy globals (`applier::globals`), macros, then each type through its applier (`modify_object`, `remove_object`, `add_object`, `resolve_object`), retention (first load), scheduler, credentials key (`/etc/centreon-engine/engine-context.json`), then copy the globals field by field into `pb_config` (`state::_apply`, which also warns about keys that cannot change on reload) and reload the whitelist. Logging is applied by `main` before the first apply, and after the apply on each reload. On failure after the first load, the saved configuration is re-applied.
-- **Reload.** `SIGHUP` or a restart command sets `sighup`; the loop re-parses `cfg_main` and applies the difference. Broker modules, module directory, command file, external command buffer size and `use_timezone` cannot change on reload (warning). After a reload `cbm->reload()` and `neb_reload_all_modules()` run.
-- **Verify.** `centengine -v` parses and applies with a default `cbmod`, prints counts and exits with the error count.
+- **Extend.** `-c file.json` (repeatable) merges a JSON `State` over the parsed one at start and on each reload ([extended configuration](engine-doc.md#extended-configuration)).
+- **Apply and reload.** `applier::state::apply` diffs the new `State` with `pb_config` and applies only the changes, under `_apply_lock`; retention is applied at the first load only. `SIGHUP` or a restart command re-parses everything. Broker modules, module directory, command file, external command buffer size and `use_timezone` cannot change on reload (warning). Details: [applying a configuration](engine-startup.md#applying-a-configuration), [reload](engine-startup.md#reload).
+- **Verify.** `centengine -v` parses and applies without retention, scheduling or modules, prints the counts and exits with 1 on any error.
 
 ## Logging
 
@@ -161,3 +173,6 @@ Ask before writing code for:
 - Logging is duplicated (`engine_logger` stream and spdlog) in most legacy files.
 - `broker.cc` keeps two encodings of each event (legacy BBDO and protobuf).
 - enginerpc and the command FIFO have no authentication; whoever can reach them can run any external command.
+- Notifications, event handlers and obsessive commands run synchronously on the loop (`my_system_r`), as do the parent checks of a host with `max_check_attempts` = 1: a slow command delays every other event.
+- The reload blocks the loop, so `command_manager` tasks (enginerpc calls, monitoring-agent results) wait for its whole duration.
+- An exception escaping a check event stops Engine; one escaping an `io_context` handler ends that pool thread for good.

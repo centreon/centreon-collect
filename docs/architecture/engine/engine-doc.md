@@ -1,215 +1,105 @@
-# Engine documentation {#mainpage}
+# Engine reference {#mainpage}
 
-## Whitelist (since 23.10)
+[Engine at a glance](README.md) · [From startup to shutdown](engine-startup.md) · [The life of a check](engine-checks.md) · [After a state change](engine-notifications.md) · [Interfaces](engine-interfaces.md) · [Threads, lifetimes and failures](engine-internals.md) · [OpenTelemetry module](opentelemetry.md)
 
-In order to enforce security, user can add a whitelist to centreon-engine.
-When the user add a file in /etc/centreon-engine-whitelist or in /usr/share/centreon-engine/whitelist.conf.d, centengine only executes commands that match to the expressions given in these files.
-Beware, Commands are checked after macros replacement by values, the entire line is checked, the script and his arguments.
+**In short.** Three features that are configured outside `centengine.cfg`: the command whitelist, the extended JSON configuration, and encrypted macros. This page is a lookup reference; the pages above explain how Engine works.
 
-### whitelist format
-whitelist files must contain regular expressions that will filter commands. An OR is made on expressions, if a command matches with one expression, it's allowed.
-#### yaml
+## Command whitelist
+
+When whitelist files exist, Engine runs a command only if its final command line (macros replaced by their values, script and arguments) matches one rule. Without any file or rule, every command is allowed.
+
+**What it filters.** Host and service checks, notifications, event handlers and obsessive commands (OCSP/OCHP), plus a separate rule set (`cma-whitelist`) for monitoring-agent hosts and services: it applies to the commands Engine sends to agents and also to every command Engine runs itself for those objects, notifications included. An empty `cma-whitelist` allows everything, whatever the `whitelist` rules say.
+
+**Files.** Every regular file of `/etc/centreon-engine-whitelist` and `/usr/share/centreon-engine/whitelist.conf.d`, YAML or JSON. Engine expects files owned by `root:centreon-engine` with mode 0640 and directories with mode 750; it logs an error otherwise but still reads them. An unreadable file or an invalid regular expression is logged and skipped.
+
 ```yaml
 whitelist:
+  wildcard:
+    - /usr/lib64/nagios/plugins/check_icmp *
   regex:
-    - \/usr\/lib64\/nagios\/plugins\/check_icmp.*
-    - \/usr\/lib\/centreon\/plugins\/centreon_linux_snmp\.pl.*
+    - /usr/lib/centreon/plugins/centreon_linux_snmp\.pl .*
+cma-whitelist:
+  default:
+    wildcard:
+      - /usr/lib64/nagios/plugins/*
+  hosts:
+    - hostname: host_1
+      regex:
+        - /opt/plugins/check_.*
 ```
-#### json
+
 ```json
-{
-    "whitelist":{
-        "regex":[
-            "/tmp/var/lib/centreon-engine/check.pl [1-9] 1.0.0.0"
-        ]
-    }
-}
+{ "whitelist": { "regex": [ "/tmp/var/lib/centreon-engine/check.pl [1-9] 1.0.0.0" ] } }
 ```
 
-The main main job is done by whitelist class, it parses file and compares final commands to regular expressions
-This class is a singleton which is replace by another instance each time conf is reloaded.
+**Matching.**
+1. Double slashes in the command line are reduced to one (not for CMA commands).
+2. `wildcard` rules are tried first (`fnmatch` with `FNM_PATHNAME | FNM_PERIOD`: `*` does not cross a `/`), then `regex` rules (RE2, matched against the **whole** line).
+3. One matching rule is enough.
+4. CMA commands: if the agent's host has an entry under `cma-whitelist.hosts`, only that entry applies; otherwise `cma-whitelist.default` applies. A rule set without any rule allows everything.
 
-Checkable class inherited by service and host classes keeps the last result of whitelist's check in cache in order to reduce CPU whitelist usage.
+**A refused command** is not run. A check gets an UNKNOWN result with the output "UNKNOWN: this command cannot be executed because of security restrictions on the poller. A whitelist has been defined, and it does not include this command." A refused notification, event handler or obsessive command is skipped and logged. A refused CMA command is left out of the agent's configuration.
+
+**Reload.** The whitelist is rebuilt at the end of each configuration apply (not with `-v`): a new instance with a new identifier. Each host and service caches its last verdict per command type. The cache keeps a single identifier for all types, so after a reload a command whose line did not change can keep its old verdict until another command of the same object is checked again.
+
+**Where in the code**
+- `engine/src/configuration/whitelist.cc`: `whitelist::reload`, `whitelist::is_allowed_by_engine`, `whitelist::is_allowed_by_cma`, `command_blacklist_output`
+- `engine/src/checkable.cc`: `checkable::command_is_allowed_by_whitelist`
+- `engine/src/configuration/applier/state.cc` (reload after apply); `engine/modules/opentelemetry/src/conf_helper.cc` (CMA commands)
 
 ## Extended configuration
-Users can pass an additional configuration file to engine. Gorgone is not aware of this file, so users can override centengine.cfg configuration.
-Each entry found in additional json configuration file overrides its twin in `centengine.cfg`.
 
-### examples of command line
+One or more JSON files passed on the command line override `centengine.cfg`. Gorgone does not manage these files.
+
 ```sh
-/usr/sbin/centengine --config-file=/tmp/centengine_extend.json /etc/centreon-engine/centengine.cfg
-
-/usr/sbin/centengine --c /tmp/file1.json  --c /tmp/file2.json /etc/centreon-engine/centengine.cfg
+/usr/sbin/centengine --extended-config=/tmp/centengine_extend.json /etc/centreon-engine/centengine.cfg
+/usr/sbin/centengine -c /tmp/file1.json -c /tmp/file2.json /etc/centreon-engine/centengine.cfg
 ```
 
-In the second case, values of file1.json will override values of centengine.cfg and values of file2.json will override values of file1.json
+In the second line, `file1.json` overrides `centengine.cfg` and `file2.json` overrides both.
 
-### file format
+**Format.** The JSON form of the `State` protobuf message (`common/engine_conf/state.proto`). Use the protobuf field name: most are the `centengine.cfg` key names, but `.cfg` aliases do not work (for example `max_parallel_service_checks`, not `max_concurrent_checks`).
+
 ```json
-{   
-    "send_recovery_notifications_anyways": true
-}
+{ "send_recovery_notifications_anyways": true }
 ```
 
-### implementation detail
-In `state.cc` all setters have two methods:
-* `apply_from_cfg`
-* `apply_from_json`.
+**When and how.**
+- At start, right after `centengine.cfg` is parsed, and at every reload, before the configuration is applied. Each file is read again from disk every time.
+- Merged into the parsed configuration with protobuf `MergeFrom`: a scalar in the file replaces the parsed value, a list is **appended** to the parsed one, and a scalar set to its default (`false`, `0`, `""`) cannot override a parsed value.
+- A file that does not exist or is not valid JSON at start stops Engine. At reload, such a file is logged ("fail to read json content") and ignored.
+- Valid JSON that does not match `State` (unknown key, wrong type, alias) is dropped without any log, at start and at reload (a [known deviation](../../conventions/engine.md#known-deviations--do-not-copy)).
 
-On configuration update, we first parse the `centengine.cfg` and all the `*.cfg` files, and then we parse additional configuration files.
+**Where in the code**
+- `engine/src/main.cc`: options `extended-config,c` and `config-file,f`
+- `engine/src/configuration/extended_conf.cc`: `extended_conf::load_all`, `extended_conf::update_state`
+- `engine/src/events/loop.cc` (call at reload)
 
-## Open-telemetry
-### Principe
-Engine can receive open telemetry data on a grpc server
-A new module is added opentelemetry
-It works like that:
-* metrics are received
-* extractors tries to extract host name and service description for each otl_data_point. On success, otl_data_point are pushed on fifos indexed by host, service
-* a service that used these datas wants to do a check. The cmd line identifies the otl_check_result_builder that will construct check result from host service otl_data_point fifos. If converter achieves to build a result from metrics, it returns right now, if it doesn't, a handler will be called as soon as needed metrics will be available or timeout expires.
+## Encrypted macros
 
-### open telemetry request
-The proto is organized like that
+Macro values can be stored encrypted in the configuration and are decrypted when a command line is built.
+
+**Keys.** `/etc/centreon-engine/engine-context.json`:
+
 ```json
-{
-    "resourceMetrics": [
-        {
-            "resource": {
-                "attributes": [
-                    {
-                        "key": "attrib1",
-                        "value": {
-                            "stringValue": "attrib value"
-                        }
-                    }
-                ]
-            },
-            "scopeMetrics": [
-                {
-                    "scope": {
-                        "attributes": [
-                            {
-                                "key": "attrib1",
-                                "value": {
-                                    "stringValue": "attrib value"
-                                }
-                            }
-                        ]
-                    },
-                    "metrics": [
-                        {
-                            "name": "check_icmp_warning_gt",
-                            "gauge": {
-                                "dataPoints": [
-                                    {
-                                        "timeUnixNano": "1707744430000000000",
-                                        "asDouble": 200,
-                                        "attributes": [
-                                            {
-                                                "key": "host",
-                                                "value": {
-                                                    "stringValue": "localhost"
-                                                }
-                                            },
-                                            {
-                                                "key": "perfdata",
-                                                "value": {
-                                                    "stringValue": "rta"
-                                                }
-                                            },
-                                            {
-                                                "key": "service",
-                                                "value": {
-                                                    "stringValue": "check_icmp"
-                                                }
-                                            },
-                                            {
-                                                "key": "unit",
-                                                "value": {
-                                                    "stringValue": "ms"
-                                                }
-                                            }
-                                        ]
-                                    },
-                                    {
-                                        "timeUnixNano": "1707744430000000000",
-                                        "asDouble": 40,
-                                        "attributes": [
-                                            {
-                                                "key": "host",
-                                                "value": {
-                                                    "stringValue": "localhost"
-                                                }
-                                            },
-                                            {
-                                                "key": "perfdata",
-                                                "value": {
-                                                    "stringValue": "pl"
-                                                }
-                                            },
-                                            {
-                                                "key": "service",
-                                                "value": {
-                                                    "stringValue": "check_icmp"
-                                                }
-                                            },
-                                            {
-                                                "key": "unit",
-                                                "value": {
-                                                    "stringValue": "%"
-                                                }
-                                            }
-                                        ]
-                                    }
-                                ]
-                            }
-                        }
-                    ]
-                }
-            ]
-        }
-    ]
-}
-
+{ "app_secret": "<base64 key>", "salt": "<base64 key>" }
 ```
 
-### Concepts and classes
-* otl_data_point: otl_data_point is the smallest unit of received request, otl_data_point class contains otl_data_point protobuf object and all his parents (resource, scope, metric)
-* host serv extractors: When we receive otel metrics, we must extract host and service, this is his job. It can be configurable in order for example to search host name in otl_data_point attribute or in scope. host serv extractors also contains host serv allowed. This list is updated by register_host_serv command method
-* otl_data_point fifo: a container that contains data points indexed by timestamp
-* otl_data_point fifo container: fifos indexed by host service
-* otel_connector: a fake connector that is used to make the link between engine and otel module
-* otl_server: a grpc server that accept otel collector incoming connections
-* otl_check_result_builder: This short lived object is created each time engine wants to do a check. His final class as his configuration is done from the command line of the check. His job is to create a check result from otl_data_point fifo container datas. It's destroyed when he achieved to create a check result or when timeout expires.
-* host_serv_list: in order to extract host and service, an host_serv extractor must known allowed host service pairs. As otel_connector may be notified of host service using it by register_host_serv method while otel module is not yet loaded. This object shared between otel_connector and host_serv_extractor is actualized from otel_connector::register_host_serv.
+The file is read at start and at every reload, after the objects, retention and scheduling are applied: command lines expanded during that apply (connector lines, for instance) still use the previous keys. Engine checks the keys by encrypting and decrypting a test string. A missing or empty file changes nothing; an invalid one logs an error and the previous keys stay in use. There is no switch in `centengine.cfg`: decryption is on as soon as valid keys are loaded.
 
-### How engine access to otl object
-In otel_interface.hh, otel object interface are defined in engine commands namespace.
-Object used by both otel module and engine are inherited from these interfaces.
-Engine only knows a singleton of the interface open_telemetry_base. This singleton is initialized at otl module loading.
+**Decryption.** At the end of the resolution of any macro (`$USERn$`, custom variables, others), when keys are loaded:
+- a value starting with `encrypt::` is decrypted (AES-256-CBC with an HMAC). If decryption fails, an error is logged and the value is kept as it is;
+- a value starting with `raw::` loses its prefix;
+- any other value is unchanged.
 
-### How to configure it
-We use a fake connector. When configuration is loaded, if a connector command line begins with "open_telemetry", we create an otel_connector. Arguments following "open_telemetry" are used to create an host service extractor. If otel module is loaded, we create extractor, otherwise, the otel_connector initialization will be done at otel module loading.
-So user has to build one connector by host serv extractor configuration.
-Then commands can use these fake connectors (class otel_connector) to run checks.
+Without keys, values are returned unchanged, prefixes included.
 
-### How a service do a check
-When otel_connector::run is called, it calls the check method of open_telemetry singleton.
-The check method of open_telemetry object will use command line passed to run to create an otl_check_result_builder object that has to convert metrics to check result.
-The open_telemetry call sync_build_result_from_metrics, if it can't achieve to build a result, otl_check_result_builder is stored in a container.
-When a metric of a waiting service is received, async_build_result_from_metrics of otl_check_result_builder is called.
-In open_telemetry object, a second timer is also used to call async_time_out of otl_check_result_builder on timeout expire.
+**Consequences.**
+- Processed command lines contain the secrets in clear, so they must never be logged ([logging conventions](../../conventions/engine.md#logging)).
+- Engine reports to Broker whether it has keys (`is_encryption_ready`).
+- Commands sent to a Centreon Monitoring Agent are re-encrypted with these keys, and the keys are sent to the agent, only over TLS and when the agent says it can decrypt ([talking to agents](opentelemetry.md#talking-to-agents)).
 
-### other configuration
-other configuration parameters are stored in a dedicated json file. The path of this file is passed as argument in centengine.cfg
-Example: broker_module=lib/libopentelemetry.so /etc/centreon_engine/otl_server.json
-In this file there are grpc server parameters and some other parameters.
-
-## macros encryption
-Engine can receive in its configuration encrypted macros.
-If credential_encryption flag in centengine configuration is true, it will manage macros in that way:
-* if /etc/centreon-engine/engine-context.json is filled with a correct app_secret and salt
-  * if macro content begins with secret::, we will decrypt following string
-  * if macro content begins with raw::, we erase prefix
-  * else we return macro content
-* else we return an error
-  
+**Where in the code**
+- `engine/src/configuration/applier/state.cc` (loading `engine-context.json`), `engine/src/globals.cc`: `credentials_decrypt`
+- `common/crypto/aes256.cc`: `aes256`
+- `engine/src/macros/grab_value.cc`: `grab_macro_value_r`
