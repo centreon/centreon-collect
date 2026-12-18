@@ -466,24 +466,37 @@ bool ca_bootstrap_workflow::probe_full_tls_connection() const {
 }
 
 /**
+ * @brief Build the gRPC configuration of the CA fetch: TLS without server
+ * verification, no CA and no token. The server is not authenticated yet, so
+ * the agent token must not be sent to it; Engine only checks the fingerprint
+ * sent in the x-token metadata.
+ *
+ * @param conf agent local configuration
+ * @param logger
+ * @return std::shared_ptr<com::centreon::common::grpc::grpc_config>
+ */
+std::shared_ptr<com::centreon::common::grpc::grpc_config>
+make_ca_fetch_grpc_config(const config& conf,
+                          const std::shared_ptr<spdlog::logger>& logger) {
+  return std::make_shared<com::centreon::common::grpc::grpc_config>(
+      conf.get_endpoint(),
+      com::centreon::common::grpc::grpc_config::TLS_SKIP_VERIFY_CA,
+      read_file_content(conf.get_public_cert_file(), logger),
+      read_file_content(conf.get_private_key_file(), logger), "" /* ca */,
+      conf.get_ca_name(), true, 30, conf.get_second_max_reconnect_backoff(),
+      conf.get_max_message_length(), "" /* token */, conf.get_trusted_tokens(),
+      conf.get_ca_fingerprint());
+}
+
+/**
  * @brief Fetch the remote CA certificate over TLS_SKIP_VERIFY_CA mode.
  *
  * @return remote CA PEM when retrieval succeeds, `std::nullopt` otherwise.
  */
 std::optional<std::string>
 ca_bootstrap_workflow::fetch_ca_with_tls_skip_verify() const {
-  auto temp_grpc_conf =
-      std::make_shared<com::centreon::common::grpc::grpc_config>(
-          _conf.get_endpoint(),
-          com::centreon::common::grpc::grpc_config::TLS_SKIP_VERIFY_CA,
-          read_file_content(_conf.get_public_cert_file(), _logger),
-          read_file_content(_conf.get_private_key_file(), _logger), "" /* ca */,
-          _conf.get_ca_name(), true, 30,
-          _conf.get_second_max_reconnect_backoff(),
-          _conf.get_max_message_length(), _conf.get_token(),
-          _conf.get_trusted_tokens(), _conf.get_ca_fingerprint());
-
-  bootstrap_grpc_client client(temp_grpc_conf, _logger);
+  bootstrap_grpc_client client(make_ca_fetch_grpc_config(_conf, _logger),
+                               _logger);
   auto stub = CACertificateService::NewStub(client.get_channel());
 
   CACertificateRequest request;
