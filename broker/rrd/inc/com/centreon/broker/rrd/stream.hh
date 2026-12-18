@@ -77,7 +77,7 @@ class stream : public io::stream {
   void _write_point(const retention_manager::key& k,
                     const retention_manager::file_params& params,
                     const retention_point& p);
-  void _remove(const retention_manager::key& k);
+  void _remove(const retention_manager::key& k, bool keep_retention = false);
   void _end_rebuild(const retention_manager::key& k, uint64_t last_rebuilt);
   const std::string& _path(const retention_manager::key& k);
   void _rebuild(const RebuildMessage& rm);

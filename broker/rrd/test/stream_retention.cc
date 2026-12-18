@@ -276,3 +276,23 @@ TEST_F(rrd_stream_retention_test, legacy_metric_and_status) {
   ASSERT_EQ(fetch(_rrd(1), t0, t0 + 120, 60)[t0 + 120], 2);
   ASSERT_EQ(fetch(_status.path() / "10.rrd", t0, t0 + 120, 60)[t0 + 120], 75);
 }
+
+/* A second start of the rebuild of a metric keeps the points postponed since
+ * the first one: they are acknowledged. */
+TEST_F(rrd_stream_retention_test, second_rebuild_start_keeps_postponed_points) {
+  _open();
+  _rebuild(RebuildMessage_State_START);
+  _metric(1, t0 + 660, 7);
+  _rebuild(RebuildMessage_State_START);
+  ASSERT_EQ(_stream->retention().buffer_points({1, false}), 1u);
+
+  std::vector<std::pair<uint64_t, double>> pts;
+  for (uint64_t i = 1; i <= 10; ++i)
+    pts.emplace_back(t0 + i * 60, 5);
+  _rebuild(RebuildMessage_State_DATA, pts);
+  _rebuild(RebuildMessage_State_END);
+
+  ASSERT_EQ(_stream->retention().buffer_points({1, false}), 0u);
+  ASSERT_EQ(lib::last_update(_rrd(1)), static_cast<time_t>(t0 + 660));
+  ASSERT_EQ(fetch(_rrd(1), t0, t0 + 660, 60)[t0 + 660], 7);
+}

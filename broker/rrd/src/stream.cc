@@ -379,13 +379,18 @@ void stream<T>::_process_status(const Status& s) {
 }
 
 /**
- * @brief Remove the RRD file of a metric or status and its retention, after
- * the end of its merge if one runs.
+ * @brief Remove the RRD file of a metric or status and, unless asked to keep
+ * it, its retention, after the end of its merge if one runs.
+ *
+ * @param k The metric or status.
+ * @param keep_retention True to keep the retention buffer, as a metric
+ * already rebuilt does at a new start of its rebuild.
  */
 template <typename T>
-void stream<T>::_remove(const retention_manager::key& k) {
+void stream<T>::_remove(const retention_manager::key& k, bool keep_retention) {
   retention_manager::merge_guard lock(_retention.get(), k);
-  _retention->remove(k);
+  if (!keep_retention)
+    _retention->remove(k);
   _backend.remove(_path(k));
 }
 
@@ -539,7 +544,10 @@ void stream<T>::_rebuild(const RebuildMessage& rm) {
 /**
  * @brief Start of a rebuild: the files of the metrics and statuses and their
  * retention are removed, and their next points are postponed until the end of
- * the rebuild.
+ * the rebuild. A metric already rebuilt keeps the points postponed since its
+ * first start.
+ *
+ * @param rm The START message, with the metrics and their index.
  */
 template <typename T>
 void stream<T>::_rebuild_start(const RebuildMessage& rm) {
@@ -553,8 +561,11 @@ void stream<T>::_rebuild_start(const RebuildMessage& rm) {
                      fmt::join(_values_of_map(rm.metric_to_index_id()), ","));
   _metrics_to_index_rebuild.reserve(rm.metric_to_index_id().size());
   for (auto& [metric_id, index_id] : rm.metric_to_index_id()) {
+    // A metric already rebuilt keeps the points postponed since its first
+    // start: they are acknowledged. Only its file goes.
+    bool rebuilding = _metrics_rebuild.contains(metric_id);
     _metrics_rebuild[metric_id] = 0;
-    _remove({metric_id, false});
+    _remove({metric_id, false}, /*keep_retention=*/rebuilding);
     if (!_status_rebuild.contains(index_id)) {
       _status_rebuild[index_id] = 0;
       _metrics_to_index_rebuild[metric_id] = index_id;
