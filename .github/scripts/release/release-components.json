@@ -25,6 +25,16 @@
         ".version",
         "common",
         "tests"
+      ],
+      "exclude": [
+        "broker/test",
+        "broker/*/test",
+        "clib/test",
+        "common/tests",
+        "common/*/test",
+        "connectors/test",
+        "connectors/*/test",
+        "engine/tests"
       ]
     },
     "centreon-common": {
@@ -45,6 +55,9 @@
         ".version.centreon-gorgone",
         ".version",
         "perl-libs"
+      ],
+      "exclude": [
+        "gorgone/tests"
       ]
     },
     "centreon-monitoring-agent": {
@@ -63,6 +76,12 @@
         "CMakeListsLinux.txt",
         "CMakeListsWindows.txt",
         "vcpkg.json"
+      ],
+      "exclude": [
+        "agent/test",
+        "agent/installer/scripts_linux/tests",
+        "common/tests",
+        "common/*/test"
       ]
     }
   },
