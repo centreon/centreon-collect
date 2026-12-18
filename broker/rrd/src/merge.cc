@@ -21,7 +21,6 @@
 #include "com/centreon/broker/rrd/exceptions/update.hh"
 #include "com/centreon/broker/rrd/lib.hh"
 
-#include "com/centreon/exceptions/msg_fmt.hh"
 
 #include <sys/stat.h>
 #include <unistd.h>

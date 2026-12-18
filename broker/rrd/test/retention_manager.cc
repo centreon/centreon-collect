@@ -27,7 +27,6 @@
 
 #include <unistd.h>
 
-#include <atomic>
 #include <fstream>
 #include <thread>
 
