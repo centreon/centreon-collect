@@ -175,6 +175,10 @@ class retention_manager {
   /* A summary is still to be logged (merges done, end of the failures):
    * evaluate() keeps posting the jobs that log it even without buffer. */
   std::atomic<bool> _summary_pending;
+  /* Copy of _busy, read without lock by evaluate(): while a job is posted,
+   * it posts the next one itself. A stale value only delays a merge to the
+   * next event. */
+  std::atomic<bool> _job_posted;
 
   mutable absl::Mutex _data_m;
   absl::flat_hash_map<key, buffer> _buffers ABSL_GUARDED_BY(_data_m);
@@ -220,6 +224,7 @@ class retention_manager {
   std::optional<job> _next_job(clock::time_point now)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
   void _post_job() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
+  void _set_busy(bool busy) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
   void _run_job() ABSL_LOCKS_EXCLUDED(_data_m);
   void _merge(job& j) ABSL_LOCKS_EXCLUDED(_data_m, _merging_key_m);
   bool _not_busy() const ABSL_SHARED_LOCKS_REQUIRED(_data_m) { return !_busy; }

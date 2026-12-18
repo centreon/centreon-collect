@@ -102,6 +102,7 @@ retention_manager::retention_manager(
       _events{0},
       _buffer_count{0},
       _summary_pending{false},
+      _job_posted{false},
       _memory{0},
       _next_generation{0},
       _busy{false},
@@ -843,18 +844,32 @@ std::optional<retention_manager::job> retention_manager::_next_job(
  * other task is posted before its end.
  */
 void retention_manager::_post_job() {
-  _busy = true;
+  _set_busy(true);
   boost::asio::post(_io_context, [this] { _run_job(); });
 }
 
 /**
- * @brief Start a merge if one is due and none runs. Cheap: it only scans the
- * buffers every scan_interval.
+ * @brief Set _busy and its copy read without lock by evaluate().
+ *
+ * @param busy True while a job is posted or runs.
+ */
+void retention_manager::_set_busy(bool busy) {
+  _busy = busy;
+  _job_posted.store(busy, std::memory_order_relaxed);
+}
+
+/**
+ * @brief Start a merge if one is due and none runs. Cheap: without lock while
+ * no buffer exists or a job is posted, and it only scans the buffers every
+ * scan_interval.
  */
 void retention_manager::evaluate() {
   // Without buffer, nothing to merge nor to scan; only a summary still to
   // log needs a job.
   if (!has_buffers() && !_summary_pending.load(std::memory_order_relaxed))
+    return;
+  // A posted job posts the next one itself.
+  if (_job_posted.load(std::memory_order_relaxed))
     return;
   absl::MutexLock lck(_data_m);
   if (_busy || _stopping)
@@ -873,14 +888,14 @@ void retention_manager::_run_job() {
   {
     absl::MutexLock lck(_data_m);
     if (_stopping) {
-      _busy = false;
+      _set_busy(false);
       return;
     }
     clock::time_point now = _now();
     _summaries(now);
     j = _next_job(now);
     if (!j) {
-      _busy = false;
+      _set_busy(false);
       return;
     }
   }
@@ -894,7 +909,7 @@ void retention_manager::_run_job() {
   }
   absl::MutexLock lck(_data_m);
   if (_stopping)
-    _busy = false;
+    _set_busy(false);
   else
     _post_job();
 }

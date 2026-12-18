@@ -505,7 +505,7 @@ flowchart TD
     NEXT -->|yes| IDLE
 ```
 
-- **Evaluation**: `evaluate()` is called after each event by `write()`, and by `flush()`, which the failover calls when the queue is empty, then when idle at most once a second. It boils down to an O(1) test, without lock when no buffer exists and no summary is pending (`_summary_pending`); all the buffers are scanned at most every 2 s (`scan_interval`). A buffer that reaches the size threshold does not trigger a scan at once: it waits until it stops growing (`settle_delay`), and the next scan finds it. No dedicated timer.
+- **Evaluation**: `evaluate()` is called after each event by `write()`, and by `flush()`, which the failover calls when the queue is empty, then when idle at most once a second. It boils down to an O(1) test, without lock when no buffer exists and no summary is pending (`_summary_pending`), or while a job is posted (`_job_posted`, copy of `_busy`: the job posts the next one itself); all the buffers are scanned at most every 2 s (`scan_interval`). A buffer that reaches the size threshold does not trigger a scan at once: it waits until it stops growing (`settle_delay`), and the next scan finds it. No dedicated timer.
 - **Candidate list**: a scan fills a list of identifiers (never pointers), popped afterwards. Each candidate is checked again just before its merge, since it may have received a point or disappeared since the scan.
 - **Chaining**: at the end of a merge, the task itself posts the next one, without waiting for traffic. Only one task exists at a time (`_busy`): the shared pool runs only one merge of this output at a time, without a dedicated thread.
 - The scan also removes the buffers that only keep a primer and have become orphans.
