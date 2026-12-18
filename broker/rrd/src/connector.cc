@@ -89,7 +89,7 @@ void connector::set_cache_size(uint32_t cache_size) {
  *
  *  @param[in] local_socket Local socket path.
  */
-void connector::set_cached_local(std::string const& local_socket) {
+void connector::set_cached_local(const std::string& local_socket) {
   _cached_local = local_socket;
 }
 
@@ -107,7 +107,7 @@ void connector::set_cached_net(uint16_t port) noexcept {
  *
  *  @param[in] metrics_path Where metrics RRD files will be written.
  */
-void connector::set_metrics_path(std::string const& metrics_path) {
+void connector::set_metrics_path(const std::string& metrics_path) {
   _metrics_path = _real_path_of(metrics_path);
 }
 
@@ -116,7 +116,7 @@ void connector::set_metrics_path(std::string const& metrics_path) {
  *
  *  @param[in] status_path Where status RRD files will be written.
  */
-void connector::set_status_path(std::string const& status_path) {
+void connector::set_status_path(const std::string& status_path) {
   _status_path = _real_path_of(status_path);
 }
 
@@ -170,7 +170,7 @@ const retention_config& connector::retention() const {
  *
  *  @return Real path.
  */
-std::string connector::_real_path_of(std::string const& path) {
+std::string connector::_real_path_of(const std::string& path) {
   // Variables.
   std::string retval;
   char* real_path{realpath(path.c_str(), nullptr)};

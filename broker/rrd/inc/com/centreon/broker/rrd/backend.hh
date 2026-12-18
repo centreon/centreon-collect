@@ -92,7 +92,7 @@ class backend {
    *
    * @return What happened to the point.
    */
-  virtual update_result update(time_t t, std::string const& value) = 0;
+  virtual update_result update(time_t t, const std::string& value) = 0;
 
   /**
    * @brief Write several points, sorted by time, in the open file (rebuild).

@@ -39,6 +39,8 @@
 #include <google/protobuf/io/coded_stream.h>
 #include <google/protobuf/io/zero_copy_stream_impl.h>
 #include <google/protobuf/wire_format_lite.h>
+#include <boost/asio/post.hpp>
+#include <nlohmann/json.hpp>
 
 namespace com::centreon::broker::rrd {
 
@@ -1013,15 +1015,18 @@ void retention_manager::_merge(job& j) {
         }
       }
     }
-    // Without buffer file, the points are moved, not copied: the swap with
-    // the empty request leaves j.memory_points empty, which the failure
-    // branch relies on. With one, they are copied after the points of the
-    // file and j.memory_points keeps them.
+    // The points taken from memory end the request, which then holds them
+    // alone: moved without buffer file, appended after the points of the
+    // file and freed from j.memory_points with one. The failure branch takes
+    // them back from j.memory_points if it still has them, else from the end
+    // of the request.
     if (request.points.empty())
       request.points.swap(j.memory_points);
-    else
+    else {
       request.points.insert(request.points.end(), j.memory_points.begin(),
                             j.memory_points.end());
+      std::vector<retention_point>().swap(j.memory_points);
+    }
     request.primer = j.primer;
     result = merge_into_rrd(request, _flush, _logger);
   } catch (const std::exception& e) {
@@ -1068,11 +1073,16 @@ void retention_manager::_merge(job& j) {
                         request.rrd_path.string(), error);
     // Only the points taken from memory go back, before those received during
     // the merge; the points of the buffer file are still in it. They are in
-    // j.memory_points, unless they were moved to the request: then the
-    // request holds them only (merge_into_rrd does not change it).
+    // j.memory_points, unless they were given to the request: then they are
+    // its last memory_count points (merge_into_rrd does not change it).
     if (memory_count) {
-      std::vector<retention_point>& taken =
-          j.memory_points.empty() ? request.points : j.memory_points;
+      std::vector<retention_point> taken;
+      if (!j.memory_points.empty())
+        taken = std::move(j.memory_points);
+      else if (request.points.size() == memory_count)
+        taken = std::move(request.points);
+      else
+        taken.assign(request.points.end() - memory_count, request.points.end());
       size_t before = _capacity(b);
       if (b.memory_points.empty())
         b.memory_points = std::move(taken);

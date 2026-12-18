@@ -21,10 +21,11 @@
 #include "com/centreon/broker/rrd/exceptions/update.hh"
 #include "com/centreon/broker/rrd/lib.hh"
 
-
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
 using com::centreon::exceptions::msg_fmt;
@@ -136,7 +137,7 @@ constexpr uint64_t gap_intervals = 2;
  * @return The updates, as "time:value", and the last update the new file must
  * have before them: one interval before the first one (0 without point).
  */
-temp_file_updates temp_updates(const std::vector<retention_point>& pts,
+temp_file_updates temp_updates(absl::Span<const retention_point> pts,
                                const std::optional<retention_point>& primer,
                                uint32_t interval,
                                Metric_ValueType value_type,
@@ -286,20 +287,24 @@ merge_result merge_into_rrd(
                   request.rrd_path.string());
   rrd_params params = lib::info(request.rrd_path);
 
-  std::vector<retention_point> before;
+  // pts is sorted: the points before L are a prefix of it.
+  auto first_not_before =
+      absl::c_partition_point(pts, [last_update](const retention_point& p) {
+        return p.time < static_cast<uint64_t>(last_update);
+      });
+  absl::Span<const retention_point> before(pts.data(),
+                                           first_not_before - pts.begin());
   std::vector<std::string> after;
-  for (const retention_point& p : pts) {
-    if (p.time < static_cast<uint64_t>(last_update))
-      before.push_back(p);
-    else if (p.time > static_cast<uint64_t>(last_update))
+  for (auto it = first_not_before; it != pts.end(); ++it) {
+    if (it->time > static_cast<uint64_t>(last_update))
       after.push_back(fmt::format(
-          "{}:{}", p.time,
-          rrd_value(p.value, params.value_type, request.is_status)));
+          "{}:{}", it->time,
+          rrd_value(it->value, params.value_type, request.is_status)));
     else
       SPDLOG_LOGGER_DEBUG(
           logger,
           "RRD: point at {} of '{}' is the last update of the file, ignored",
-          p.time, request.rrd_path.string());
+          it->time, request.rrd_path.string());
   }
 
   if (!before.empty()) {

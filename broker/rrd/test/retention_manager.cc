@@ -33,6 +33,7 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/synchronization/notification.h>
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 using namespace com::centreon::broker;
 using namespace com::centreon::broker::rrd;

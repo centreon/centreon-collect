@@ -194,7 +194,7 @@ void creator::create_exact(const std::string& filename,
  *  @param[in] filename The file name to save data.
  *  @param[in] in_fd    The fd informations to duplicate file.
  */
-void creator::_duplicate(const std::string& filename, fd_info const& in_fd) {
+void creator::_duplicate(const std::string& filename, const fd_info& in_fd) {
   int out_fd(open(filename.c_str(), O_CREAT | O_TRUNC | O_WRONLY,
                   S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH));
   if (out_fd < 0) {

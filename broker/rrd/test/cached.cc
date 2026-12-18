@@ -18,6 +18,7 @@
  */
 
 #include "com/centreon/broker/rrd/cached.hh"
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_split.h>
 
 #include <gtest/gtest.h>
@@ -106,28 +107,41 @@ TEST(RRDCached, LibNew) {
 TEST(RRDCached, UpdateLocal) {
   const std::string path{"/tmp/rrd_cached_test.sock"};
   ::unlink(path.c_str());
-  rrd::cached<asio::local::stream_protocol::socket> cached{"/tmp", 42};
-  ASSERT_THROW(cached.update(100, "1"), msg_fmt);
+  auto cached =
+      std::make_unique<rrd::cached<asio::local::stream_protocol::socket>>(
+          "/tmp", 42);
+  ASSERT_THROW(cached->update(100, "1"), msg_fmt);
 
   asio::io_context io;
   asio::local::stream_protocol::acceptor acceptor(
       io, asio::local::stream_protocol::endpoint(path));
+  ASSERT_THROW(cached->connect_local("/tmp/rrd_cached_test_no_socket"),
+               msg_fmt);
+  /* The connection waits in the queue of the acceptor until accept(). */
+  ASSERT_NO_THROW(cached->connect_local(path));
+
   std::vector<std::string> received;
   std::thread t{[&] {
-    asio::local::stream_protocol::socket socket(io);
-    acceptor.accept(socket);
-    received = answer_updates(socket);
+    try {
+      asio::local::stream_protocol::socket socket(io);
+      acceptor.accept(socket);
+      received = answer_updates(socket);
+    } catch (const std::exception& e) {
+      ADD_FAILURE() << "fake rrdcached: " << e.what();
+    }
   }};
-
-  ASSERT_THROW(cached.connect_local("/tmp/rrd_cached_test_no_socket"),
-               msg_fmt);
-  ASSERT_NO_THROW(cached.connect_local(path));
+  /* Whatever fails below, the client is closed, which ends the fake
+   * rrdcached, and the thread is joined. */
+  absl::Cleanup stop = [&] {
+    cached.reset();
+    t.join();
+    ::unlink(path.c_str());
+    std::remove("/tmp/rrd_cached_test.rrd");
+  };
   std::ofstream("/tmp/rrd_cached_test.rrd").close();
-  cached.open("/tmp/rrd_cached_test.rrd");
-  check_updates(cached);
-  t.join();
-  ::unlink(path.c_str());
-  std::remove("/tmp/rrd_cached_test.rrd");
+  cached->open("/tmp/rrd_cached_test.rrd");
+  check_updates(*cached);
+  std::move(stop).Invoke();
 
   ASSERT_EQ(received.size(), 3u);
   ASSERT_EQ(received[0], "UPDATE /tmp/rrd_cached_test.rrd 100:1");
@@ -136,27 +150,39 @@ TEST(RRDCached, UpdateLocal) {
 
 /* Same answers through a TCP connection. */
 TEST(RRDCached, UpdateRemote) {
-  rrd::cached<asio::ip::tcp::socket> cached{"/tmp", 42};
-  ASSERT_THROW(cached.update(100, "1"), msg_fmt);
+  auto cached =
+      std::make_unique<rrd::cached<asio::ip::tcp::socket>>("/tmp", 42);
+  ASSERT_THROW(cached->update(100, "1"), msg_fmt);
 
   asio::io_context io;
   asio::ip::tcp::acceptor acceptor(
       io, asio::ip::tcp::endpoint(asio::ip::address_v4::loopback(), 0));
   uint16_t port = acceptor.local_endpoint().port();
+  ASSERT_THROW(cached->connect_remote("127.0.0.1", 2), msg_fmt);
+  /* The connection waits in the queue of the acceptor until accept(). */
+  ASSERT_NO_THROW(cached->connect_remote("127.0.0.1", port));
+
   std::vector<std::string> received;
   std::thread t{[&] {
-    asio::ip::tcp::socket socket(io);
-    acceptor.accept(socket);
-    received = answer_updates(socket);
+    try {
+      asio::ip::tcp::socket socket(io);
+      acceptor.accept(socket);
+      received = answer_updates(socket);
+    } catch (const std::exception& e) {
+      ADD_FAILURE() << "fake rrdcached: " << e.what();
+    }
   }};
-
-  ASSERT_THROW(cached.connect_remote("127.0.0.1", 2), msg_fmt);
-  ASSERT_NO_THROW(cached.connect_remote("127.0.0.1", port));
+  /* Whatever fails below, the client is closed, which ends the fake
+   * rrdcached, and the thread is joined. */
+  absl::Cleanup stop = [&] {
+    cached.reset();
+    t.join();
+    std::remove("/tmp/rrd_cached_test.rrd");
+  };
   std::ofstream("/tmp/rrd_cached_test.rrd").close();
-  cached.open("/tmp/rrd_cached_test.rrd");
-  check_updates(cached);
-  t.join();
-  std::remove("/tmp/rrd_cached_test.rrd");
+  cached->open("/tmp/rrd_cached_test.rrd");
+  check_updates(*cached);
+  std::move(stop).Invoke();
 
   ASSERT_EQ(received.size(), 3u);
   ASSERT_EQ(received[1], "UPDATE /tmp/rrd_cached_test.rrd 300:2");

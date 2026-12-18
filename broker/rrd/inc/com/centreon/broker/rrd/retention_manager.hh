@@ -24,11 +24,12 @@
 #include <atomic>
 #include <chrono>
 #include <deque>
+#include <tuple>
 
 #include <absl/container/flat_hash_set.h>
 #include <absl/synchronization/mutex.h>
-#include <boost/asio.hpp>
-#include <nlohmann/json.hpp>
+#include <boost/asio/io_context.hpp>
+#include <nlohmann/json_fwd.hpp>
 
 namespace com::centreon::broker::rrd {
 

@@ -46,7 +46,7 @@ class test_rrd_dir {
    *
    * @param name The prefix of the directory name.
    */
-  test_rrd_dir(const std::string& name) {
+  explicit test_rrd_dir(const std::string& name) {
     const ::testing::TestInfo* info =
         ::testing::UnitTest::GetInstance()->current_test_info();
     _path = std::filesystem::temp_directory_path() /

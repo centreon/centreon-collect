@@ -20,7 +20,6 @@
 #define CCB_RRD_CACHED_HH
 
 #include <fmt/format.h>
-#include <fmt/ranges.h>
 
 #include "com/centreon/broker/rrd/exceptions/open.hh"
 #include "com/centreon/broker/rrd/exceptions/update.hh"
@@ -114,9 +113,8 @@ class cached : public backend {
    * to create the files.
    * @param cache_size The number of templates kept.
    */
-  cached(std::filesystem::path tmpl_path, uint32_t cache_size)
-      : _lib{std::move(tmpl_path), cache_size},
-        _socket{_io_context} {}
+  cached(const std::filesystem::path& tmpl_path, uint32_t cache_size)
+      : _lib{tmpl_path, cache_size}, _socket{_io_context} {}
   /**
    * @brief Open an RRD file which already exists.
    *
@@ -170,9 +168,7 @@ class cached : public backend {
   /**
    * @brief Close the current RRD file.
    */
-  void close() override {
-    _filename.clear();
-  }
+  void close() override { _filename.clear(); }
 
   /**
    * @brief Clear the template cache.
@@ -264,7 +260,7 @@ class cached : public backend {
    *  @return What happened to the point, see backend::update().
    *  @throw msg_fmt if the connection to rrdcached fails.
    */
-  update_result update(time_t t, std::string const& value) override {
+  update_result update(time_t t, const std::string& value) override {
     // Build rrdcached command.
     std::string cmd(fmt::format("UPDATE {} {}:{}\n", _filename, t, value));
 

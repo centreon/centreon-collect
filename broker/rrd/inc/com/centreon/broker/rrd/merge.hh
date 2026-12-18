@@ -27,6 +27,8 @@
 #include <string>
 #include <vector>
 
+#include <absl/types/span.h>
+
 namespace com::centreon::broker::rrd {
 
 /**
@@ -94,7 +96,7 @@ struct temp_file_updates {
   std::vector<std::string> updates;
 };
 
-temp_file_updates temp_updates(const std::vector<retention_point>& pts,
+temp_file_updates temp_updates(absl::Span<const retention_point> pts,
                                const std::optional<retention_point>& primer,
                                uint32_t interval,
                                Metric_ValueType value_type,

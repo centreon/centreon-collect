@@ -58,7 +58,7 @@ class creator {
     std::string path;
   };
 
-  void _duplicate(const std::string& filename, fd_info const& in_fd);
+  void _duplicate(const std::string& filename, const fd_info& in_fd);
   void _open(const std::string& filename,
              uint32_t length,
              time_t from,

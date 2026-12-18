@@ -23,9 +23,11 @@
 #include "bbdo/storage/metric_mapping.hh"
 #include "bbdo/storage/remove_graph.hh"
 #include "bbdo/storage/status.hh"
+#include "com/centreon/broker/io/events.hh"
 #include "com/centreon/broker/io/protocols.hh"
 #include "com/centreon/broker/rrd/factory.hh"
 #include "com/centreon/broker/rrd/internal.hh"
+#include "common/log_v2/log_v2.hh"
 
 using namespace com::centreon::broker;
 using log_v2 = com::centreon::common::log_v2::log_v2;
