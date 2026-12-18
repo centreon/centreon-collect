@@ -84,6 +84,10 @@ std::shared_ptr<io::data> _instance_to_pb(const std::shared_ptr<io::data>& d) {
 /**
  * @brief The protobuf form of a time that may be undefined: -1 when it is,
  * as Engine sends it (BAM reads 0 and -1 as undefined).
+ *
+ * @param t The time.
+ *
+ * @return The time in seconds, or -1 as uint64_t if it is undefined.
  */
 uint64_t _pb_time(const timestamp& t) {
   return t.is_null() ? static_cast<uint64_t>(-1)

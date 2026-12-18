@@ -36,6 +36,9 @@ namespace {
  *  @param[in] key  Key to get.
  *  @param[in] thrw Should throw if value is not found.
  *  @param[in] def  Default value.
+ *
+ *  @return The value, or def if the key is missing and thrw is false.
+ *  @throw msg_fmt if the key is missing and thrw is true.
  */
 std::string _find_param(config::endpoint const& cfg,
                         const std::string& key,
@@ -78,6 +81,8 @@ bool factory::has_endpoint(const config::endpoint& cfg,
  *  @param[in]  cache       Unused.
  *
  *  @return Endpoint matching the given configuration.
+ *  @throw msg_fmt naming the endpoint if a path is missing or a value is not
+ *  valid (port, cache_size, retention keys).
  */
 io::endpoint* factory::new_endpoint(
     config::endpoint& cfg,

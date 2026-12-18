@@ -41,6 +41,11 @@ class test_rrd_dir {
   std::filesystem::path _path;
 
  public:
+  /**
+   * @brief Create the directory, named after the test and the process.
+   *
+   * @param name The prefix of the directory name.
+   */
   test_rrd_dir(const std::string& name) {
     const ::testing::TestInfo* info =
         ::testing::UnitTest::GetInstance()->current_test_info();
@@ -62,6 +67,14 @@ class test_rrd_dir {
 /**
  * @brief Read the rows of the AVERAGE archive of an RRD file of the given
  * step, by the time that ends each row.
+ *
+ * @param path The RRD file.
+ * @param start The start of the period read.
+ * @param end The end of the period read.
+ * @param step The step of the archive.
+ *
+ * @return The value of each row, by the time that ends it; empty after a
+ * failure of rrd_fetch, which fails the test.
  */
 inline std::map<uint64_t, double> fetch(const std::filesystem::path& path,
                                         uint64_t start,
@@ -91,6 +104,9 @@ inline std::map<uint64_t, double> fetch(const std::filesystem::path& path,
 
 /**
  * @brief Wait for a condition, at most timeout.
+ *
+ * @param cond The condition, checked every 10 ms.
+ * @param timeout The longest wait.
  *
  * @return The last value of the condition.
  */

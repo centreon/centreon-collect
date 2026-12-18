@@ -123,7 +123,11 @@ class stream : public io::stream {
   int32_t stop() override;
   void statistics(nlohmann::json& tree) const override;
 
-  /** For the tests. */
+  /**
+   * @brief For the tests: the retention of the stream.
+   *
+   * @return The retention manager.
+   */
   retention_manager& retention() { return *_retention; }
 };
 

@@ -183,6 +183,12 @@ namespace {
  *
  * rrd_create writes without fsync: after a crash of the machine, a renamed
  * file could be empty, and the whole history of the metric lost.
+ *
+ * @param path The file to sync.
+ * @param model The status of the file it replaces, nullptr if none: its mode
+ * and group are given to the new file, an error there is only logged.
+ * @param logger The logger of the RRD stream.
+ * @throw msg_fmt if the file can't be opened or synced.
  */
 void _sync_file(const std::filesystem::path& path,
                 const struct stat* model,

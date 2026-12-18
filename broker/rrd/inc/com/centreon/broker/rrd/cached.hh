@@ -106,6 +106,14 @@ class cached : public backend {
   }
 
  public:
+  /**
+   * @brief Constructor; the connection to rrdcached is made by connect_local()
+   * or connect_remote().
+   *
+   * @param tmpl_path The directory of the RRD file templates of librrd, used
+   * to create the files.
+   * @param cache_size The number of templates kept.
+   */
   cached(std::filesystem::path tmpl_path, uint32_t cache_size)
       : _lib{std::move(tmpl_path), cache_size},
         _socket{_io_context} {}
@@ -113,6 +121,7 @@ class cached : public backend {
    * @brief Open an RRD file which already exists.
    *
    * @param filename Path to the RRD file.
+   * @throw exceptions::open if the file does not exist.
    */
   void open(const std::string& filename) override {
     // Close previous file.
@@ -136,6 +145,9 @@ class cached : public backend {
    *  @param[in] from       Timestamp of the first record.
    *  @param[in] step       Time interval between each record.
    *  @param[in] value_type Type of the metric.
+   *  @param[in] without_cache True to create the file without template, as a
+   *                        rebuild and a merge do.
+   *  @throw exceptions::open if the file can't be created.
    */
   void open(const std::string& filename,
             uint32_t length,

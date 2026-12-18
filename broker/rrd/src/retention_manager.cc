@@ -74,6 +74,8 @@ retention_manager::merge_guard::~merge_guard() noexcept {
 
 /**
  * @brief Tell if the file of the lock is not being merged.
+ *
+ * @return true if no merge runs on the key of this lock.
  */
 bool retention_manager::merge_guard::_file_free() const {
   return !_mgr->_merging_key || *_mgr->_merging_key != _key;
@@ -162,6 +164,10 @@ std::filesystem::path retention_manager::_buffer_path(const key& k) const {
 /**
  * @brief Tell how to recover the points of a lost buffer: they are also in
  * the data_bin table, a rebuild of their graph reads them from it.
+ *
+ * @param k The metric or status of the lost buffer.
+ *
+ * @return The end of the log message, naming the graph to rebuild.
  */
 std::string retention_manager::_rebuild_hint(const key& k) {
   if (k.is_status)
@@ -178,6 +184,10 @@ std::string retention_manager::_rebuild_hint(const key& k) {
 /**
  * @brief Memory allocated for the points of a buffer: a vector keeps its
  * capacity, not its size.
+ *
+ * @param b The buffer.
+ *
+ * @return The size in bytes of its points in memory.
  */
 size_t retention_manager::_capacity(const buffer& b) {
   return b.memory_points.capacity() * sizeof(retention_point);
@@ -186,6 +196,8 @@ size_t retention_manager::_capacity(const buffer& b) {
 /**
  * @brief Free the points in memory of a buffer. The vector is replaced, not
  * cleared: clear() keeps its capacity.
+ *
+ * @param b The buffer, left without points in memory.
  */
 void retention_manager::_release_points(buffer& b) {
   _memory -= _capacity(b);
@@ -195,6 +207,8 @@ void retention_manager::_release_points(buffer& b) {
 /**
  * @brief Take the points in memory of a buffer without copying them: the
  * buffer is left with an empty vector and their memory leaves the count.
+ *
+ * @param b The buffer, left without points in memory.
  *
  * @return The points, in their arrival order.
  */
@@ -477,6 +491,8 @@ void retention_manager::_remove_buffer_file(const key& k) const {
 /**
  * @brief Remove the buffer of a metric or status and its file. The caller
  * holds a merge_guard on it.
+ *
+ * @param k The metric or status.
  */
 void retention_manager::remove(const key& k) {
   absl::MutexLock lck(_data_m);
@@ -491,6 +507,11 @@ void retention_manager::remove(const key& k) {
 /**
  * @brief End of the rebuild of a metric or status: give the points received
  * during the rebuild, in their arrival order, and remove its buffer.
+ *
+ * @param k The metric or status rebuilt.
+ *
+ * @return The points set aside, read from memory and from the buffer file, and
+ * the parameters of the file.
  */
 retention_manager::rebuilt_points retention_manager::take_rebuilt(
     const key& k) {
@@ -562,6 +583,9 @@ void retention_manager::_spill_if_needed() {
  * @brief Move the points in memory of a buffer to its file: the primer goes
  * with them.
  *
+ * @param k The metric or status of the buffer.
+ * @param b The buffer.
+ *
  * @return true on success; on failure the points stay in memory.
  */
 bool retention_manager::_write_to_disk(const key& k, buffer& b) {
@@ -578,6 +602,11 @@ bool retention_manager::_write_to_disk(const key& k, buffer& b) {
  * @brief Append points to the buffer file of a metric or status, as one
  * message. A failed write is undone by truncating the file to its previous
  * size.
+ *
+ * @param k The metric or status of the buffer.
+ * @param params The parameters of its RRD file, saved with the points.
+ * @param points The points to append.
+ * @param primer The primer of a COUNTER or DERIVE, if any.
  *
  * @return true on success.
  */
@@ -725,6 +754,12 @@ std::optional<retention_manager::disk_buffer> retention_manager::_read_disk(
 
 /**
  * @brief Tell if a buffer can be merged now for the given criterion.
+ *
+ * @param b The buffer.
+ * @param c The criterion.
+ * @param now The current time.
+ *
+ * @return true if the buffer meets the criterion and may be merged now.
  */
 bool retention_manager::_eligible(const buffer& b,
                                   criterion c,
@@ -763,6 +798,8 @@ bool retention_manager::_eligible(const buffer& b,
  * @brief Go through all the buffers and list the ones to merge, by criterion:
  * the orphans from the oldest, the biggest first, the complete episodes from
  * the oldest, then the finished episodes from the oldest in intervals.
+ *
+ * @param now The current time.
  */
 void retention_manager::_scan(clock::time_point now) {
   _next_scan = now + scan_interval;
@@ -815,6 +852,10 @@ void retention_manager::_scan(clock::time_point now) {
  * @brief Choose the next buffer to merge and take its points in memory. Each
  * candidate is checked again: it may have been removed or received a point
  * since the scan.
+ *
+ * @param now The current time.
+ *
+ * @return The job of the buffer to merge, or nothing if no candidate is left.
  */
 std::optional<retention_manager::job> retention_manager::_next_job(
     clock::time_point now) {
@@ -920,6 +961,8 @@ void retention_manager::_run_job() {
  *
  * Writes to the file wait during the merge (merge_guard). If the buffer was
  * removed before the merge started, its points are dropped.
+ *
+ * @param j The job: the buffer and the points taken from memory.
  */
 void retention_manager::_merge(job& j) {
   {
@@ -1143,6 +1186,8 @@ void retention_manager::stop() {
 
 /**
  * @brief Statistics of the retention, added to those of the RRD stream.
+ *
+ * @param tree The statistics of the stream, completed.
  */
 void retention_manager::statistics(nlohmann::json& tree) const {
   absl::ReaderMutexLock lck(_data_m);
@@ -1169,7 +1214,9 @@ size_t retention_manager::buffer_points(const key& k) const {
 }
 
 /**
- * @brief For the tests: memory accounted for the buffers, in bytes.
+ * @brief For the tests: memory accounted for the buffers.
+ *
+ * @return The memory in bytes.
  */
 uint64_t retention_manager::memory() const {
   absl::ReaderMutexLock lck(_data_m);
@@ -1177,7 +1224,9 @@ uint64_t retention_manager::memory() const {
 }
 
 /**
- * @brief For the tests: true when no merge task is posted or running.
+ * @brief For the tests: tell if no merge task is posted or running.
+ *
+ * @return true if no merge task is posted or running.
  */
 bool retention_manager::idle() const {
   absl::ReaderMutexLock lck(_data_m);

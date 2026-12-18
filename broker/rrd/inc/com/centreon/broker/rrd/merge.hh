@@ -43,6 +43,10 @@ struct retention_point {
 /**
  * @brief Interval of a metric or status: without interval, it is taken as
  * checked every 60 seconds.
+ *
+ * @param interval The interval in seconds, 0 if unknown.
+ *
+ * @return The interval, or 60 if it is 0.
  */
 inline uint32_t effective_interval(uint32_t interval) {
   return interval ? interval : 60;

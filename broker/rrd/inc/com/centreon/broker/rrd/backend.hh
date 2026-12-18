@@ -49,15 +49,6 @@ struct update_result {
   time_t last_update = 0;
 };
 
-/**
- * @brief Read the last update time in the error message RRD gives when it
- * refuses a point ("illegal attempt to update using time X when last update
- * time is Y (minimum one second step)").
- *
- * @param msg The error message.
- *
- * @return Y, or 0 if the message does not contain it.
- */
 time_t last_update_in_refusal(std::string_view msg);
 
 /**
@@ -106,6 +97,8 @@ class backend {
   /**
    * @brief Write several points, sorted by time, in the open file (rebuild).
    * A point not after the last update of the file is skipped.
+   *
+   * @param pts The points, each as RRD reads it ("<time>:<value>").
    */
   virtual void update(const std::deque<std::string>& pts) = 0;
 

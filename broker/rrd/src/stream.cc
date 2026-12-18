@@ -80,6 +80,12 @@ absl::btree_set<typename map_type::mapped_type> _values_of_map(
 /**
  * @brief The retention of a stream: its merges run on the shared pool and
  * flush the files through the backend of the stream.
+ *
+ * @param cfg The retention configuration of the endpoint.
+ * @param backend The backend of the stream, which flushes a file before its
+ * merge.
+ *
+ * @return The retention manager.
  */
 template <typename T>
 std::unique_ptr<retention_manager> _make_retention(const retention_config& cfg,
@@ -98,7 +104,12 @@ std::unique_ptr<retention_manager> _make_retention(const retention_config& cfg,
  * @brief Members common to the three backends; the retention is created by
  * the public constructors, once the backend is connected.
  *
+ * @param metrics_path The directory of the metric RRD files.
+ * @param status_path The directory of the status RRD files.
  * @param backend_path The directory given to the backend.
+ * @param cache_size The number of RRD file templates kept by the backend.
+ * @param write_metrics Whether metrics are written.
+ * @param write_status Whether statuses are written.
  */
 template <typename T>
 stream<T>::stream(std::filesystem::path metrics_path,
@@ -406,6 +417,9 @@ void stream<T>::_remove(const retention_manager::key& k, bool keep_retention) {
  * the rebuild are written again. A point at the last time written by the
  * rebuild is already in the file and dropped; an older one goes to the
  * retention like any late point, since data_bin may not contain it.
+ *
+ * @param k The metric or status rebuilt.
+ * @param last_rebuilt The last time written by the rebuild, 0 if none.
  */
 template <typename T>
 void stream<T>::_end_rebuild(const retention_manager::key& k,
@@ -514,6 +528,8 @@ int32_t stream<T>::stop() {
 
 /**
  * @brief Statistics of the stream: those of its retention.
+ *
+ * @param tree The statistics of the stream, completed.
  */
 template <typename T>
 void stream<T>::statistics(nlohmann::json& tree) const {
@@ -523,6 +539,8 @@ void stream<T>::statistics(nlohmann::json& tree) const {
 /**
  * @brief Handle a rebuild message: its state says whether the rebuild starts,
  * brings data or ends.
+ *
+ * @param rm The rebuild message.
  */
 template <typename T>
 void stream<T>::_rebuild(const RebuildMessage& rm) {
@@ -586,6 +604,8 @@ void stream<T>::_rebuild_start(const RebuildMessage& rm) {
 /**
  * @brief End of a rebuild: the points postponed during the rebuild are
  * written (see _end_rebuild()).
+ *
+ * @param rm The END message, with the metrics and their index.
  */
 template <typename T>
 void stream<T>::_rebuild_end(const RebuildMessage& rm) {
@@ -618,6 +638,8 @@ void stream<T>::_rebuild_end(const RebuildMessage& rm) {
  * @brief Remove the files of metrics and statuses. A removed file is no
  * longer rebuilt: otherwise its next points would go to a postponed buffer
  * that no end of rebuild would take.
+ *
+ * @param rgm The message, with the metrics and the indexes to remove.
  */
 template <typename T>
 void stream<T>::_remove_graphs(const RemoveGraphMessage& rgm) {

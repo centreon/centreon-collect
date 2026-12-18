@@ -227,6 +227,11 @@ class retention_manager {
   void _set_busy(bool busy) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
   void _run_job() ABSL_LOCKS_EXCLUDED(_data_m);
   void _merge(job& j) ABSL_LOCKS_EXCLUDED(_data_m, _merging_key_m);
+  /**
+   * @brief Condition of stop(): no merge task posted or running.
+   *
+   * @return true if no merge task is posted or running.
+   */
   bool _not_busy() const ABSL_SHARED_LOCKS_REQUIRED(_data_m) { return !_busy; }
   void _summaries(clock::time_point now) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
   void _spill_if_needed() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
@@ -310,10 +315,16 @@ class retention_manager {
   retention_manager& operator=(const retention_manager&) = delete;
   ~retention_manager() noexcept;
 
+  /**
+   * @brief Count an event received by the stream, for the end of episode
+   * criterion. Called by the stream only.
+   */
   void event_received() { ++_events; }
   /**
    * @brief Tell if a buffer exists, without lock. Called by the stream only:
    * false stays false until it adds a buffer itself (see _buffer_count).
+   *
+   * @return true if at least one buffer exists.
    */
   bool has_buffers() const {
     return _buffer_count.load(std::memory_order_acquire) != 0;

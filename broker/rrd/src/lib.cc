@@ -82,6 +82,9 @@ void lib::open(const std::string& filename) {
  *  @param[in] from       Timestamp of the first record.
  *  @param[in] step       Time interval between each record.
  *  @param[in] value_type Type of the metric.
+ *  @param[in] without_cache True to create the file without template, as a
+ *                        rebuild and a merge do.
+ *  @throw exceptions::open if the file can't be created.
  */
 void lib::open(const std::string& filename,
                uint32_t length,
@@ -152,7 +155,8 @@ update_result lib::update(time_t t, const std::string& value) {
 
 /**
  * @brief Read the last update time in the error message RRD gives when it
- * refuses a point.
+ * refuses a point ("illegal attempt to update using time X when last update
+ * time is Y (minimum one second step)").
  *
  * librrd gives whole seconds ("... is 1796151960 (minimum ..."), rrdcached
  * adds a fractional part ("... is 1796151960.000000 (minimum ..."), which is
