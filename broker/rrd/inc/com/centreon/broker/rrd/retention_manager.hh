@@ -194,7 +194,7 @@ class retention_manager {
   uint64_t _summary_points ABSL_GUARDED_BY(_data_m);
   std::chrono::microseconds _summary_duration ABSL_GUARDED_BY(_data_m);
   clock::time_point _next_merge_summary ABSL_GUARDED_BY(_data_m);
-  absl::flat_hash_set<key> _failing ABSL_GUARDED_BY(_data_m);
+  absl::flat_hash_set<key> _failing_keys ABSL_GUARDED_BY(_data_m);
   std::string _last_failure ABSL_GUARDED_BY(_data_m);
   clock::time_point _next_failure_summary ABSL_GUARDED_BY(_data_m);
   bool _was_failing ABSL_GUARDED_BY(_data_m);
@@ -202,8 +202,8 @@ class retention_manager {
   clock::time_point _next_spill ABSL_GUARDED_BY(_data_m);
 
   /// The file being merged (see merge_guard).
-  absl::Mutex _merging_m;
-  std::optional<key> _merging ABSL_GUARDED_BY(_merging_m);
+  absl::Mutex _merging_key_m;
+  std::optional<key> _merging_key ABSL_GUARDED_BY(_merging_key_m);
 
   std::filesystem::path _rrd_path(const key& k) const;
   std::filesystem::path _buffer_path(const key& k) const;
@@ -221,7 +221,7 @@ class retention_manager {
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
   void _post_job() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
   void _run_job() ABSL_LOCKS_EXCLUDED(_data_m);
-  void _merge(job& j) ABSL_LOCKS_EXCLUDED(_data_m, _merging_m);
+  void _merge(job& j) ABSL_LOCKS_EXCLUDED(_data_m, _merging_key_m);
   bool _not_busy() const ABSL_SHARED_LOCKS_REQUIRED(_data_m) { return !_busy; }
   void _summaries(clock::time_point now) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
   void _spill_if_needed() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_data_m);
@@ -282,11 +282,11 @@ class retention_manager {
     retention_manager* const _mgr;
     const key _key;
 
-    bool _file_free() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mgr->_merging_m);
+    bool _file_free() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mgr->_merging_key_m);
 
    public:
     merge_guard(retention_manager* mgr, const key& k)
-        ABSL_EXCLUSIVE_LOCK_FUNCTION(mgr->_merging_m);
+        ABSL_EXCLUSIVE_LOCK_FUNCTION(mgr->_merging_key_m);
     ~merge_guard() noexcept ABSL_UNLOCK_FUNCTION();
     merge_guard(const merge_guard&) = delete;
     merge_guard& operator=(const merge_guard&) = delete;

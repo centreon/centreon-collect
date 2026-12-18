@@ -49,10 +49,10 @@ class stream : public io::stream {
       boost::container::flat_map<uint64_t, uint64_t>;
 
   std::filesystem::path _metrics_path;
-  rebuild_cache _metrics_rebuild;
+  rebuild_cache _metrics_last_rebuilt;
   rebuild_metric_to_index _metrics_to_index_rebuild;
   std::filesystem::path _status_path;
-  rebuild_cache _status_rebuild;
+  rebuild_cache _status_last_rebuilt;
   const bool _write_metrics;
   const bool _write_status;
   T _backend;

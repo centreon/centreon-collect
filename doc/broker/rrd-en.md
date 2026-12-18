@@ -512,7 +512,7 @@ flowchart TD
 
 ### 8.2 Mutual exclusion with writes
 
-A write and a merge of the same file never overlap. The merge sets `_merging` (the identifier being merged) under `_merging_m` when it starts on the pool, not when it is posted. The `merge_guard` of the stream takes `_merging_m` (`absl::Mutex`, `LockWhen`) once the target file is no longer being merged; it keeps the mutex during the whole write, so a merge that starts also waits for the end of the write in progress. `_merging` is annotated `ABSL_GUARDED_BY(_merging_m)` and `merge_guard` is an annotated scoped lock: clang with `-Wthread-safety` checks that `_merging` is never read or written outside the lock.
+A write and a merge of the same file never overlap. The merge sets `_merging_key` (the identifier being merged) under `_merging_key_m` when it starts on the pool, not when it is posted. The `merge_guard` of the stream takes `_merging_key_m` (`absl::Mutex`, `LockWhen`) once the target file is no longer being merged; it keeps the mutex during the whole write, so a merge that starts also waits for the end of the write in progress. `_merging_key` is annotated `ABSL_GUARDED_BY(_merging_key_m)` and `merge_guard` is an annotated scoped lock: clang with `-Wthread-safety` checks that `_merging_key` is never read or written outside the lock.
 
 Without any buffer (`has_buffers()`, atomic counter `_buffer_count`), the stream takes no `merge_guard`: no merge runs, and none can start during the write, since only the stream creates buffers. For the same reason, `route()` answers "direct write" and `written()` does nothing without taking `_data_m`. The usual case, without late point, thus takes no lock of the retention.
 
@@ -520,12 +520,12 @@ Without any buffer (`has_buffers()`, atomic counter `_buffer_count`), the stream
 sequenceDiagram
     participant F as failover thread
     participant P as pool thread
-    participant M as _merging_m
-    P->>M: _merging = k (merge of k)
-    F->>M: merge_guard(k): _merging == k, wait
+    participant M as _merging_key_m
+    P->>M: _merging_key = k (merge of k)
+    F->>M: merge_guard(k): _merging_key == k, wait
     Note over F: the stream is blocked,<br/>the next events stay<br/>in the muxer, unacknowledged
     P->>P: FLUSH, rrd_create --source, fsync, rename
-    P->>M: _merging = empty, Unlock
+    P->>M: _merging_key = empty, Unlock
     M-->>F: wake up (condition of LockWhen evaluated again)
     F->>F: route, write in the merged file
     F->>M: end of the merge_guard
@@ -650,7 +650,7 @@ Possible causes: corrupted RRD file, permissions, full disk, failed rrdcached `F
 | Lock | Guards |
 |---|---|
 | `retention_manager::_data_m` (`absl::Mutex`) | Buffer table, memory counter, `_busy`, `_stopping`, candidates, statistics. Never held during `merge_into_rrd()`; held while a `.prot` is written (budget, stop) and while `take_rebuilt()` reads a `.prot` |
-| `_merging_m` (`absl::Mutex`) | Identifier being merged (`_merging`); held by the `merge_guard` during a whole write of the stream, if a buffer exists |
+| `_merging_key_m` (`absl::Mutex`) | Identifier being merged (`_merging_key`); held by the `merge_guard` during a whole write of the stream, if a buffer exists |
 | `cached::_socket_m` | rrdcached socket, shared by the stream (`UPDATE`) and the merge (`FLUSH`) |
 
 ## 11. Operations

@@ -62,21 +62,21 @@ constexpr uint64_t buffer_overhead = 256;
 retention_manager::merge_guard::merge_guard(retention_manager* mgr,
                                             const key& k)
     : _mgr{mgr}, _key{k} {
-  mgr->_merging_m.LockWhen(absl::Condition(this, &merge_guard::_file_free));
+  mgr->_merging_key_m.LockWhen(absl::Condition(this, &merge_guard::_file_free));
 }
 
 /**
  * @brief Destructor: merges can start again on the file.
  */
 retention_manager::merge_guard::~merge_guard() noexcept {
-  _mgr->_merging_m.unlock();
+  _mgr->_merging_key_m.unlock();
 }
 
 /**
  * @brief Tell if the file of the lock is not being merged.
  */
 bool retention_manager::merge_guard::_file_free() const {
-  return !_mgr->_merging || *_mgr->_merging != _key;
+  return !_mgr->_merging_key || *_mgr->_merging_key != _key;
 }
 
 /**
@@ -213,7 +213,7 @@ std::vector<retention_point> retention_manager::_take_points(buffer& b) {
 void retention_manager::_erase(absl::flat_hash_map<key, buffer>::iterator it) {
   _release_points(it->second);
   _memory -= buffer_overhead;
-  _failing.erase(it->first);
+  _failing_keys.erase(it->first);
   _buffers.erase(it);
   // Release: a stream that reads 0 sees the end of the merge of this buffer.
   _buffer_count.fetch_sub(1, std::memory_order_release);
@@ -903,14 +903,14 @@ void retention_manager::_run_job() {
  */
 void retention_manager::_merge(job& j) {
   {
-    absl::MutexLock lck(_merging_m);
-    _merging = j.k;
+    absl::MutexLock lck(_merging_key_m);
+    _merging_key = j.k;
   }
   // The merge_guards waiting for this file wake up at the unlock: absl::Mutex
   // evaluates their condition again.
   absl::Cleanup unlock = [this] {
-    absl::MutexLock lck(_merging_m);
-    _merging.reset();
+    absl::MutexLock lck(_merging_key_m);
+    _merging_key.reset();
   };
 
   bool alive;
@@ -987,7 +987,7 @@ void retention_manager::_merge(job& j) {
     b.failures = 0;
     b.no_merge_before = clock::time_point();
     b.last_error.clear();
-    _failing.erase(j.k);
+    _failing_keys.erase(j.k);
     if (j.on_disk) {
       _remove_buffer_file(j.k);
       b.on_disk = false;
@@ -1031,15 +1031,17 @@ void retention_manager::_merge(job& j) {
       delay = max_retry_delay;
     b.no_merge_before = _now() + delay;
     b.last_error = error;
-    _failing.insert(j.k);
+    _failing_keys.insert(j.k);
     _last_failure = fmt::format("{}: {}", request.rrd_path.string(), error);
   }
 }
 
 /**
- * @brief Log the summaries: merges done during the last summary_interval
- * (INFO), buffers that can't be merged (ERROR), and the end of the failures.
- * A per buffer line would flood the log during a big backlog or a full disk.
+ * @brief Log the summaries, each at most once per summary_interval (10 min):
+ * merges done (INFO), buffers that can't be merged (ERROR), end of the
+ * failures.
+ *
+ * @param now The current time.
  */
 void retention_manager::_summaries(clock::time_point now) {
   if (now >= _next_merge_summary) {
@@ -1056,10 +1058,10 @@ void retention_manager::_summaries(clock::time_point now) {
     _summary_duration = std::chrono::microseconds(0);
     _next_merge_summary = now + summary_interval;
   }
-  if (!_failing.empty()) {
+  if (!_failing_keys.empty()) {
     if (now >= _next_failure_summary) {
       std::vector<std::string> examples;
-      for (const key& k : _failing) {
+      for (const key& k : _failing_keys) {
         examples.push_back(_rrd_path(k).string());
         if (examples.size() == 10)
           break;
@@ -1067,7 +1069,7 @@ void retention_manager::_summaries(clock::time_point now) {
       SPDLOG_LOGGER_ERROR(_logger,
                           "RRD: {} retention buffers can't be merged into "
                           "their RRD file ({}), last error: {}",
-                          _failing.size(), fmt::join(examples, ", "),
+                          _failing_keys.size(), fmt::join(examples, ", "),
                           _last_failure);
       _next_failure_summary = now + summary_interval;
       _was_failing = true;
@@ -1130,7 +1132,7 @@ void retention_manager::statistics(nlohmann::json& tree) const {
   tree["retention_merged_points"] = _merged_points;
   tree["retention_merge_average_ms"] =
       _merges ? _merge_duration.count() / 1000.0 / _merges : 0.0;
-  tree["retention_failing_buffers"] = _failing.size();
+  tree["retention_failing_buffers"] = _failing_keys.size();
 }
 
 /**

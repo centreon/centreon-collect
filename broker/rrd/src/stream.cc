@@ -338,7 +338,7 @@ void stream<T>::_process_metric(const Metric& m) {
       effective_interval(static_cast<uint32_t>(m.interval())),
       static_cast<uint32_t>(m.rrd_len()), m.value_type()};
   retention_point p{m.time(), m.value()};
-  if (_metrics_rebuild.contains(m.metric_id())) {
+  if (_metrics_last_rebuilt.contains(m.metric_id())) {
     SPDLOG_LOGGER_DEBUG(_logger,
                         "RRD: metric {} is being rebuilt, data at {} postponed",
                         m.metric_id(), m.time());
@@ -369,7 +369,7 @@ void stream<T>::_process_status(const Status& s) {
   // buffer files.
   retention_point p{s.time(), static_cast<double>(std::min<uint32_t>(
                                   static_cast<uint32_t>(s.state()), 3))};
-  if (_status_rebuild.contains(s.index_id())) {
+  if (_status_last_rebuilt.contains(s.index_id())) {
     SPDLOG_LOGGER_DEBUG(_logger,
                         "RRD: status {} is being rebuilt, data at {} postponed",
                         s.index_id(), s.time());
@@ -467,7 +467,7 @@ int stream<T>::write(std::shared_ptr<io::data> const& d) {
           std::static_pointer_cast<storage::remove_graph>(d));
       SPDLOG_LOGGER_DEBUG(_logger, "RRD: remove graph request for {} {}",
                           e->is_index ? "index" : "metric", e->id);
-      (e->is_index ? _status_rebuild : _metrics_rebuild).erase(e->id);
+      (e->is_index ? _status_last_rebuilt : _metrics_last_rebuilt).erase(e->id);
       _remove({e->id, e->is_index});
     } break;
     default:
@@ -522,7 +522,7 @@ void stream<T>::_rebuild(const RebuildMessage& rm) {
       _rebuild_start(rm);
       break;
     case RebuildMessage_State_DATA:
-      if (_metrics_rebuild.empty())
+      if (_metrics_last_rebuilt.empty())
         SPDLOG_LOGGER_ERROR(_logger, "RRD: rebuild empty metric list");
       else {
         SPDLOG_LOGGER_DEBUG(_logger, "RRD: Data to rebuild metrics");
@@ -563,11 +563,11 @@ void stream<T>::_rebuild_start(const RebuildMessage& rm) {
   for (auto& [metric_id, index_id] : rm.metric_to_index_id()) {
     // A metric already rebuilt keeps the points postponed since its first
     // start: they are acknowledged. Only its file goes.
-    bool rebuilding = _metrics_rebuild.contains(metric_id);
-    _metrics_rebuild[metric_id] = 0;
+    bool rebuilding = _metrics_last_rebuilt.contains(metric_id);
+    _metrics_last_rebuilt[metric_id] = 0;
     _remove({metric_id, false}, /*keep_retention=*/rebuilding);
-    if (!_status_rebuild.contains(index_id)) {
-      _status_rebuild[index_id] = 0;
+    if (!_status_last_rebuilt.contains(index_id)) {
+      _status_last_rebuilt[index_id] = 0;
       _metrics_to_index_rebuild[metric_id] = index_id;
       _remove({index_id, true});
     }
@@ -589,16 +589,16 @@ void stream<T>::_rebuild_end(const RebuildMessage& rm) {
                      fmt::join(_keys_of_map(rm.metric_to_index_id()), ","),
                      fmt::join(_values_of_map(rm.metric_to_index_id()), ","));
   for (auto& [metric_id, index_id] : rm.metric_to_index_id()) {
-    auto it = _metrics_rebuild.find(metric_id);
-    if (it != _metrics_rebuild.end()) {
+    auto it = _metrics_last_rebuilt.find(metric_id);
+    if (it != _metrics_last_rebuilt.end()) {
       uint64_t last_rebuilt = it->second;
-      _metrics_rebuild.erase(it);
+      _metrics_last_rebuilt.erase(it);
       _end_rebuild({metric_id, false}, last_rebuilt);
     }
-    it = _status_rebuild.find(index_id);
-    if (it != _status_rebuild.end()) {
+    it = _status_last_rebuilt.find(index_id);
+    if (it != _status_last_rebuilt.end()) {
       uint64_t last_rebuilt = it->second;
-      _status_rebuild.erase(it);
+      _status_last_rebuilt.erase(it);
       _end_rebuild({index_id, true}, last_rebuilt);
     }
     _metrics_to_index_rebuild.erase(metric_id);
@@ -614,12 +614,12 @@ template <typename T>
 void stream<T>::_remove_graphs(const RemoveGraphMessage& rgm) {
   for (uint64_t m : rgm.metric_ids()) {
     SPDLOG_LOGGER_INFO(_logger, "RRD: removing {} file", _path({m, false}));
-    _metrics_rebuild.erase(m);
+    _metrics_last_rebuilt.erase(m);
     _remove({m, false});
   }
   for (uint64_t i : rgm.index_ids()) {
     SPDLOG_LOGGER_INFO(_logger, "RRD: removing {} file", _path({i, true}));
-    _status_rebuild.erase(i);
+    _status_last_rebuilt.erase(i);
     _remove({i, true});
   }
 }
@@ -710,8 +710,8 @@ void stream<T>::_rebuild_data(const RebuildMessage& rm) {
                           path);
       _backend.update(query);
 
-      auto rebuild_it = _metrics_rebuild.find(p.first);
-      if (rebuild_it != _metrics_rebuild.end()) {
+      auto rebuild_it = _metrics_last_rebuilt.find(p.first);
+      if (rebuild_it != _metrics_last_rebuilt.end()) {
         for (auto& pt : p.second.pts()) {
           if (static_cast<uint64_t>(pt.ctime()) > rebuild_it->second)
             rebuild_it->second = pt.ctime();
@@ -760,8 +760,8 @@ void stream<T>::_rebuild_data(const RebuildMessage& rm) {
 
     _backend.update(status_query);
 
-    auto rebuild_it = _status_rebuild.find(by_index_status_values.first);
-    if (rebuild_it != _status_rebuild.end()) {
+    auto rebuild_it = _status_last_rebuilt.find(by_index_status_values.first);
+    if (rebuild_it != _status_last_rebuilt.end()) {
       uint64_t last_time =
           by_index_status_values.second.time_to_state.rbegin()->first;
       if (last_time > rebuild_it->second)
