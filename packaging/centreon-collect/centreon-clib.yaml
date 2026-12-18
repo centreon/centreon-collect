@@ -26,6 +26,8 @@ contents:
 
 overrides:
   rpm:
+    depends:
+      - libstdc++
     conflicts:
       - centreon-clib-devel
     replaces:
@@ -33,6 +35,8 @@ overrides:
     provides:
       - centreon-clib-devel
   deb:
+    depends:
+      - libstdc++6
     conflicts:
       - centreon-clib-dev
     replaces:

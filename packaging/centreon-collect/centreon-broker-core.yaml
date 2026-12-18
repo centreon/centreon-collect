@@ -52,6 +52,8 @@ overrides:
       - centreon-protobuf-lib = ${VERSION}-${RELEASE}${DIST}
       - gnutls >= 3.6.0
       - mariadb-connector-c >= 3.1.10
+      - rrdtool
+      - openssl-libs
     conflicts:
       - centreon-broker-storage
       - centreon-broker-core-devel
@@ -77,6 +79,7 @@ overrides:
       - libssl1.1 | libssl3
       - libmariadb3
       - zlib1g
+      - librrd8t64 | librrd8
     conflicts:
       - centreon-broker-storage
       - centreon-broker-core-dev
