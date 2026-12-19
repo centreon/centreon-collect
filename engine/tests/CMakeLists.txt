@@ -106,6 +106,7 @@ if(WITH_TESTING)
       ${TESTS_DIR}/configuration/applier/applier-pbserviceescalation.cc
       ${TESTS_DIR}/configuration/applier/applier-pbservicegroup.cc
       ${TESTS_DIR}/configuration/applier/applier-pbstate.cc
+      ${TESTS_DIR}/configuration/applier/applier-pbtimeperiod.cc
       ${TESTS_DIR}/configuration/pbcontact.cc
       ${TESTS_DIR}/configuration/pbhost.cc
       ${TESTS_DIR}/configuration/pbservice.cc
@@ -150,28 +151,17 @@ if(WITH_TESTING)
       ${TESTS_DIR}/opentelemetry/otl_converter_test.cc
       ${TESTS_DIR}/opentelemetry/otl_server_test.cc
       ${TESTS_DIR}/opentelemetry/pb_agent_to_engine_test.cc
+      ${TESTS_DIR}/retention/contact.cc
       ${TESTS_DIR}/retention/host.cc
       ${TESTS_DIR}/retention/service.cc
       ${TESTS_DIR}/string/string.cc
       ${TESTS_DIR}/test_engine.cc
-      ${TESTS_DIR}/timeperiod/get_next_valid_time/between_two_years.cc
-      ${TESTS_DIR}/timeperiod/get_next_valid_time/calendar_date.cc
-      ${TESTS_DIR}/timeperiod/get_next_valid_time/dst_backward.cc
-      ${TESTS_DIR}/timeperiod/get_next_valid_time/dst_forward.cc
-      ${TESTS_DIR}/timeperiod/get_next_valid_time/earliest_daterange_first.cc
-      ${TESTS_DIR}/timeperiod/get_next_valid_time/exclusion.cc
       ${TESTS_DIR}/timeperiod/get_next_valid_time/exceptions_test.cc
-      ${TESTS_DIR}/timeperiod/get_next_valid_time/generic_month_date.cc
-      ${TESTS_DIR}/timeperiod/get_next_valid_time/normal_weekday.cc
-      ${TESTS_DIR}/timeperiod/get_next_valid_time/offset_weekday_of_generic_month.cc
-      ${TESTS_DIR}/timeperiod/get_next_valid_time/offset_weekday_of_specific_month.cc
-      ${TESTS_DIR}/timeperiod/get_next_valid_time/precedence.cc
-      ${TESTS_DIR}/timeperiod/get_next_valid_time/skip_interval.cc
-      ${TESTS_DIR}/timeperiod/get_next_valid_time/specific_month_date.cc
       # Headers.
       "${TESTS_DIR}/test_engine.hh"
-      "${TESTS_DIR}/timeperiod/utils.hh")
-  add_library(ut_engine_utils STATIC "${TESTS_DIR}/timeperiod/utils.cc")
+      "${CMAKE_SOURCE_DIR}/common/tests/timeperiods/utils.hh")
+  add_library(ut_engine_utils STATIC
+              "${CMAKE_SOURCE_DIR}/common/tests/timeperiods/utils.cc")
   add_dependencies(ut_engine_utils target_state_proto)
   target_link_libraries(ut_engine_utils PRIVATE dl)
   add_executable(ut_engine ${ut_sources})

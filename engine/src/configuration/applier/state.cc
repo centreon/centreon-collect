@@ -57,6 +57,7 @@
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
+using namespace com::centreon::common::timeperiods;
 using namespace com::centreon::engine::configuration;
 using namespace com::centreon::engine::logging;
 using com::centreon::common::log_v2::log_v2;
@@ -161,7 +162,7 @@ void applier::state::clear() {
   engine::host::hosts_by_id.clear();
   engine::hostdependency::hostdependencies.clear();
   engine::hostescalation::hostescalations.clear();
-  engine::timeperiod::timeperiods.clear();
+  engine::timeperiods.clear();
   engine::comment::comments.clear();
   engine::comment::set_next_comment_id(1llu);
 
@@ -197,7 +198,7 @@ applier::state::~state() noexcept {
   engine::host::hosts_by_id.clear();
   engine::hostdependency::hostdependencies.clear();
   engine::hostescalation::hostescalations.clear();
-  engine::timeperiod::timeperiods.clear();
+  engine::timeperiods.clear();
   engine::comment::comments.clear();
   engine::comment::set_next_comment_id(1llu);
 }
@@ -1440,6 +1441,16 @@ void applier::state::_processing(configuration::State& new_cfg,
         diff_timeperiods, err);
     _resolve<configuration::Timeperiod, applier::timeperiod>(
         pb_config.timeperiods(), err);
+    // The searches assume exclusions without cycle; they can only be checked
+    // once all the timeperiods are resolved. The errors are already counted.
+    try {
+      applier::timeperiod::check_cycles_or_clear_exclusions(err);
+    } catch (const std::exception& e) {
+      if (verify_config)
+        std::cout << e.what() << std::endl;
+      else
+        throw;
+    }
 
     // Apply connectors.
     _apply<configuration::Connector, std::string, applier::connector>(

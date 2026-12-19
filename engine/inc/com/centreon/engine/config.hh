@@ -22,7 +22,7 @@
 
 #include "com/centreon/engine/objects.hh"
 #include "com/centreon/engine/servicegroup.hh"
-#include "com/centreon/engine/timeperiod.hh"
+#include "common/timeperiods/timeperiod.hh"
 
 #ifdef __cplusplus
 extern "C" {

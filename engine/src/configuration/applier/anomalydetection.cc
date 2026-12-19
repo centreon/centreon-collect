@@ -25,6 +25,7 @@
 #include "com/centreon/engine/exceptions/error.hh"
 #include "com/centreon/engine/globals.hh"
 #include "com/centreon/engine/logging/logger.hh"
+#include "common/timeperiods/timezone.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
@@ -405,6 +406,19 @@ void applier::anomalydetection::resolve_object(
 
   // Find host and adjust its counters.
   host_id_map::iterator hst(engine::host::hosts_by_id.find(it->first.first));
+
+  // An unknown timezone is replaced by the local one: say so, unless it is
+  // the one inherited from the host, which is already reported.
+  if (!com::centreon::common::timeperiods::string_to_timezone(obj.timezone()) &&
+      (hst == engine::host::hosts_by_id.end() ||
+       hst->second->get_timezone() != obj.timezone())) {
+    SPDLOG_LOGGER_WARN(
+        config_logger,
+        "Warning: anomalydetection '{}' of host '{}' has an unknown timezone "
+        "'{}', the local timezone is used",
+        obj.service_description(), obj.host_name(), obj.timezone());
+    ++err.config_warnings;
+  }
   if (hst != engine::host::hosts_by_id.end()) {
     hst->second->set_total_services(hst->second->get_total_services() + 1);
     hst->second->set_total_service_check_interval(

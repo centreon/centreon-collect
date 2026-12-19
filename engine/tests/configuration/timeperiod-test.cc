@@ -166,7 +166,7 @@ time_period_comparator::time_period_comparator(
     : _parser(parser) {
   com::centreon::engine::configuration::applier::timeperiod applier;
 
-  com::centreon::engine::timeperiod::timeperiods.clear();
+  engine::timeperiods.clear();
 
   for (const std::string& line : timeperiod_content) {
     {  // name
@@ -457,8 +457,7 @@ time_period_comparator::time_period_comparator(
   }
 
   applier.add_object(parser);
-  _result =
-      com::centreon::engine::timeperiod::timeperiods[parser.timeperiod_name()];
+  _result = engine::timeperiods[parser.timeperiod_name()];
 }
 
 std::ostream& operator<<(std::ostream& s, const set_string& to_dump) {

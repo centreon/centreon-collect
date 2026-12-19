@@ -29,6 +29,7 @@
 using namespace com::centreon;
 using namespace com::centreon::engine;
 using namespace com::centreon::engine::logging;
+using namespace com::centreon::common::timeperiods;
 using namespace com::centreon::engine::string;
 
 hostdependency_mmap hostdependency::hostdependencies;
@@ -281,9 +282,9 @@ void hostdependency::resolve(uint32_t& w [[maybe_unused]], uint32_t& e) {
   // Find the timeperiod.
   if (!_dependency_period.empty()) {
     timeperiod_map::const_iterator it{
-        timeperiod::timeperiods.find(_dependency_period)};
+        engine::timeperiods.find(_dependency_period)};
 
-    if (it == timeperiod::timeperiods.end() || !it->second) {
+    if (it == engine::timeperiods.end() || !it->second) {
       engine_logger(log_verification_error, basic)
           << "Error: Dependency period '" << this->get_dependency_period()
           << "' specified in host dependency for host '" << _dependent_hostname

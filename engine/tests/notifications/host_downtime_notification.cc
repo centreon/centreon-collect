@@ -21,7 +21,6 @@
 
 #include <com/centreon/engine/configuration/applier/timeperiod.hh>
 #include "../test_engine.hh"
-#include "../timeperiod/utils.hh"
 #include "com/centreon/engine/checks/checker.hh"
 #include "com/centreon/engine/commands/commands.hh"
 #include "com/centreon/engine/configuration/applier/contact.hh"
@@ -30,12 +29,14 @@
 #include "com/centreon/engine/configuration/applier/hostescalation.hh"
 #include "com/centreon/engine/exceptions/error.hh"
 #include "com/centreon/engine/hostescalation.hh"
-#include "com/centreon/engine/timeperiod.hh"
 #include "common/engine_conf/timeperiod_helper.hh"
+#include "common/tests/timeperiods/utils.hh"
+#include "common/timeperiods/timeperiod.hh"
 #include "helper.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
+using namespace com::centreon::common::timeperiods;
 using namespace com::centreon::engine::configuration;
 using namespace com::centreon::engine::configuration::applier;
 
@@ -103,7 +104,8 @@ TEST_F(HostDowntimeNotification, SimpleHostDowntime) {
   add_day(friday);
   add_day(saturday);
 
-  std::unique_ptr<engine::timeperiod> tperiod{new engine::timeperiod(tp)};
+  std::unique_ptr<com::centreon::common::timeperiods::timeperiod> tperiod{
+      new com::centreon::common::timeperiods::timeperiod(tp)};
 
   std::unique_ptr<engine::hostescalation> host_escalation{
       new engine::hostescalation("host_name", 0, 1, 1.0, "tperiod", 7, 12345)};
@@ -161,7 +163,8 @@ TEST_F(HostDowntimeNotification,
   add_day(friday);
   add_day(saturday);
 
-  std::unique_ptr<engine::timeperiod> tperiod{new engine::timeperiod(tp)};
+  std::unique_ptr<com::centreon::common::timeperiods::timeperiod> tperiod{
+      new com::centreon::common::timeperiods::timeperiod(tp)};
 
   std::unique_ptr<engine::hostescalation> host_escalation{
       new engine::hostescalation("host_name", 0, 1, 1.0, "tperiod", 7, 12345)};
@@ -271,8 +274,8 @@ TEST_F(HostDowntimeNotification, SimpleHostDowntimeNotifyContactExitingUp) {
 //   */
 //  set_time(43000);
 //  _host->set_notification_interval(2);
-//  std::unique_ptr<engine::timeperiod> tperiod{
-//      new engine::timeperiod("tperiod", "alias")};
+//  std::unique_ptr<com::centreon::common::timeperiods::timeperiod> tperiod{
+//      new com::centreon::common::timeperiods::timeperiod("tperiod", "alias")};
 //  for (uint32_t i = 0; i < tperiod->days.size(); ++i)
 //    tperiod->days[i].emplace_back(0,86400);
 //
@@ -312,8 +315,8 @@ TEST_F(HostDowntimeNotification, SimpleHostDowntimeNotifyContactExitingUp) {
 //   */
 //  set_time(43000);
 //  _host->set_notification_interval(2);
-//  std::unique_ptr<engine::timeperiod> tperiod{
-//      new engine::timeperiod("tperiod", "alias")};
+//  std::unique_ptr<com::centreon::common::timeperiods::timeperiod> tperiod{
+//      new com::centreon::common::timeperiods::timeperiod("tperiod", "alias")};
 //  for (uint32_t i = 0; i < tperiod->days.size(); ++i)
 //    tperiod->days[i].emplace_back(0,86400);
 //

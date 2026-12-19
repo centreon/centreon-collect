@@ -20,6 +20,7 @@
 #include "com/centreon/engine/exceptions/error.hh"
 #include "com/centreon/engine/globals.hh"
 #include "com/centreon/engine/logging/logger.hh"
+#include "common/timeperiods/timezone.hh"
 
 #include "com/centreon/engine/configuration/whitelist.hh"
 
@@ -69,6 +70,9 @@ checkable::checkable(const std::string& name,
       _high_flap_threshold{high_flap_threshold},
       _obsess_over{obsess_over},
       _timezone{timezone},
+      _resolved_timezone{
+          com::centreon::common::timeperiods::string_to_timezone(timezone)
+              .value_or(com::centreon::common::timeperiods::local_timezone())},
       _checks_enabled{checks_enabled},
       _accept_passive_checks{accept_passive_checks},
       _check_freshness{check_freshness},
@@ -283,8 +287,26 @@ const std::string& checkable::get_timezone() const {
   return _timezone;
 }
 
+/**
+ * @brief Set the timezone, and load it once for the time computations.
+ *
+ * @param timezone The timezone as configured (possibly empty or ':'-prefixed).
+ */
 void checkable::set_timezone(const std::string& timezone) {
   _timezone = timezone;
+  _resolved_timezone =
+      com::centreon::common::timeperiods::string_to_timezone(timezone).value_or(
+          com::centreon::common::timeperiods::local_timezone());
+}
+
+/**
+ * @brief The timezone the checkable is evaluated in: the configured one, or
+ * the local timezone when it is empty or cannot be loaded.
+ *
+ * @return The loaded timezone.
+ */
+const absl::TimeZone& checkable::get_resolved_timezone() const {
+  return _resolved_timezone;
 }
 
 uint32_t checkable::get_state_history_index() const {

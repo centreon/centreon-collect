@@ -365,11 +365,6 @@ set(LIBROKER_SOURCES
     ${SRC_DIR}/processing/stat_visitable.cc
     ${SRC_DIR}/stats/center.cc
     ${SRC_DIR}/stats/helper.cc
-    ${SRC_DIR}/time/daterange.cc
-    ${SRC_DIR}/time/timeperiod.cc
-    ${SRC_DIR}/time/timerange.cc
-    ${SRC_DIR}/time/timezone_locker.cc
-    ${SRC_DIR}/time/timezone_manager.cc
   )
 
 # Static libraries.
@@ -386,6 +381,7 @@ target_link_libraries(
   sql
   global_cache
   bbdo_bbdo
+  timeperiods
   pb_broker_lib
   bbdo
   ctncrypto
@@ -586,7 +582,6 @@ if(WITH_TESTING AND NOT ONLY_ROBOT_CMA)
     ${TEST_DIR}/mysql/mysql_tls_probe.cc
     ${TEST_DIR}/processing/acceptor.cc
     ${TEST_DIR}/processing/feeder.cc
-    ${TEST_DIR}/time/timerange.cc
     ${TEST_DIR}/rpc/brokerrpc.cc
     ${TEST_DIR}/bbdo2_to_bbdo3_test.cc
     ${TEST_DIR}/exceptions.cc

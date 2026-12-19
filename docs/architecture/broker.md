@@ -16,7 +16,7 @@ Centreon Broker moves monitoring events. On each poller, `cbmod` runs inside Eng
 | Optional | `broker/simu/` (`WITH_MODULE_SIMU`, on in CI), `broker/generator/` (`90-generator`, off), `broker/tls2/` (`60-tls2`, OpenSSL, off) | Not in packages unless enabled |
 | Watchdog | `broker/watchdog/` (`cbwd`) | Forks the `cbd` instances of `watchdog.json`, restarts them, forwards `SIGHUP` to those with `reload` set |
 | Contracts | `bbdo/*.proto`, `bbdo/events.hh`, legacy event mappings (`broker/neb/src/*.cc`, `bbdo/bam/`, `bbdo/storage/`, `bbdo/bbdo/`); `broker/core/src/broker.proto` | Read by peers of other versions, by retention files, by Lua scripts, by `ccc` and the Robot tests |
-| Shared libraries | `common/log_v2`, `common/src/pool.cc`, `common/grpc`, `common/crypto`, `common/vault`, `common/http`, `common/engine_conf` | Also used by Engine and the CMA: global rules only |
+| Shared libraries | `common/log_v2`, `common/src/pool.cc`, `common/grpc`, `common/crypto`, `common/vault`, `common/http`, `common/engine_conf`, `common/timeperiods` (static, linked by `20-bam`) | Also used by Engine and the CMA: global rules only |
 | Tests | `broker/**/test/`, `broker/test/` (`ut_broker`), `tests/broker/`, `tests/broker-engine/`, `tests/bam/`, `tests/resources/Broker.py` | See [`../testing.md`](../testing.md) |
 | Packaging | `packaging/centreon-collect/centreon-broker*.yaml`, `selinux/centreon-broker/`, `broker/config/*.json.in`, `broker/script/` | |
 
