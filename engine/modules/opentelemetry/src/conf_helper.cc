@@ -18,9 +18,7 @@
 
 #include "conf_helper.hh"
 #include "com/centreon/engine/globals.hh"
-#include "com/centreon/engine/macros/grab_host.hh"
-#include "com/centreon/engine/macros/grab_service.hh"
-#include "com/centreon/engine/macros/process.hh"
+#include "engine/macros/process.hh"
 
 namespace com::centreon::engine::modules::opentelemetry {
 
@@ -56,15 +54,15 @@ static bool allowed_by_white_list(const std::string& cmd_line,
 
 /**
  * @brief build the event handler command line of a service
- * host and service macros are grabbed, then the raw command line of the
- * event handler command is expanded into cmdline
+ * the macros context is set on the service and its host, then the raw command
+ * line of the event handler command is expanded into cmdline
  * the result is rejected if not allowed by the whitelist
  *
  * $SERVICESTATE$, $SERVICESTATETYPE$ and $SERVICEATTEMPT$ are kept as is, the
  * agent resolves them when it runs the event handler
  *
  * @param event_handler_command event handler (command name!arg1!arg2...)
- * @param macros global macros
+ * @param macros macros context of the service
  * @param serv the service concerned by the event handler
  * @param global true for the global service event handler, false for the
  * event handler of the service
@@ -77,7 +75,7 @@ static bool allowed_by_white_list(const std::string& cmd_line,
  */
 static bool _fill_service_event_handler(
     const std::string& event_handler_command,
-    nagios_macros* macros,
+    macro_context& macros,
     service& serv,
     bool global,
     whitelist_cache& whitelist_cache,
@@ -88,7 +86,8 @@ static bool _fill_service_event_handler(
     return false;
   }
   auto cmd =
-      global ? global_service_event_handler_ptr : serv.get_event_handler_ptr();
+      global ? commands::command::find_command(event_handler_command)
+             : serv.get_event_handler_ptr();
 
   if (!cmd) {
     SPDLOG_LOGGER_WARN(
@@ -101,17 +100,14 @@ static bool _fill_service_event_handler(
   }
 
   std::shared_ptr<host> host = serv.get_host_ptr();
-  if (host) {
-    grab_host_macros_r(macros, host.get());
-  }
-  grab_service_macros_r(macros, &serv);
+  macros.set_host(host.get());
+  macros.set_service(&serv);
 
-  macros->kept_macros.insert(
+  macros.kept_macros.insert(
       {"SERVICESTATE", "SERVICESTATETYPE", "SERVICEATTEMPT"});
-  std::string raw_cmdline;
-  get_raw_command_line_r(macros, cmd, event_handler_command, raw_cmdline, 0);
-  process_macros_r(macros, raw_cmdline, cmdline,
-                   STRIP_ILLEGAL_MACRO_CHARS | ESCAPE_MACRO_CHARS);
+  macros.set_arguments(event_handler_command, 0);
+  cmdline = macros::process_macros(macros, cmd->get_command_line(),
+                                   STRIP_ILLEGAL_MACRO_CHARS);
   if (!allowed_by_white_list(cmdline, host ? host->name() : "",
                              whitelist_cache)) {
     SPDLOG_LOGGER_ERROR(
@@ -132,15 +128,15 @@ static bool _fill_service_event_handler(
 
 /**
  * @brief build the event handler command line of an host
- * host macros are grabbed, then the raw command line of the event handler
- * command is expanded into cmdline
+ * the macros context is set on the host, then the raw command line of the
+ * event handler command is expanded into cmdline
  * the result is rejected if not allowed by the whitelist
  *
  * $HOSTSTATE$, $HOSTSTATETYPE$ and $HOSTATTEMPT$ are kept as is, the agent
  * resolves them when it runs the event handler
  *
  * @param event_handler_command event handler (command name!arg1!arg2...)
- * @param macros global macros
+ * @param macros macros context of the host
  * @param host the host concerned by the event handler
  * @param global true for the global host event handler, false for the event
  * handler of the host
@@ -153,7 +149,7 @@ static bool _fill_service_event_handler(
  */
 static bool _fill_host_event_handler(
     const std::string& event_handler_command,
-    nagios_macros* macros,
+    macro_context& macros,
     host& host,
     bool global,
     whitelist_cache& whitelist_cache,
@@ -164,7 +160,8 @@ static bool _fill_host_event_handler(
     return false;
   }
   auto cmd =
-      global ? global_host_event_handler_ptr : host.get_event_handler_ptr();
+      global ? commands::command::find_command(event_handler_command)
+             : host.get_event_handler_ptr();
   if (!cmd) {
     SPDLOG_LOGGER_WARN(
         logger,
@@ -175,12 +172,11 @@ static bool _fill_host_event_handler(
     return false;
   }
 
-  grab_host_macros_r(macros, &host);
-  macros->kept_macros.insert({"HOSTSTATE", "HOSTSTATETYPE", "HOSTATTEMPT"});
-  std::string raw_cmdline;
-  get_raw_command_line_r(macros, cmd, event_handler_command, raw_cmdline, 0);
-  process_macros_r(macros, raw_cmdline, cmdline,
-                   STRIP_ILLEGAL_MACRO_CHARS | ESCAPE_MACRO_CHARS);
+  macros.set_host(&host);
+  macros.kept_macros.insert({"HOSTSTATE", "HOSTSTATETYPE", "HOSTATTEMPT"});
+  macros.set_arguments(event_handler_command, 0);
+  cmdline = macros::process_macros(macros, cmd->get_command_line(),
+                                   STRIP_ILLEGAL_MACRO_CHARS);
   if (!allowed_by_white_list(cmdline, host.name(), whitelist_cache)) {
     SPDLOG_LOGGER_ERROR(
         logger,
@@ -278,10 +274,12 @@ e_get_otel_commands_ret get_otel_commands(
   std::string cmd_line;
   std::string global_event_handler;
   std::string event_handler;
-  nagios_macros* macros(get_global_macros());
 
   // host check use otl?
   if (is_otl_command(hst->get_check_command_ptr())) {
+    // Each object gets its own context: nothing (kept macros, arguments...)
+    // leaks from one object to the next.
+    macro_context macros;
     cmd_line = hst->get_check_command_line(macros);
 
     if (!pb_config.global_host_event_handler().empty()) {
@@ -302,7 +300,6 @@ e_get_otel_commands_ret get_otel_commands(
                                  whitelist_cache, logger, event_handler);
       }
     }
-    clear_volatile_macros_r(macros);
 
     if (allowed_by_white_list(cmd_line, hst->name(), whitelist_cache)) {
       if (handler(hst->check_command(), cmd_line, "", hst->host_id(), 0,
@@ -334,6 +331,7 @@ e_get_otel_commands_ret get_otel_commands(
        ++serv_iter) {
     std::shared_ptr<service> serv = serv_iter->second;
     if (is_otl_command(serv->get_check_command_ptr())) {
+      macro_context macros;
       cmd_line = serv->get_check_command_line(macros);
 
       global_event_handler.clear();
@@ -357,7 +355,6 @@ e_get_otel_commands_ret get_otel_commands(
                                       event_handler);
         }
       }
-      clear_volatile_macros_r(macros);
 
       if (allowed_by_white_list(cmd_line, hst->name(), whitelist_cache)) {
         if (handler(serv->check_command(), cmd_line, serv->name(),

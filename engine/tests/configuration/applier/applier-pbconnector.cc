@@ -21,6 +21,7 @@
 #include "com/centreon/engine/commands/connector.hh"
 #include "com/centreon/engine/configuration/applier/command.hh"
 #include "com/centreon/engine/configuration/applier/connector.hh"
+#include "com/centreon/engine/configuration/applier/state.hh"
 #include "com/centreon/engine/globals.hh"
 #include "common/engine_conf/connector_helper.hh"
 #include "helper.hh"
@@ -89,4 +90,38 @@ TEST_F(ApplierPbConnector, PbRemoveConnector) {
   aply.remove_object(0);
   ASSERT_TRUE(pb_config.connectors().size() == 0);
   ASSERT_TRUE(commands::connector::connectors.size() == 0);
+}
+
+// Given a configuration whose connector line uses a user macro
+// When the configuration is applied, then reloaded with another value of the
+// user macro and another connector line
+// Then the connector line is expanded with the user macros of the
+// configuration being applied.
+TEST_F(ApplierPbConnector, PbConnectorLineWithUserMacro) {
+  configuration::State cfg;
+  cfg.CopyFrom(pb_config);
+  (*cfg.mutable_users())["USER3"] = "/usr/lib/centreon-connector";
+  configuration::Connector* cnn = cfg.add_connectors();
+  configuration::connector_helper cnn_hlp(cnn);
+  cnn->set_connector_name("connector");
+  cnn->set_connector_line("$USER3$/centreon_connector_perl --log-file=a.log");
+
+  configuration::error_cnt err;
+  configuration::applier::state::instance().apply(cfg, err);
+
+  auto found = commands::connector::connectors.find("connector");
+  ASSERT_NE(found, commands::connector::connectors.end());
+  ASSERT_EQ(found->second->get_command_line(),
+            "/usr/lib/centreon-connector/centreon_connector_perl "
+            "--log-file=a.log");
+
+  (*cfg.mutable_users())["USER3"] = "/opt/connector";
+  cfg.mutable_connectors(0)->set_connector_line(
+      "$USER3$/centreon_connector_perl --log-file=b.log");
+  configuration::applier::state::instance().apply(cfg, err);
+
+  found = commands::connector::connectors.find("connector");
+  ASSERT_NE(found, commands::connector::connectors.end());
+  ASSERT_EQ(found->second->get_command_line(),
+            "/opt/connector/centreon_connector_perl --log-file=b.log");
 }

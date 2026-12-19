@@ -36,7 +36,6 @@
 #include "com/centreon/engine/configuration/applier/hostescalation.hh"
 #include "com/centreon/engine/configuration/applier/hostgroup.hh"
 #include "com/centreon/engine/configuration/applier/logging.hh"
-#include "com/centreon/engine/configuration/applier/macros.hh"
 #include "com/centreon/engine/configuration/applier/scheduler.hh"
 #include "com/centreon/engine/configuration/applier/service.hh"
 #include "com/centreon/engine/configuration/applier/servicedependency.hh"
@@ -46,7 +45,9 @@
 #include "com/centreon/engine/configuration/applier/tag.hh"
 #include "com/centreon/engine/configuration/applier/timeperiod.hh"
 #include "com/centreon/engine/configuration/whitelist.hh"
+#include "com/centreon/engine/contact.hh"
 #include "com/centreon/engine/globals.hh"
+#include "com/centreon/engine/notifier.hh"
 #include "com/centreon/engine/logging/broker_sink.hh"
 #include "com/centreon/engine/logging/logger.hh"
 #include "com/centreon/engine/retention/applier/state.hh"
@@ -159,6 +160,7 @@ void applier::state::clear() {
   engine::serviceescalation::serviceescalations.clear();
   engine::host::hosts.clear();
   engine::host::hosts_by_id.clear();
+  ++notifier::contacts_version;
   engine::hostdependency::hostdependencies.clear();
   engine::hostescalation::hostescalations.clear();
   engine::timeperiod::timeperiods.clear();
@@ -166,7 +168,6 @@ void applier::state::clear() {
   engine::comment::set_next_comment_id(1llu);
 
   applier::scheduler::instance().clear();
-  applier::macros::instance().clear();
   applier::globals::instance().clear();
   applier::logging::instance().clear();
 
@@ -195,32 +196,12 @@ applier::state::~state() noexcept {
   engine::serviceescalation::serviceescalations.clear();
   engine::host::hosts.clear();
   engine::host::hosts_by_id.clear();
+  ++notifier::contacts_version;
   engine::hostdependency::hostdependencies.clear();
   engine::hostescalation::hostescalations.clear();
   engine::timeperiod::timeperiods.clear();
   engine::comment::comments.clear();
   engine::comment::set_next_comment_id(1llu);
-}
-
-/**
- *  Return the user macros.
- *
- *  @return  The user macros.
- */
-absl::flat_hash_map<std::string, std::string>& applier::state::user_macros() {
-  return _user_macros;
-}
-
-/**
- *  Find a user macro.
- *
- *  @param[in] key  The key.
- *
- *  @return  Iterator to user macros.
- */
-absl::flat_hash_map<std::string, std::string>::const_iterator
-applier::state::user_macros_find(const std::string_view& key) const {
-  return _user_macros.find(key);
 }
 
 /**
@@ -391,6 +372,8 @@ void applier::state::_apply(const configuration::State& new_cfg,
   pb_config.set_soft_state_dependencies(new_cfg.soft_state_dependencies());
   pb_config.set_state_retention_file(new_cfg.state_retention_file());
   pb_config.set_status_file(new_cfg.status_file());
+  pb_config.set_poller_name(new_cfg.poller_name());
+  pb_config.set_poller_id(new_cfg.poller_id());
   pb_config.set_status_update_interval(new_cfg.status_update_interval());
   pb_config.set_time_change_threshold(new_cfg.time_change_threshold());
   pb_config.set_use_large_installation_tweaks(
@@ -454,77 +437,28 @@ void applier::state::_apply(const configuration::State& new_cfg,
   if (verify_config) {
     events_logger->info("Checking global event handlers...");
   }
-  if (!pb_config.global_host_event_handler().empty()) {
-    // Check the event handler command.
-    std::string temp_command_name(pb_config.global_host_event_handler().substr(
-        0, pb_config.global_host_event_handler().find_first_of('!')));
-    command_map::iterator found{
-        commands::command::commands.find(temp_command_name)};
-    if (found == commands::command::commands.end() || !found->second) {
-      config_logger->error(
-          "Error: Global host event handler command '{}' is not defined "
-          "anywhere!",
-          temp_command_name);
+  /* The command of a specification "name!args" must exist. It is looked up
+   * again when it is run. */
+  auto check_command = [&err](const std::string& spec, std::string_view what) {
+    if (!spec.empty() && !commands::command::find_command(spec)) {
+      config_logger->error("Error: {} '{}' is not defined anywhere!", what,
+                           spec.substr(0, spec.find('!')));
       ++err.config_errors;
-      global_host_event_handler_ptr = nullptr;
-    } else
-      global_host_event_handler_ptr = found->second.get();
-  }
-  if (!pb_config.global_service_event_handler().empty()) {
-    // Check the event handler command.
-    std::string temp_command_name(
-        pb_config.global_service_event_handler().substr(
-            0, pb_config.global_service_event_handler().find_first_of('!')));
-    command_map::iterator found{
-        commands::command::commands.find(temp_command_name)};
-    if (found == commands::command::commands.end() || !found->second) {
-      config_logger->error(
-          "Error: Global service event handler command '{}' is not defined "
-          "anywhere!",
-          temp_command_name);
-      ++err.config_errors;
-      global_service_event_handler_ptr = nullptr;
-    } else
-      global_service_event_handler_ptr = found->second.get();
-  }
+    }
+  };
+  check_command(pb_config.global_host_event_handler(),
+                "Global host event handler command");
+  check_command(pb_config.global_service_event_handler(),
+                "Global service event handler command");
 
   // Check obsessive processor commands...
   if (verify_config) {
     events_logger->info("Checking obsessive compulsive processor commands...");
   }
-  if (!pb_config.ocsp_command().empty()) {
-    std::string temp_command_name(pb_config.ocsp_command().substr(
-        0, pb_config.ocsp_command().find_first_of('!')));
-    command_map::iterator found{
-        commands::command::commands.find(temp_command_name)};
-    if (found == commands::command::commands.end() || !found->second) {
-      engine_logger(log_verification_error, basic)
-          << "Error: Obsessive compulsive service processor command '"
-          << temp_command_name << "' is not defined anywhere!";
-      config_logger->error(
-          "Error: Obsessive compulsive service processor command '{}' is not "
-          "defined anywhere!",
-          temp_command_name);
-      ++err.config_errors;
-      ocsp_command_ptr = nullptr;
-    } else
-      ocsp_command_ptr = found->second.get();
-  }
-  if (!pb_config.ochp_command().empty()) {
-    std::string temp_command_name(pb_config.ochp_command().substr(
-        0, pb_config.ochp_command().find_first_of('!')));
-    command_map::iterator found{
-        commands::command::commands.find(temp_command_name)};
-    if (found == commands::command::commands.end() || !found->second) {
-      config_logger->error(
-          "Error: Obsessive compulsive host processor command '{}' is not "
-          "defined anywhere!",
-          temp_command_name);
-      ++err.config_errors;
-      ochp_command_ptr = nullptr;
-    } else
-      ochp_command_ptr = found->second.get();
-  }
+  check_command(pb_config.ocsp_command(),
+                "Obsessive compulsive service processor command");
+  check_command(pb_config.ochp_command(),
+                "Obsessive compulsive host processor command");
 }
 
 /**
@@ -1412,8 +1346,9 @@ void applier::state::_processing(configuration::State& new_cfg,
     // Apply globals configurations.
     applier::globals::instance().apply(new_cfg);
 
-    // Apply macros configurations.
-    applier::macros::instance().apply(new_cfg);
+    /* The user macros of the resource files ($USERn$...), before the objects:
+     * the connectors expand their command line when they are applied. */
+    *pb_config.mutable_users() = new_cfg.users();
 
     // Timing.
     gettimeofday(tv + 2, nullptr);

@@ -24,8 +24,7 @@
 #include "com/centreon/engine/exceptions/error.hh"
 #include "com/centreon/engine/globals.hh"
 #include "com/centreon/engine/logging/logger.hh"
-#include "com/centreon/engine/macros/misc.hh"
-#include "com/centreon/engine/macros/process.hh"
+#include "engine/macros/process.hh"
 #include "com/centreon/exceptions/msg_fmt.hh"
 
 using namespace com::centreon::engine::configuration;
@@ -42,9 +41,9 @@ void applier::connector::add_object(const configuration::Connector& obj) {
   config_logger->debug("Creating new connector '{}'.", obj.connector_name());
 
   // Expand command line.
-  nagios_macros* macros = get_global_macros();
-  std::string command_line;
-  process_macros_r(macros, obj.connector_line(), command_line, 0);
+  macro_context macros;
+  std::string command_line =
+      macros::process_macros(macros, obj.connector_line(), 0);
 
   // Add connector to the global configuration set.
   auto* cfg_cnn = pb_config.add_connectors();
@@ -96,9 +95,9 @@ void applier::connector::modify_object(
   config_logger->debug("Modifying connector '{}'.", new_obj.connector_name());
 
   // Expand command line.
-  nagios_macros* macros(get_global_macros());
-  std::string command_line;
-  process_macros_r(macros, new_obj.connector_line(), command_line, 0);
+  macro_context macros;
+  std::string command_line =
+      macros::process_macros(macros, new_obj.connector_line(), 0);
 
   boost::trim(command_line);
 

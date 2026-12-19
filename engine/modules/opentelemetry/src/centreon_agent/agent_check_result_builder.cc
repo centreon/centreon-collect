@@ -19,6 +19,7 @@
 #include "otl_check_result_builder.hh"
 
 #include "centreon_agent/agent_check_result_builder.hh"
+#include "com/centreon/engine/common.hh"
 
 using namespace com::centreon::engine::modules::opentelemetry::centreon_agent;
 
