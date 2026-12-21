@@ -55,6 +55,11 @@ on:
       aws_role_arn:
         required: true
         type: string
+      stage_docker:
+        description: "Upload the build output for the docker images"
+        required: false
+        type: boolean
+        default: false
     secrets:
       registry_username:
         required: true
@@ -217,6 +222,34 @@ jobs:
             objcopy --add-gnu-debuglink $file.debug $file
           done
         shell: bash
+
+      - name: Stage docker image files
+        if: ${{ inputs.stage_docker && ! inputs.only_robot_cma }}
+        env:
+          ARCH: ${{ inputs.arch }}
+        run: |
+          case "$ARCH" in
+            amd64) YQ_SHA256=6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9 ;;
+            arm64) YQ_SHA256=69d0349df0e6b6bcedc7261d4672c09169505fbbbce277e4a20dcec8ee7580e9 ;;
+          esac
+          curl -fsSL -o /usr/local/bin/yq "https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_$ARCH"
+          echo "$YQ_SHA256  /usr/local/bin/yq" | sha256sum -c -
+          chmod +x /usr/local/bin/yq
+          .github/scripts/collect-docker-stage.sh collect-docker-stage \
+            packaging/centreon-collect/centreon-{engine,engine-daemon,engine-opentelemetry,clib,protobuf-lib,broker-core,broker,connector-perl,connector-ssh}.yaml
+          # tar keeps the modes
+          tar -C collect-docker-stage -cf collect-docker-stage.tar .
+        shell: bash
+
+      - name: Upload docker image files
+        if: ${{ inputs.stage_docker && ! inputs.only_robot_cma }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: collect-docker-stage-${{ inputs.distrib }}-${{ inputs.arch }}
+          path: collect-docker-stage.tar
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
 
       - name: Generate Mandatory CMA debug files
         if: ${{ inputs.only_robot_cma }}

@@ -1,0 +1,15 @@
+# Image-only apt packages, added to the nfpm depends. One per line, `# reason`.
+ca-certificates                                          # TLS trust store (apt-plugins-stable, plugins)
+python3-minimal                                          # check_plugins.py, check_custom_deps.py
+sudo                                                     # runtime apt-get (sudoers.d/centreon)
+inotify-tools                                            # plugin and custom-deps watchers
+mailutils                                                # notification commands
+msmtp                                                    # SMTP relay (06-mail-config.sh)
+msmtp-mta                                                # sendmail interface for mailutils
+monitoring-plugins-basic                                 # check_* plugins
+libnet-curl-perl                                         # Centreon plugins (apt-plugins-stable)
+libcrypt-openssl-aes-perl                                # Centreon plugins (apt-plugins-stable)
+libssh-session-perl                                      # Centreon plugins (apt-plugins-stable)
+libzmq-constants-perl                                    # Centreon plugins
+centreon-plugin-applications-monitoring-centreon-poller  # poller self-monitoring
+centreon-plugin-notification-email                       # email notifications

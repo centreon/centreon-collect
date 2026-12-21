@@ -356,6 +356,14 @@ jobs:
       is_nightly: ${{ needs.get-environment.outputs.is_nightly }}
       only_robot_cma: false
       aws_role_arn: ${{ needs.get-environment.outputs.aws_ci_role_arn }}
+      # same condition as dockerize-engine
+      stage_docker: ${{
+        matrix.operating_system == 'trixie' &&
+        (
+          needs.get-environment.outputs.is_nightly == 'true' ||
+          contains(needs.get-environment.outputs.labels, 'build-docker-collect') ||
+          needs.get-environment.outputs.stability == 'testing'
+        ) }}
     secrets:
       registry_username: ${{ secrets.HARBOR_CENTREON_PULL_USERNAME }}
       registry_password: ${{ secrets.HARBOR_CENTREON_PULL_TOKEN }}
@@ -480,6 +488,7 @@ jobs:
     with:
       image: centreon-engine
       distrib: trixie
+      from_build_output: true
       major_version: ${{ needs.get-environment.outputs.major_version }}
       minor_version: ${{ needs.get-environment.outputs.minor_version }}
       release: ${{ needs.get-environment.outputs.release }}
@@ -915,6 +924,7 @@ jobs:
             .github/docker/centreon-engine/*
             .github/docker/centreon-broker/*
             .github/scripts/centreon-engine-docker-*
+            .github/scripts/collect-docker-stage.sh
           sha: ${{ github.event.pull_request.head.sha || github.sha }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
