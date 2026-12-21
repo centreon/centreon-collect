@@ -176,13 +176,14 @@ jobs:
       - name: Export digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
+          ARCH: ${{ matrix.arch }}
         run: |
           if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
             echo "::error::No valid digest returned by the build ('$DIGEST')"
             exit 1
           fi
           mkdir -p /tmp/digests
-          touch "/tmp/digests/${DIGEST#sha256:}"
+          echo "$DIGEST" > "/tmp/digests/$ARCH"
         shell: bash
 
       - name: Upload digest
@@ -232,12 +233,16 @@ jobs:
           PUSH_TAG: ${{ needs.prepare.outputs.push_tag }}
         run: |
           set -euo pipefail
-          mapfile -t digests < <(ls /tmp/digests)
-          if [[ ${#digests[@]} -ne 2 ]]; then
-            echo "::error::Expected 2 digests (amd64, arm64) for $IMAGE_BASE, got ${#digests[@]}"
-            exit 1
-          fi
-          docker buildx imagetools create --tag "$IMAGE_BASE:$PUSH_TAG" "${digests[@]/#/$IMAGE_BASE@sha256:}"
+          # Fixed order (amd64 first): the ghcr.io promotion rebuilds the index in this order.
+          sources=()
+          for arch in amd64 arm64; do
+            if [[ ! -f "/tmp/digests/$arch" ]]; then
+              echo "::error::No $arch digest for $IMAGE_BASE"
+              exit 1
+            fi
+            sources+=("$IMAGE_BASE@$(cat "/tmp/digests/$arch")")
+          done
+          docker buildx imagetools create --tag "$IMAGE_BASE:$PUSH_TAG" "${sources[@]}"
           # the registry may not serve a freshly pushed tag right away
           platforms=""
           for delay in 2 5 10 20; do
