@@ -39,6 +39,7 @@ on:
     paths:
       - ".github/workflows/collect.yml"
       - ".github/workflows/robot-test.yml"
+      - ".github/workflows/docker-collect-image.yml"
       - ".version"
       - ".version.centreon-collect"
       - bbdo/**
@@ -455,14 +456,9 @@ jobs:
             "PULP_INTERNAL_REPO_USERNAME=${{ secrets.PULP_INTERNAL_REPO_USERNAME }}"
             "PULP_INTERNAL_REPO_PASSWORD=${{ secrets.PULP_INTERNAL_REPO_PASSWORD }}"
 
-  dockerize-engine-broker:
-    # Depends on robot-test (in addition to package) so this only runs once
-    # robot-test has passed or was skipped (no e2e-relevant changes) — never
-    # after a real failure — instead of racing ahead of it (MON-207531). This
-    # job alone doesn't guarantee the resulting image is validated:
-    # docker-boot-test/docker-config-wiring-test below are what actually gate
-    # version_tag and promote-docker-tag/promote-docker-to-ghcr.
-    needs: [get-environment, changes, package, robot-test]
+  dockerize-engine:
+    # Runs beside robot-test: only promote-docker-tag waits for it.
+    needs: [get-environment, changes, package]
     if: |
       needs.changes.outputs.trigger_packaging == 'true' &&
       needs.get-environment.outputs.skip_workflow == 'false' &&
@@ -473,196 +469,69 @@ jobs:
         contains(needs.get-environment.outputs.labels, 'build-docker-collect') ||
         needs.get-environment.outputs.stability == 'testing'
       ) &&
+      github.event.pull_request.head.repo.fork != true &&
       ! cancelled() &&
       ! contains(needs.*.result, 'failure') &&
       ! contains(needs.*.result, 'cancelled')
-    runs-on: ubuntu-26.04
     permissions:
       contents: read
-      id-token: write
-      attestations: write
-    strategy:
-      fail-fast: false
-      matrix:
-        image: [centreon-engine, centreon-broker]
-        distrib: [trixie]
+    name: dockerize centreon-engine-trixie
+    uses: ./.github/workflows/docker-collect-image.yml
+    with:
+      image: centreon-engine
+      distrib: trixie
+      major_version: ${{ needs.get-environment.outputs.major_version }}
+      minor_version: ${{ needs.get-environment.outputs.minor_version }}
+      release: ${{ needs.get-environment.outputs.release }}
+      is_cloud: ${{ needs.get-environment.outputs.is_cloud }}
+      stability: ${{ needs.get-environment.outputs.stability }}
+    secrets:
+      registry_username: ${{ secrets.HARBOR_CENTREON_PUSH_USERNAME }}
+      registry_password: ${{ secrets.HARBOR_CENTREON_PUSH_TOKEN }}
+      pulp_internal_repo_username: ${{ secrets.PULP_INTERNAL_REPO_USERNAME }}
+      pulp_internal_repo_password: ${{ secrets.PULP_INTERNAL_REPO_PASSWORD }}
 
-    name: dockerize ${{ matrix.image }}-${{ matrix.distrib }}
-
-    # Matrix job outputs come from the last completed matrix leg. Safe here
-    # because compute-tag only depends on the ref/major_version, never on
-    # matrix.image or matrix.distrib, so every leg produces the same tag.
-    outputs:
-      image_tag: ${{ steps.compute-tag.outputs.tag }}
-      additional_tag: ${{ steps.compute-tag.outputs.additional_tag }}
-      version_tag: ${{ steps.compute-tag.outputs.version_tag }}
-      line_tag: ${{ steps.compute-tag.outputs.line_tag }}
-
-    steps:
-      - name: Checkout sources
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Restore amd64 packages
-        id: restore-amd64
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ./*.deb
-          key: ${{ github.run_id }}-${{ github.sha }}-deb-centreon-collect-${{ matrix.distrib }}-amd64-${{ github.head_ref || github.ref_name }}
-
-      - name: Restore arm64 packages
-        id: restore-arm64
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ./*.deb
-          key: ${{ github.run_id }}-${{ github.sha }}-deb-centreon-collect-${{ matrix.distrib }}-arm64-${{ github.head_ref || github.ref_name }}
-
-      - name: Fail if packages cache is missing
-        if: steps.restore-amd64.outputs.cache-hit != 'true' || steps.restore-arm64.outputs.cache-hit != 'true'
-        run: |
-          [[ "${{ steps.restore-amd64.outputs.cache-hit }}" != 'true' ]] && echo "::error::No deb cache for ${{ matrix.distrib }} amd64 — ensure ${{ matrix.distrib }} amd64 is in collect_matrix (get-environment.yml)."
-          [[ "${{ steps.restore-arm64.outputs.cache-hit }}" != 'true' ]] && echo "::error::No deb cache for ${{ matrix.distrib }} arm64 — ensure ${{ matrix.distrib }} arm64 is in collect_matrix (get-environment.yml)."
-          exit 1
-        shell: bash
-
-      - name: Prepare packages directory
-        run: |
-          mkdir -p packages-centreon/amd64 packages-centreon/arm64
-          for deb in centreon-{clib,protobuf-lib,engine,engine-daemon,engine-opentelemetry,broker,broker-core,broker-cbd,connector-perl,connector-ssh}_${{ needs.get-environment.outputs.major_version }}*.deb; do
-            [[ ! -f "$deb" ]] && continue
-            if [[ "$deb" == *_amd64.deb ]]; then
-              mv "$deb" packages-centreon/amd64/
-            elif [[ "$deb" == *_arm64.deb ]]; then
-              mv "$deb" packages-centreon/arm64/
-            fi
-          done
-          ls -lhR packages-centreon/
-        shell: bash
-
-      - name: Login to registry
-        if: ${{ github.event.pull_request.head.repo.fork != true }}
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}
-          username: ${{ secrets.HARBOR_CENTREON_PUSH_USERNAME }}
-          password: ${{ secrets.HARBOR_CENTREON_PUSH_TOKEN }}
-
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Compute Docker tag
-        id: compute-tag
-        env:
-          RAW_REF: ${{ github.head_ref || github.ref_name }}
-          MAJOR_VERSION: ${{ needs.get-environment.outputs.major_version }}
-          MINOR_VERSION: ${{ needs.get-environment.outputs.minor_version }}
-        run: |
-          if [[ "$RAW_REF" == "develop" ]]; then
-            echo "tag=develop-${MAJOR_VERSION}" >> "$GITHUB_OUTPUT"
-            echo "additional_tag=develop" >> "$GITHUB_OUTPUT"
-          elif [[ "$RAW_REF" =~ ^dev-[0-9]+\.[0-9]+\.x$ ]]; then
-            echo "tag=${MAJOR_VERSION}" >> "$GITHUB_OUTPUT"
-            echo "additional_tag=" >> "$GITHUB_OUTPUT"
-          else
-            docker_tag=$(printf '%s' "$RAW_REF" | sed -E 's#[^[:alnum:]_.-]+#-#g; s#^[.-]+##; s#-+#-#g' | cut -c1-128)
-            if [[ -z "$docker_tag" ]]; then
-              echo "::error::Unable to derive a valid Docker tag from ref '$RAW_REF'"
-              exit 1
-            fi
-            echo "tag=${docker_tag}" >> "$GITHUB_OUTPUT"
-            echo "additional_tag=" >> "$GITHUB_OUTPUT"
-          fi
-
-          # On a release/hotfix branch or a testing bundle tag (stability 'testing'), also
-          # tag with the deterministic target version (e.g. 26.10.5). promote-docker-to-ghcr
-          # pulls this exact tag on the eventual stable event — computed the same
-          # way from the same version file, so no release_type reconstruction is
-          # needed to find the candidate to promote.
-          if [[ "$RAW_REF" =~ ^(release|hotfix)-[0-9]+\.[0-9]+-next$ ||
-                "$RAW_REF" =~ ^testing-(cloud|onprem)-(release|hotfix)-[0-9]{8}-[0-9]{2}\.[0-9]{2}-[1-9][0-9]*$ ]]; then
-            echo "version_tag=${MAJOR_VERSION}.${MINOR_VERSION}" >> "$GITHUB_OUTPUT"
-          else
-            echo "version_tag=" >> "$GITHUB_OUTPUT"
-          fi
-
-          # Testing bundle tag: also move the line tag (release-XX.YY-next / hotfix-XX.YY-next),
-          # so the latest validated image of the line is reachable whichever bundle built it.
-          if [[ "$RAW_REF" =~ ^testing-(cloud|onprem)-(release|hotfix)-[0-9]{8}-([0-9]{2}\.[0-9]{2})-[1-9][0-9]*$ ]]; then
-            echo "line_tag=${BASH_REMATCH[2]}-${BASH_REMATCH[3]}-next" >> "$GITHUB_OUTPUT"
-          else
-            echo "line_tag=" >> "$GITHUB_OUTPUT"
-          fi
-        shell: bash
-
-      - name: Compute build date
-        id: build-date
-        run: echo "date=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
-        shell: bash
-
-      - name: Build and push image
-        id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        env:
-          DOCKER_BUILD_CHECKS_ANNOTATIONS: false
-          DOCKER_BUILD_SUMMARY: false
-          DOCKER_BUILD_RECORD_UPLOAD: false
-        with:
-          file: .github/docker/${{ matrix.image }}/${{ matrix.distrib }}/Dockerfile
-          context: .
-          platforms: linux/amd64,linux/arm64
-          build-args: |
-            "VERSION=${{ needs.get-environment.outputs.major_version }}"
-            "IS_CLOUD=${{ needs.get-environment.outputs.is_cloud }}"
-            "STABILITY=${{ needs.get-environment.outputs.stability }}"
-            "BUILD_DATE=${{ steps.build-date.outputs.date }}"
-            "BUILD_VERSION=${{ needs.get-environment.outputs.major_version }}.${{ needs.get-environment.outputs.minor_version }}-${{ needs.get-environment.outputs.release }}"
-            "PACKAGE_SOURCES=centreon-collect ${{ matrix.image }} (Debian ${{ matrix.distrib }})"
-            "GIT_REVISION=${{ github.event.pull_request.head.sha || github.sha }}"
-          pull: true
-          push: ${{ github.event.pull_request.head.repo.fork != true }}
-          # Disabled: BuildKit's own attestation manifests would make this
-          # digest diverge from the ghcr.io one docker-push-to-ghcr.sh
-          # reconstructs later.
-          provenance: false
-          sbom: false
-          # version_tag is deliberately NOT pushed here: it's only applied by
-          # promote-docker-version-tag below, once docker-boot-test/
-          # docker-config-wiring-test have validated this exact image. Pushing
-          # it here (before those tests run) would let promote-docker-to-ghcr
-          # pick up an unvalidated candidate on a later, separate stable run.
-          tags: |
-            ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/${{ matrix.image }}-${{ matrix.distrib }}:${{ steps.compute-tag.outputs.tag }}
-          secrets: |
-            "PULP_INTERNAL_REPO_USERNAME=${{ secrets.PULP_INTERNAL_REPO_USERNAME }}"
-            "PULP_INTERNAL_REPO_PASSWORD=${{ secrets.PULP_INTERNAL_REPO_PASSWORD }}"
-
-      - name: Attest build provenance (deterministic candidate only)
-        # Only for builds with a version_tag (real promotion candidates).
-        # push-to-registry:false since ghcr.io doesn't have this image yet;
-        # discoverable later by digest once promoted.
-        if: steps.compute-tag.outputs.version_tag != ''
-        continue-on-error: true
-        id: attest-build-provenance
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-name: ghcr.io/centreon/${{ matrix.image }}
-          subject-digest: ${{ steps.build.outputs.digest }}
-          push-to-registry: false
-          create-storage-record: false
-
-      - name: Warn if build provenance attestation failed
-        if: steps.attest-build-provenance.outcome == 'failure'
-        run: |
-          echo "::warning::Build provenance attestation failed for ${{ matrix.image }}-${{ matrix.distrib }}. Image build/delivery continues; investigate before relying on provenance verification for this version."
-        shell: bash
+  dockerize-broker:
+    needs: [get-environment, changes, package]
+    if: |
+      needs.changes.outputs.trigger_packaging == 'true' &&
+      needs.get-environment.outputs.skip_workflow == 'false' &&
+      contains(needs.get-environment.outputs.collect_matrix, 'trixie') &&
+      needs.get-environment.outputs.stability != 'stable' &&
+      (
+        needs.get-environment.outputs.is_nightly == 'true' ||
+        contains(needs.get-environment.outputs.labels, 'build-docker-collect') ||
+        needs.get-environment.outputs.stability == 'testing'
+      ) &&
+      github.event.pull_request.head.repo.fork != true &&
+      ! cancelled() &&
+      ! contains(needs.*.result, 'failure') &&
+      ! contains(needs.*.result, 'cancelled')
+    permissions:
+      contents: read
+    name: dockerize centreon-broker-trixie
+    uses: ./.github/workflows/docker-collect-image.yml
+    with:
+      image: centreon-broker
+      distrib: trixie
+      major_version: ${{ needs.get-environment.outputs.major_version }}
+      minor_version: ${{ needs.get-environment.outputs.minor_version }}
+      release: ${{ needs.get-environment.outputs.release }}
+      is_cloud: ${{ needs.get-environment.outputs.is_cloud }}
+      stability: ${{ needs.get-environment.outputs.stability }}
+    secrets:
+      registry_username: ${{ secrets.HARBOR_CENTREON_PUSH_USERNAME }}
+      registry_password: ${{ secrets.HARBOR_CENTREON_PUSH_TOKEN }}
+      pulp_internal_repo_username: ${{ secrets.PULP_INTERNAL_REPO_USERNAME }}
+      pulp_internal_repo_password: ${{ secrets.PULP_INTERNAL_REPO_PASSWORD }}
 
   docker-boot-test:
-    needs: [get-environment, dockerize-engine-broker]
+    needs: [get-environment, dockerize-engine]
     if: |
       ! cancelled() &&
       needs.get-environment.result == 'success' &&
-      needs.dockerize-engine-broker.result == 'success'
-    runs-on: ubuntu-26.04
+      needs.dockerize-engine.result == 'success'
+    runs-on: ${{ matrix.platform == 'linux/arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
     strategy:
       fail-fast: false
       matrix:
@@ -670,7 +539,7 @@ jobs:
         platform: [linux/amd64, linux/arm64]
     name: docker boot test centreon-engine-${{ matrix.distrib }} (${{ matrix.platform }})
     env:
-      ENGINE_IMAGE: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/centreon-engine-${{ matrix.distrib }}:${{ needs.dockerize-engine-broker.outputs.image_tag }}
+      ENGINE_IMAGE: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/centreon-engine-${{ matrix.distrib }}@${{ needs.dockerize-engine.outputs.digest }}
     steps:
       - name: Checkout sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -682,10 +551,6 @@ jobs:
           registry: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}
           username: ${{ secrets.HARBOR_CENTREON_PULL_USERNAME }}
           password: ${{ secrets.HARBOR_CENTREON_PULL_TOKEN }}
-
-      - name: Set up QEMU
-        if: ${{ matrix.platform == 'linux/arm64' }}
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - name: Replace / with - in the platform name
         id: platform-name
@@ -722,11 +587,11 @@ jobs:
           retention-days: 1
 
   docker-config-wiring-test:
-    needs: [get-environment, dockerize-engine-broker]
+    needs: [get-environment, dockerize-engine]
     if: |
       ! cancelled() &&
       needs.get-environment.result == 'success' &&
-      needs.dockerize-engine-broker.result == 'success'
+      needs.dockerize-engine.result == 'success'
     runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
@@ -734,7 +599,7 @@ jobs:
         distrib: [trixie]
     name: docker config/wiring test centreon-engine-${{ matrix.distrib }}
     env:
-      ENGINE_IMAGE: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/centreon-engine-${{ matrix.distrib }}:${{ needs.dockerize-engine-broker.outputs.image_tag }}
+      ENGINE_IMAGE: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/centreon-engine-${{ matrix.distrib }}@${{ needs.dockerize-engine.outputs.digest }}
     steps:
       - name: Checkout sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -818,22 +683,28 @@ jobs:
         shell: bash
 
   docker-trivy-cves:
-    needs: [get-environment, dockerize-engine-broker]
+    needs: [get-environment, dockerize-engine, dockerize-broker]
     if: |
       ! cancelled() &&
       needs.get-environment.result == 'success' &&
-      needs.dockerize-engine-broker.result == 'success'
+      needs.dockerize-engine.result == 'success' &&
+      needs.dockerize-broker.result == 'success'
     runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
         image: [centreon-engine, centreon-broker]
         distrib: [trixie]
+        include:
+          - image: centreon-engine
+            digest: ${{ needs.dockerize-engine.outputs.digest }}
+          - image: centreon-broker
+            digest: ${{ needs.dockerize-broker.outputs.digest }}
     name: docker trivy cves ${{ matrix.image }}-${{ matrix.distrib }}
     permissions:
       contents: read
     env:
-      SCAN_IMAGE: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/${{ matrix.image }}-${{ matrix.distrib }}:${{ needs.dockerize-engine-broker.outputs.image_tag }}
+      SCAN_IMAGE: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/${{ matrix.image }}-${{ matrix.distrib }}@${{ matrix.digest }}
     steps:
       - name: Checkout sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -957,38 +828,56 @@ jobs:
         shell: bash
 
   promote-docker-tag:
-    # Handles both mutually-exclusive cases produced by "Compute Docker tag":
-    # the develop floating tag (additional_tag) and the deterministic
-    # release/hotfix version tag (version_tag), plus the testing line tag
-    # (line_tag, set with version_tag) — one job, one mechanism,
-    # instead of two near-identical jobs. Only reached after
-    # docker-boot-test/docker-config-wiring-test have both passed for this
-    # exact image — promote-docker-to-ghcr looks up version_tag on the
-    # eventual stable release (a separate, later run), so it must never point
-    # at an image whose own container e2e tests failed.
+    # Applies validated tags by digest, no rebuild. Explicit result checks: a skipped robot-test
+    # never moves a tag. Engine and broker are promoted together: cbmod needs the same broker-core.
     needs:
       [
         get-environment,
-        dockerize-engine-broker,
+        robot-test,
+        dockerize-engine,
+        dockerize-broker,
         docker-boot-test,
         docker-config-wiring-test,
         docker-trivy-cves,
       ]
     if: |
       ! cancelled() &&
-      ! contains(needs.*.result, 'failure') &&
-      ! contains(needs.*.result, 'cancelled') &&
-      (needs.dockerize-engine-broker.outputs.additional_tag != '' || needs.dockerize-engine-broker.outputs.version_tag != '')
+      needs.get-environment.result == 'success' &&
+      needs.robot-test.result == 'success' &&
+      needs.dockerize-engine.result == 'success' &&
+      needs.dockerize-broker.result == 'success' &&
+      needs.docker-boot-test.result == 'success' &&
+      needs.docker-config-wiring-test.result == 'success' &&
+      needs.docker-trivy-cves.result == 'success' &&
+      (needs.dockerize-engine.outputs.candidate == 'true' ||
+       needs.dockerize-engine.outputs.additional_tag != '' ||
+       needs.dockerize-engine.outputs.version_tag != '')
     runs-on: ubuntu-26.04
     permissions:
       contents: read
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
         image: [centreon-engine, centreon-broker]
         distrib: [trixie]
+        include:
+          - image: centreon-engine
+            digest: ${{ needs.dockerize-engine.outputs.digest }}
+          - image: centreon-broker
+            digest: ${{ needs.dockerize-broker.outputs.digest }}
     name: promote ${{ matrix.image }}-${{ matrix.distrib }} validated tag
+    # The tags depend on the ref only: both images have the same, read from dockerize-engine.
+    env:
+      IMAGE_TAG: ${{ needs.dockerize-engine.outputs.image_tag }}
+      VERSION_TAG: ${{ needs.dockerize-engine.outputs.version_tag }}
     steps:
+      - name: Checkout sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/actions
+
       - name: Login to registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -998,18 +887,53 @@ jobs:
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Promote validated tag (manifest retag, no rebuild)
-        env:
-          IMAGE_BASE: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/${{ matrix.image }}-${{ matrix.distrib }}
-          SOURCE_TAG: ${{ needs.dockerize-engine-broker.outputs.image_tag }}
-          TARGET_TAGS: ${{ needs.dockerize-engine-broker.outputs.additional_tag }} ${{ needs.dockerize-engine-broker.outputs.version_tag }} ${{ needs.dockerize-engine-broker.outputs.line_tag }}
+      - name: Promote validated tags (retag by digest, no rebuild)
+        id: promote
+        uses: ./.github/actions/promote-docker-candidate
+        with:
+          image: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/${{ matrix.image }}-${{ matrix.distrib }}
+          digest: ${{ matrix.digest }}
+          tags: |
+            ${{ needs.dockerize-engine.outputs.candidate == 'true' && needs.dockerize-engine.outputs.image_tag || '' }}
+            ${{ needs.dockerize-engine.outputs.additional_tag }}
+            ${{ needs.dockerize-engine.outputs.version_tag }}
+            ${{ needs.dockerize-engine.outputs.line_tag }}
+          guard_ref: ${{ needs.dockerize-engine.outputs.guard_ref }}
+          guard_paths: |
+            .version
+            .version.centreon-collect
+            bbdo/*
+            broker/*
+            clib/*
+            common/*
+            connectors/*
+            engine/*
+            packaging/centreon-collect/*
+            CMakeLists.txt
+            CMakePresets.json
+            vcpkg.json
+            .github/docker/centreon-engine/*
+            .github/docker/centreon-broker/*
+            .github/scripts/centreon-engine-docker-*
+          sha: ${{ github.event.pull_request.head.sha || github.sha }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Attest build provenance (deterministic candidate only)
+        # Only for promoted version_tag builds; ghcr.io does not have the image yet.
+        if: steps.promote.outputs.promoted == 'true' && env.VERSION_TAG != ''
+        continue-on-error: true
+        id: attest-build-provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/centreon/${{ matrix.image }}
+          subject-digest: ${{ matrix.digest }}
+          push-to-registry: false
+          create-storage-record: false
+
+      - name: Warn if build provenance attestation failed
+        if: steps.attest-build-provenance.outcome == 'failure'
         run: |
-          read -r -a tags <<< "$TARGET_TAGS"
-          args=()
-          for tag in "${tags[@]}"; do
-            args+=(--tag "$IMAGE_BASE:$tag")
-          done
-          docker buildx imagetools create "${args[@]}" "$IMAGE_BASE:$SOURCE_TAG"
+          echo "::warning::Build provenance attestation failed for ${{ matrix.image }}-${{ matrix.distrib }}. Image build/delivery continues; investigate before relying on provenance verification for this version."
         shell: bash
 
       # Read by release-bundle-status: the bundle records the image the stable promotion will copy.
@@ -1017,20 +941,18 @@ jobs:
       - name: Record the validated image for the bundle status
         id: record-image
         continue-on-error: true
-        if: startsWith(github.ref, 'refs/tags/testing-') && needs.dockerize-engine-broker.outputs.version_tag != ''
+        if: startsWith(github.ref, 'refs/tags/testing-') && env.VERSION_TAG != ''
         env:
           IMAGE_BASE: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/${{ matrix.image }}-${{ matrix.distrib }}
           IMAGE_NAME: ${{ matrix.image }}-${{ matrix.distrib }}
-          IMAGE_TAG: ${{ needs.dockerize-engine-broker.outputs.image_tag }}
-          VERSION_TAG: ${{ needs.dockerize-engine-broker.outputs.version_tag }}
+          DIGEST: ${{ matrix.digest }}
         run: |
-          digest=$(docker buildx imagetools inspect "$IMAGE_BASE:$IMAGE_TAG" --format '{{json .Manifest}}' | jq -r '.digest // ""')
-          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+          if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
             echo "::error::No index digest for $IMAGE_BASE:$IMAGE_TAG"
             exit 1
           fi
           jq -n --arg name "$IMAGE_NAME" --arg version "$VERSION_TAG" --arg tag "$IMAGE_TAG" \
-            --arg digest "$digest" --arg repository "$IMAGE_BASE" \
+            --arg digest "$DIGEST" --arg repository "$IMAGE_BASE" \
             '{name: $name, version: $version, tag: $tag, digest: $digest, repository: $repository}' \
             > docker-image-manifest.json
           cat docker-image-manifest.json
@@ -1045,6 +967,69 @@ jobs:
           path: docker-image-manifest.json
           retention-days: 7
           overwrite: true
+
+  cleanup-docker-candidate:
+    # Deletes only the ci-* tag (deleting the artifact would drop the validated tags too). Best effort.
+    needs:
+      [
+        dockerize-engine,
+        dockerize-broker,
+        docker-boot-test,
+        docker-config-wiring-test,
+        docker-trivy-cves,
+        promote-docker-tag,
+      ]
+    if: |
+      always() &&
+      ((needs.dockerize-engine.result == 'success' && startsWith(needs.dockerize-engine.outputs.push_tag, 'ci-')) ||
+       (needs.dockerize-broker.result == 'success' && startsWith(needs.dockerize-broker.outputs.push_tag, 'ci-')))
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [centreon-engine, centreon-broker]
+        distrib: [trixie]
+        include:
+          - image: centreon-engine
+            result: ${{ needs.dockerize-engine.result }}
+            push_tag: ${{ needs.dockerize-engine.outputs.push_tag }}
+            digest: ${{ needs.dockerize-engine.outputs.digest }}
+          - image: centreon-broker
+            result: ${{ needs.dockerize-broker.result }}
+            push_tag: ${{ needs.dockerize-broker.outputs.push_tag }}
+            digest: ${{ needs.dockerize-broker.outputs.digest }}
+    name: cleanup ${{ matrix.image }}-${{ matrix.distrib }} candidate tag
+    steps:
+      - name: Checkout sources
+        if: matrix.result == 'success' && startsWith(matrix.push_tag, 'ci-')
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/actions
+
+      - name: Delete the candidate tag on Harbor
+        id: delete-tag
+        if: matrix.result == 'success' && startsWith(matrix.push_tag, 'ci-')
+        continue-on-error: true
+        uses: ./.github/actions/delete-harbor-tag
+        with:
+          registry_url: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}
+          username: ${{ secrets.HARBOR_CENTREON_PUSH_USERNAME }}
+          password: ${{ secrets.HARBOR_CENTREON_PUSH_TOKEN }}
+          image_name: ${{ matrix.image }}-${{ matrix.distrib }}
+          tag: ${{ matrix.push_tag }}
+          digest: ${{ matrix.digest }}
+
+      - name: Warn if the candidate tag was not deleted
+        if: steps.delete-tag.outcome == 'failure'
+        env:
+          IMAGE_NAME: ${{ matrix.image }}-${{ matrix.distrib }}
+          CANDIDATE_TAG: ${{ matrix.push_tag }}
+        run: |
+          echo "::warning::The candidate tag $IMAGE_NAME:$CANDIDATE_TAG could not be deleted from Harbor (check that the robot account may delete tags). It stays until removed by hand or by a retention rule."
+        shell: bash
 
   promote-docker-to-ghcr:
     needs: [get-environment]
@@ -1091,8 +1076,8 @@ jobs:
 
       - name: Promote to ghcr.io stable (best-effort, non-blocking)
         # Fails hard if no Harbor candidate is found under the deterministic
-        # version_tag from dockerize-engine-broker (only produced after
-        # robot-test passed) or if the ghcr.io push itself fails —
+        # version_tag applied by promote-docker-tag (only after robot-test
+        # and the docker tests passed) or if the ghcr.io push itself fails —
         # continue-on-error swallows that into a warning below, mirroring how
         # the shared promote-to-stable action is called. Deliberately no fallback to the
         # legacy release_type-based tag: that tag is written at build time,
@@ -1422,7 +1407,7 @@ jobs:
     runs-on: ubuntu-26.04
     # Every job restoring the run-scoped package caches must be listed here:
     # clear them only once all are done; a failed one keeps them so a rerun works.
-    needs: [get-environment, robot-test, dockerize, dockerize-engine-broker, deliver-rpm-pulp, deliver-deb-pulp]
+    needs: [get-environment, robot-test, dockerize, dockerize-engine, dockerize-broker, deliver-rpm-pulp, deliver-deb-pulp]
     env:
       GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
     if: |

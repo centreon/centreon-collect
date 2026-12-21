@@ -1,0 +1,267 @@
+name: docker-collect-image
+
+# Builds one centreon-collect image from the .deb of this run: one native leg per arch,
+# pushed by digest, then one index tagged with the candidate (ci-*) or feature tag.
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: "Image name without distrib (centreon-engine, centreon-broker)"
+        required: true
+        type: string
+      distrib:
+        description: "Distrib of the image and of its .deb (trixie)"
+        required: true
+        type: string
+      major_version:
+        required: true
+        type: string
+      minor_version:
+        required: true
+        type: string
+      release:
+        required: true
+        type: string
+      is_cloud:
+        required: true
+        type: string
+      stability:
+        required: true
+        type: string
+    secrets:
+      registry_username:
+        required: true
+      registry_password:
+        required: true
+      pulp_internal_repo_username:
+        required: true
+      pulp_internal_repo_password:
+        required: true
+    outputs:
+      digest:
+        description: "Index digest of the candidate"
+        value: ${{ jobs.merge.outputs.digest }}
+      image_tag:
+        value: ${{ jobs.merge.outputs.image_tag }}
+      push_tag:
+        value: ${{ jobs.merge.outputs.push_tag }}
+      candidate:
+        value: ${{ jobs.merge.outputs.candidate }}
+      guard_ref:
+        value: ${{ jobs.merge.outputs.guard_ref }}
+      additional_tag:
+        value: ${{ jobs.merge.outputs.additional_tag }}
+      version_tag:
+        value: ${{ jobs.merge.outputs.version_tag }}
+      line_tag:
+        value: ${{ jobs.merge.outputs.line_tag }}
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-26.04
+    name: prepare ${{ inputs.image }}-${{ inputs.distrib }}
+    outputs:
+      tag: ${{ steps.compute-tag.outputs.tag }}
+      push_tag: ${{ steps.compute-tag.outputs.push_tag }}
+      candidate: ${{ steps.compute-tag.outputs.candidate }}
+      guard_ref: ${{ steps.compute-tag.outputs.guard_ref }}
+      additional_tag: ${{ steps.compute-tag.outputs.additional_tag }}
+      version_tag: ${{ steps.compute-tag.outputs.version_tag }}
+      line_tag: ${{ steps.compute-tag.outputs.line_tag }}
+      build_date: ${{ steps.build-date.outputs.date }}
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/actions
+
+      - name: Compute Docker tag
+        id: compute-tag
+        uses: ./.github/actions/compute-docker-candidate-tag
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+          ref_type: ${{ github.ref_type }}
+          major_version: ${{ inputs.major_version }}
+          minor_version: ${{ inputs.minor_version }}
+
+      # Computed once so both arch legs carry the same build date label.
+      - name: Compute build date
+        id: build-date
+        run: echo "date=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+  build:
+    needs: [prepare]
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    name: build ${{ inputs.image }}-${{ inputs.distrib }} ${{ matrix.arch }}
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Restore packages
+        id: restore-packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ./*.deb
+          key: ${{ github.run_id }}-${{ github.sha }}-deb-centreon-collect-${{ inputs.distrib }}-${{ matrix.arch }}-${{ github.head_ref || github.ref_name }}
+
+      - name: Fail if packages cache is missing
+        if: steps.restore-packages.outputs.cache-hit != 'true'
+        env:
+          DISTRIB: ${{ inputs.distrib }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          echo "::error::No deb cache for $DISTRIB $ARCH: ensure $DISTRIB $ARCH is in collect_matrix (get-environment.yml)."
+          exit 1
+        shell: bash
+
+      - name: Prepare packages directory
+        env:
+          ARCH: ${{ matrix.arch }}
+          MAJOR_VERSION: ${{ inputs.major_version }}
+        run: |
+          mkdir -p "packages-centreon/$ARCH"
+          for deb in centreon-{clib,protobuf-lib,engine,engine-daemon,engine-opentelemetry,broker,broker-core,broker-cbd,connector-perl,connector-ssh}_"$MAJOR_VERSION"*_"$ARCH".deb; do
+            [[ -f "$deb" ]] && mv "$deb" "packages-centreon/$ARCH/"
+          done
+          ls -lhR packages-centreon/
+        shell: bash
+
+      - name: Login to registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}
+          username: ${{ secrets.registry_username }}
+          password: ${{ secrets.registry_password }}
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build and push image by digest
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_CHECKS_ANNOTATIONS: false
+          DOCKER_BUILD_SUMMARY: false
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          file: .github/docker/${{ inputs.image }}/${{ inputs.distrib }}/Dockerfile
+          context: .
+          # The runner arch: native build, no emulation.
+          platforms: linux/${{ matrix.arch }}
+          build-args: |
+            "VERSION=${{ inputs.major_version }}"
+            "IS_CLOUD=${{ inputs.is_cloud }}"
+            "STABILITY=${{ inputs.stability }}"
+            "BUILD_DATE=${{ needs.prepare.outputs.build_date }}"
+            "BUILD_VERSION=${{ inputs.major_version }}.${{ inputs.minor_version }}-${{ inputs.release }}"
+            "PACKAGE_SOURCES=centreon-collect ${{ inputs.image }} (Debian ${{ inputs.distrib }})"
+            "GIT_REVISION=${{ github.event.pull_request.head.sha || github.sha }}"
+          pull: true
+          # The merge job tags the index of both arch digests.
+          outputs: type=image,name=${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/${{ inputs.image }}-${{ inputs.distrib }},push-by-digest=true,name-canonical=true,push=true
+          # Disabled: attestation manifests change the digest checked by resolve-docker-candidate.
+          provenance: false
+          sbom: false
+          secrets: |
+            "PULP_INTERNAL_REPO_USERNAME=${{ secrets.pulp_internal_repo_username }}"
+            "PULP_INTERNAL_REPO_PASSWORD=${{ secrets.pulp_internal_repo_password }}"
+
+      - name: Export digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::No valid digest returned by the build ('$DIGEST')"
+            exit 1
+          fi
+          mkdir -p /tmp/digests
+          echo "$DIGEST" > "/tmp/digests/$ARCH"
+        shell: bash
+
+      - name: Upload digest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ inputs.image }}-${{ inputs.distrib }}-${{ matrix.arch }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+          # A re-run of a failed leg uploads again under the same name.
+          overwrite: true
+
+  merge:
+    needs: [prepare, build]
+    runs-on: ubuntu-26.04
+    name: merge ${{ inputs.image }}-${{ inputs.distrib }}
+    outputs:
+      digest: ${{ steps.merge.outputs.digest }}
+      image_tag: ${{ needs.prepare.outputs.tag }}
+      push_tag: ${{ needs.prepare.outputs.push_tag }}
+      candidate: ${{ needs.prepare.outputs.candidate }}
+      guard_ref: ${{ needs.prepare.outputs.guard_ref }}
+      additional_tag: ${{ needs.prepare.outputs.additional_tag }}
+      version_tag: ${{ needs.prepare.outputs.version_tag }}
+      line_tag: ${{ needs.prepare.outputs.line_tag }}
+    steps:
+      - name: Download digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: /tmp/digests
+          pattern: digest-${{ inputs.image }}-${{ inputs.distrib }}-*
+          merge-multiple: true
+
+      - name: Login to registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}
+          username: ${{ secrets.registry_username }}
+          password: ${{ secrets.registry_password }}
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Create the index
+        id: merge
+        env:
+          IMAGE_BASE: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/${{ inputs.image }}-${{ inputs.distrib }}
+          PUSH_TAG: ${{ needs.prepare.outputs.push_tag }}
+        run: |
+          set -euo pipefail
+          # Fixed order (amd64 first): the ghcr.io promotion rebuilds the index in this order.
+          sources=()
+          for arch in amd64 arm64; do
+            if [[ ! -f "/tmp/digests/$arch" ]]; then
+              echo "::error::No $arch digest for $IMAGE_BASE"
+              exit 1
+            fi
+            sources+=("$IMAGE_BASE@$(cat "/tmp/digests/$arch")")
+          done
+          docker buildx imagetools create --tag "$IMAGE_BASE:$PUSH_TAG" "${sources[@]}"
+          # the registry may not serve a freshly pushed tag right away
+          platforms=""
+          for delay in 2 5 10 20; do
+            if raw=$(docker buildx imagetools inspect --raw "$IMAGE_BASE:$PUSH_TAG"); then
+              platforms=$(jq -r '[.manifests[].platform | "\(.os)/\(.architecture)"] | sort | join(",")' <<< "$raw")
+              break
+            fi
+            echo "$IMAGE_BASE:$PUSH_TAG not visible yet, retrying in ${delay}s"
+            sleep "$delay"
+          done
+          if [[ "$platforms" != "linux/amd64,linux/arm64" ]]; then
+            echo "::error::$IMAGE_BASE:$PUSH_TAG has platforms ${platforms:-<not found>} instead of linux/amd64,linux/arm64"
+            exit 1
+          fi
+          digest=$(docker buildx imagetools inspect "$IMAGE_BASE:$PUSH_TAG" --format '{{json .Manifest}}' | jq -r '.digest // ""')
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::No valid index digest for $IMAGE_BASE:$PUSH_TAG ('$digest')"
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "::notice::$IMAGE_BASE:$PUSH_TAG candidate digest: $digest"
+        shell: bash
