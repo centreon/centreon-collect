@@ -86,6 +86,9 @@ for yaml in "$@"; do
     | [.type // "file", .src // "-", .dst, .file_info.mode // "-", .file_info.owner // "-", .file_info.group // "-"]' "$yaml")
 done
 
+# Directories inherit setgid from a setgid parent, and a numeric chmod keeps it.
+find "$rootfs" -type d -exec chmod u-s,g-s {} +
+
 sort -k3 -o "$manifest" "$manifest"
 dups="$(awk '{print $3}' "$manifest" | uniq -d)"
 if [[ -n "$dups" ]]; then
