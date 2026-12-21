@@ -62,6 +62,7 @@ on:
       - tests/**
       - .github/docker/centreon-engine/**
       - .github/docker/centreon-broker/**
+      - .github/scripts/collect-docker-stage.sh
   push:
     branches:
       - develop
@@ -172,6 +173,7 @@ jobs:
         "selinux/centreon-engine/**"
         ".github/docker/centreon-engine/**"
         ".github/docker/centreon-broker/**"
+        ".github/scripts/collect-docker-stage.sh"
         "!**/test/**"
         "!**/tests/**"
         "!agent/test/**"

@@ -137,7 +137,8 @@ chown centreon-engine:centreon-engine /etc/msmtprc
 chmod 600 /etc/msmtprc
 EOF
 
-COPY --chown=centreon-engine:centreon-engine <<EOF /etc/centreon-engine/engine-context.json
+# Mode of the package postinstall: it holds the app secret and salt.
+COPY --chown=centreon-engine:centreon-engine --chmod=660 <<EOF /etc/centreon-engine/engine-context.json
 {"app_secret":"","salt":""}
 EOF
 
