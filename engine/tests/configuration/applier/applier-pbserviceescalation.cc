@@ -29,6 +29,7 @@
 #include "common/engine_conf/host_helper.hh"
 #include "common/engine_conf/service_helper.hh"
 #include "common/engine_conf/serviceescalation_helper.hh"
+#include "com/centreon/engine/host.hh"
 #include "helper.hh"
 
 using namespace com::centreon;

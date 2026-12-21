@@ -20,6 +20,7 @@
 #include "com/centreon/engine/downtimes/host_downtime.hh"
 #include "com/centreon/engine/downtimes/service_downtime.hh"
 #include "com/centreon/engine/globals.hh"
+#include "com/centreon/engine/host.hh"
 
 using namespace com::centreon::engine;
 using namespace com::centreon::engine::retention;

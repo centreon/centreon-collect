@@ -51,11 +51,13 @@ namespace po = boost::program_options;
 #include "com/centreon/engine/broker.hh"
 #include "com/centreon/engine/broker/loader.hh"
 #include "com/centreon/engine/checks/checker.hh"
+#include "com/centreon/engine/command_manager.hh"
 #include "com/centreon/engine/commands/connector.hh"
 #include "com/centreon/engine/config.hh"
 #include "com/centreon/engine/configuration/applier/logging.hh"
 #include "com/centreon/engine/configuration/applier/state.hh"
 #include "com/centreon/engine/configuration/extended_conf.hh"
+#include "com/centreon/engine/contact.hh"
 #include "com/centreon/engine/diagnostic.hh"
 #include "com/centreon/engine/downtimes/downtime_manager.hh"
 #include "com/centreon/engine/enginerpc.hh"
@@ -64,7 +66,6 @@ namespace po = boost::program_options;
 #include "com/centreon/engine/logging.hh"
 #include "com/centreon/engine/logging/broker.hh"
 #include "com/centreon/engine/logging/logger.hh"
-#include "com/centreon/engine/macros/misc.hh"
 #include "com/centreon/engine/nebmods.hh"
 #include "com/centreon/engine/retention/dump.hh"
 #include "com/centreon/engine/retention/parser.hh"
@@ -155,9 +156,6 @@ int main(int argc, char* argv[]) {
   // OpenSSL thread-local cleanup when the atexit handlers run (double free).
   // It must be the first OpenSSL initialization of the process.
   OPENSSL_init_crypto(OPENSSL_INIT_NO_ATEXIT, nullptr);
-
-  // Get global macros.
-  nagios_macros* mac(get_global_macros());
 
   // Load singletons and global variable.
   log_v2::load("centengine");
@@ -464,11 +462,10 @@ int main(int argc, char* argv[]) {
             }
           }
 
-          // Get program (re)start time and save as macro. Needs to be
+          // Get program (re)start time. Needs to be
           // done after we read config files, as user may have overridden
           // timezone offset.
           program_start = std::time(nullptr);
-          mac->x[MACRO_PROCESSSTARTTIME] = std::to_string(program_start);
 
           // Handle signals (interrupts).
           setup_sighandler();
@@ -520,9 +517,8 @@ int main(int argc, char* argv[]) {
           // if neb has not started g_io_context we do it here
           com::centreon::common::pool::set_pool_size(1);
 
-          // Get event start time and save as macro.
+          // Get event start time.
           event_start = time(NULL);
-          mac->x[MACRO_EVENTSTARTTIME] = std::to_string(event_start);
 
           engine_logger(logging::log_info_message, logging::basic)
               << "Event loop start at " << string::ctime(event_start);

@@ -19,6 +19,13 @@
 
 #include "test_engine.hh"
 
+#include <absl/strings/match.h>
+#include <spdlog/sinks/callback_sink.h>
+
+#include <algorithm>
+
+#include "com/centreon/engine/globals.hh"
+
 using namespace com::centreon::engine;
 using namespace com::centreon::engine::downtimes;
 
@@ -204,7 +211,8 @@ configuration::Host TestEngine::new_pb_configuration_host(
   hst.set_address("127.0.0.1");
   hst.set_host_id(hst_id);
   hst_hlp.set_default_values();
-  fill_string_group(hst.mutable_contacts(), contacts);
+  if (!contacts.empty())
+    fill_string_group(hst.mutable_contacts(), contacts);
 
   configuration::Command cmd;
   configuration::command_helper cmd_hlp(&cmd);
@@ -233,7 +241,8 @@ void TestEngine::fill_pb_configuration_host(configuration::host_helper* hst_hlp,
   hst->set_host_name(hostname);
   hst->set_address("127.0.0.1");
   hst->set_host_id(hst_id);
-  fill_string_group(hst->mutable_contacts(), contacts);
+  if (!contacts.empty())
+    fill_string_group(hst->mutable_contacts(), contacts);
 
   configuration::Command cmd;
   configuration::command_helper cmd_hlp(&cmd);
@@ -281,7 +290,8 @@ configuration::Service TestEngine::new_pb_configuration_service(
   else
     svc.set_host_id(12);
   svc.set_service_id(svc_id);
-  fill_string_group(svc.mutable_contacts(), contacts);
+  if (!contacts.empty())
+    fill_string_group(svc.mutable_contacts(), contacts);
 
   // We fake here the expand_object on configuration::service
   if (it != conf_hosts.end())
@@ -323,7 +333,8 @@ TestEngine::new_pb_configuration_anomalydetection(
   ad.set_dependent_service_id(dependent_svc_id);
   ad.set_host_id(12);
   ad.set_service_id(svc_id);
-  fill_string_group(ad.mutable_contacts(), contacts);
+  if (!contacts.empty())
+    fill_string_group(ad.mutable_contacts(), contacts);
   ad.set_metric_name("metric");
   ad.set_internal_id(1234);
   ad.set_thresholds_file(thresholds_file);
@@ -350,7 +361,8 @@ void TestEngine::fill_pb_configuration_service(
   else
     svc->set_host_id(12);
   svc->set_service_id(svc_id);
-  fill_string_group(svc->mutable_contacts(), contacts);
+  if (!contacts.empty())
+    fill_string_group(svc->mutable_contacts(), contacts);
 
   configuration::Command cmd;
   configuration::command_helper cmd_hlp(&cmd);
@@ -405,4 +417,30 @@ void TestEngine::apply_same_timeranges_to_every_day(
   add_for(array.mutable_friday());
   add_for(array.mutable_saturday());
   tp->set_days(array);
+}
+
+/**
+ * @brief Start the capture: a sink is added to the notifications logger, whose
+ * level is lowered to trace.
+ */
+notification_commands_capture::notification_commands_capture()
+    : _level(notifications_logger->level()) {
+  _sink = std::make_shared<spdlog::sinks::callback_sink_mt>(
+      [this](const spdlog::details::log_msg& msg) {
+        constexpr std::string_view prefix("Processed notification command: ");
+        std::string_view payload(msg.payload.data(), msg.payload.size());
+        if (absl::StartsWith(payload, prefix))
+          _commands.emplace_back(payload.substr(prefix.size()));
+      });
+  notifications_logger->sinks().push_back(_sink);
+  notifications_logger->set_level(spdlog::level::trace);
+}
+
+/**
+ * @brief Stop the capture: the sink is removed and the level restored.
+ */
+notification_commands_capture::~notification_commands_capture() noexcept {
+  auto& sinks = notifications_logger->sinks();
+  sinks.erase(std::remove(sinks.begin(), sinks.end(), _sink), sinks.end());
+  notifications_logger->set_level(_level);
 }

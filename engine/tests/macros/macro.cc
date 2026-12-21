@@ -92,7 +92,7 @@ TEST_F(Macro, pollerName) {
   configuration::applier::state::instance().apply(st, err);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$POLLERNAME$", out, 0);
   ASSERT_EQ(out, "poller-test");
 }
@@ -112,7 +112,7 @@ TEST_F(Macro, pollerId) {
   parser.parse("/tmp/test-config.cfg", st, err);
   configuration::applier::state::instance().apply(st, err);
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$POLLERID$", out, 0);
   ASSERT_EQ(out, "42");
 }
@@ -131,7 +131,7 @@ TEST_F(Macro, LongDateTime) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$LONGDATETIME:test_host$", out, 0);
   ASSERT_EQ(out, "Tue Nov 5 01:53:20 CET 1985");
 }
@@ -150,7 +150,7 @@ TEST_F(Macro, ShortDateTime) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$SHORTDATETIME:test_host$", out, 0);
   ASSERT_EQ(out, "11-05-1985 01:53:20");
 }
@@ -169,7 +169,7 @@ TEST_F(Macro, Date) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$DATE:test_host$", out, 0);
   ASSERT_EQ(out, "11-05-1985");
 }
@@ -188,7 +188,7 @@ TEST_F(Macro, Time) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$TIME:test_host$", out, 0);
   ASSERT_EQ(out, "01:53:20");
 }
@@ -207,7 +207,7 @@ TEST_F(Macro, TimeT) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$TIMET:test_host$", out, 0);
   ASSERT_EQ(out, "500000000");
 }
@@ -234,7 +234,7 @@ TEST_F(Macro, ContactName) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$CONTACTNAME:user$", out, 1);
   ASSERT_EQ(out, "user");
 }
@@ -261,7 +261,7 @@ TEST_F(Macro, ContactAlias) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$CONTACTALIAS:user$", out, 1);
   ASSERT_EQ(out, "user");
 }
@@ -288,7 +288,7 @@ TEST_F(Macro, ContactEmail) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$CONTACTEMAIL:user$", out, 1);
   ASSERT_EQ(out, "contact@centreon.com");
 }
@@ -315,7 +315,7 @@ TEST_F(Macro, ContactPager) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$CONTACTPAGER:user$", out, 1);
   ASSERT_EQ(out, "0473729383");
 }
@@ -339,7 +339,7 @@ TEST_F(Macro, FullCmd) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   // process_macros_r(mac, "$ADMINEMAIL:test_host$", out, 1);
   process_macros_r(mac,
                    "/bin/sh -c '/bin/echo \"LogFile: $LOGFILE$ - AdminEmail: "
@@ -368,7 +368,7 @@ TEST_F(Macro, AdminEmail) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   // process_macros_r(mac, "$ADMINEMAIL:test_host$", out, 1);
   process_macros_r(mac, "$ADMINEMAIL$", out, 1);
   ASSERT_EQ(out, "contactadmin@centreon.com");
@@ -392,7 +392,7 @@ TEST_F(Macro, AdminPager) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$ADMINPAGER:test_host$", out, 1);
   ASSERT_EQ(out, "04737293866");
 }
@@ -413,7 +413,7 @@ TEST_F(Macro, MainConfigFile) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$MAINCONFIGFILE:test_host$", out, 1);
   ASSERT_EQ(out, "/tmp/test-config.cfg");
 }
@@ -435,7 +435,7 @@ TEST_F(Macro, StatusDataFile) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$STATUSDATAFILE:test_host$", out, 1);
   ASSERT_EQ(out, "/usr/local/var/status.dat");
 }
@@ -458,7 +458,7 @@ TEST_F(Macro, RetentionDataFile) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$RETENTIONDATAFILE:test_host$", out, 1);
   ASSERT_EQ(out, "/var/log/centreon-engine/retention.dat");
 }
@@ -479,7 +479,7 @@ TEST_F(Macro, TempFile) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$TEMPFILE:test_host$", out, 1);
   ASSERT_EQ(out, "/tmp/centengine.tmp");
 }
@@ -500,7 +500,7 @@ TEST_F(Macro, LogFile) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$LOGFILE:test_host$", out, 1);
   ASSERT_EQ(out, "/tmp/centengine.log");
 }
@@ -522,7 +522,7 @@ TEST_F(Macro, CommandFile) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$COMMANDFILE:test_host$", out, 1);
   ASSERT_EQ(out, "/usr/local/var/rw/centengine.cmd");
 }
@@ -543,7 +543,7 @@ TEST_F(Macro, TempPath) {
   init_macros();
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$TEMPPATH$", out, 0);
   ASSERT_EQ(out, "/tmp");
 }
@@ -568,7 +568,7 @@ TEST_F(Macro, ContactGroupName) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$CONTACTGROUPNAME:test_contact$", out, 1);
   ASSERT_EQ(out, "test_cg");
 }
@@ -592,7 +592,7 @@ TEST_F(Macro, ContactGroupAlias) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$CONTACTGROUPALIAS:test_cg$", out, 1);
   ASSERT_EQ(out, "test_cg");
 }
@@ -616,7 +616,7 @@ TEST_F(Macro, ContactGroupMembers) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$CONTACTGROUPMEMBERS:test_cg$", out, 1);
   ASSERT_EQ(out, "test_contact");
 }
@@ -640,7 +640,7 @@ TEST_F(Macro, ContactGroupNames) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$CONTACTGROUPNAMES:test_contact$", out, 1);
   ASSERT_EQ(out, "test_cg");
 }
@@ -689,7 +689,7 @@ TEST_F(Macro, NotificationRecipients) {
   _svc->set_acknowledgement(AckType::NONE);
   _svc->set_notify_on(static_cast<uint32_t>(-1));
 
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
 
   ASSERT_EQ(_svc->notify(notifier::reason_normal, "test_contact",
                          "test_comment", notifier::notification_option_forced),
@@ -744,7 +744,7 @@ TEST_F(Macro, NotificationAuthor) {
   _svc->set_acknowledgement(AckType::NONE);
   _svc->set_notify_on(static_cast<uint32_t>(-1));
 
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
 
   ASSERT_EQ(_svc->notify(notifier::reason_normal, "test_contact",
                          "test_comment", notifier::notification_option_forced),
@@ -799,7 +799,7 @@ TEST_F(Macro, NotificationAuthorName) {
   _svc->set_acknowledgement(AckType::NONE);
   _svc->set_notify_on(static_cast<uint32_t>(-1));
 
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
 
   ASSERT_EQ(_svc->notify(notifier::reason_normal, "test_contact",
                          "test_comment", notifier::notification_option_forced),
@@ -853,7 +853,7 @@ TEST_F(Macro, NotificationAuthorAlias) {
   _svc->set_acknowledgement(AckType::NONE);
   _svc->set_notify_on(static_cast<uint32_t>(-1));
 
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
 
   ASSERT_EQ(_svc->notify(notifier::reason_normal, "test_contact",
                          "test_comment", notifier::notification_option_forced),
@@ -907,7 +907,7 @@ TEST_F(Macro, NotificationComment) {
   _svc->set_acknowledgement(AckType::NONE);
   _svc->set_notify_on(static_cast<uint32_t>(-1));
 
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
 
   ASSERT_EQ(_svc->notify(notifier::reason_normal, "test_contact",
                          "test_comment", notifier::notification_option_forced),
@@ -931,7 +931,7 @@ TEST_F(Macro, IsValidTime) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$ISVALIDTIME:test$", out, 1);
   ASSERT_EQ(out, "0");
 }
@@ -956,7 +956,7 @@ TEST_F(Macro, NextValidTime) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$NEXTVALIDTIME:test$", out, 1);
   ASSERT_EQ(out, "23:00:00");
 }
@@ -975,7 +975,7 @@ TEST_F(Macro, ContactTimeZone) {
   set_time(now);
 
   std::string out;
-  nagios_macros* mac(get_global_macros());
+  macro_context* mac(get_global_macros());
   process_macros_r(mac, "$CONTACTTIMEZONE:user$", out, 1);
   ASSERT_EQ(out, "time_test");
 }
