@@ -84,8 +84,7 @@ std::string read_file_content(const std::filesystem::path& file_path,
                               const std::shared_ptr<spdlog::logger>& logger);
 
 std::shared_ptr<com::centreon::common::grpc::grpc_config>
-make_ca_fetch_grpc_config(const config& conf,
-                          const std::shared_ptr<spdlog::logger>& logger);
+make_ca_fetch_grpc_config(const config& conf);
 }  // namespace com::centreon::agent
 
 #endif

@@ -472,20 +472,17 @@ bool ca_bootstrap_workflow::probe_full_tls_connection() const {
  * sent in the x-token metadata.
  *
  * @param conf agent local configuration
- * @param logger
- * @return std::shared_ptr<com::centreon::common::grpc::grpc_config>
+ * @return the configuration of the channel used by GetCACertificate
  */
 std::shared_ptr<com::centreon::common::grpc::grpc_config>
-make_ca_fetch_grpc_config(const config& conf,
-                          const std::shared_ptr<spdlog::logger>& logger) {
+make_ca_fetch_grpc_config(const config& conf) {
   return std::make_shared<com::centreon::common::grpc::grpc_config>(
       conf.get_endpoint(),
       com::centreon::common::grpc::grpc_config::TLS_SKIP_VERIFY_CA,
-      read_file_content(conf.get_public_cert_file(), logger),
-      read_file_content(conf.get_private_key_file(), logger), "" /* ca */,
-      conf.get_ca_name(), true, 30, conf.get_second_max_reconnect_backoff(),
-      conf.get_max_message_length(), "" /* token */, conf.get_trusted_tokens(),
-      conf.get_ca_fingerprint());
+      "" /* certificate */, "" /* key */, "" /* ca */, conf.get_ca_name(), true,
+      30, conf.get_second_max_reconnect_backoff(),
+      conf.get_max_message_length(), "" /* token */,
+      nullptr /* trusted tokens */, conf.get_ca_fingerprint());
 }
 
 /**
@@ -495,8 +492,7 @@ make_ca_fetch_grpc_config(const config& conf,
  */
 std::optional<std::string>
 ca_bootstrap_workflow::fetch_ca_with_tls_skip_verify() const {
-  bootstrap_grpc_client client(make_ca_fetch_grpc_config(_conf, _logger),
-                               _logger);
+  bootstrap_grpc_client client(make_ca_fetch_grpc_config(_conf), _logger);
   auto stub = CACertificateService::NewStub(client.get_channel());
 
   CACertificateRequest request;
