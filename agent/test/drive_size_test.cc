@@ -905,6 +905,101 @@ TEST_F(drive_size_test, test_fs_no_storage_found) {
   ASSERT_EQ(perfs.front().value(), 0);
 }
 
+TEST_F(drive_size_test, test_fs_no_storage_found_unknown) {
+  using namespace com::centreon::common::literals;
+  rapidjson::Document check_args =
+      R"({ "warning" : "80", "critical" : "90",
+        "filter-fs": "^no_such_fs$", "no-storage-status": "Unknown"})"_json;
+
+  absl::Mutex wait_m;
+  std::list<com::centreon::common::perfdata> perfs;
+  std::string output;
+  e_status status = e_status::ok;
+
+  auto is_complete = [&]() { return !perfs.empty(); };
+
+  auto checker = std::make_shared<check_drive_size>(
+      g_io_context, spdlog::default_logger(), std::chrono::system_clock::now(),
+      serv, check_args, nullptr,
+      [&]([[maybe_unused]] const std::shared_ptr<check>& caller,
+          int check_status,
+          const std::list<com::centreon::common::perfdata>& perfdata,
+          const std::list<std::string>& outputs) {
+        absl::MutexLock lck(wait_m);
+        status = static_cast<e_status>(check_status);
+        perfs = perfdata;
+        output = outputs.front();
+      },
+      std::make_shared<checks_statistics>(), nullptr,
+      [](const std::string&, const std::shared_ptr<check>&) {});
+
+  checker->start_check(std::chrono::seconds(1));
+
+  absl::MutexLock lck(wait_m);
+  wait_m.Await(absl::Condition(&is_complete));
+
+  ASSERT_EQ(status, e_status::unknown);
+  ASSERT_EQ(output, "No storage found (filters issue)");
+  ASSERT_EQ(perfs.size(), 1);
+  ASSERT_EQ(perfs.front().name(), "count");
+  ASSERT_EQ(perfs.front().value(), 0);
+}
+
+TEST_F(drive_size_test, test_fs_no_storage_status_does_not_change_alerts) {
+  using namespace com::centreon::common::literals;
+  // A storage is selected: no-storage-status must not change its status.
+  rapidjson::Document check_args =
+      R"({ "warning" : "1000000", "critical" : 20000000, "unit": "b",
+        "no-storage-status": "unknown"})"_json;
+
+  absl::Mutex wait_m;
+  std::list<com::centreon::common::perfdata> perfs;
+  std::string output;
+  e_status status = e_status::ok;
+
+  auto is_complete = [&]() { return !perfs.empty(); };
+
+  auto checker = std::make_shared<check_drive_size>(
+      g_io_context, spdlog::default_logger(), std::chrono::system_clock::now(),
+      serv, check_args, nullptr,
+      [&]([[maybe_unused]] const std::shared_ptr<check>& caller,
+          int check_status,
+          const std::list<com::centreon::common::perfdata>& perfdata,
+          const std::list<std::string>& outputs) {
+        absl::MutexLock lck(wait_m);
+        status = static_cast<e_status>(check_status);
+        perfs = perfdata;
+        output = outputs.front();
+      },
+      std::make_shared<checks_statistics>(), nullptr,
+      [](const std::string&, const std::shared_ptr<check>&) {});
+
+  checker->start_check(std::chrono::seconds(1));
+
+  absl::MutexLock lck(wait_m);
+  wait_m.Await(absl::Condition(&is_complete));
+
+  ASSERT_EQ(status, e_status::critical);
+  ASSERT_NE(output, "No storage found (filters issue)");
+}
+
+TEST_F(drive_size_test, test_fs_no_storage_status_invalid) {
+  using namespace com::centreon::common::literals;
+  rapidjson::Document check_args =
+      R"({ "filter-fs": "^no_such_fs$", "no-storage-status": "maybe"})"_json;
+
+  ASSERT_THROW(
+      std::make_shared<check_drive_size>(
+          g_io_context, spdlog::default_logger(),
+          std::chrono::system_clock::now(), serv, check_args, nullptr,
+          [](const std::shared_ptr<check>&, int,
+             const std::list<com::centreon::common::perfdata>&,
+             const std::list<std::string>&) {},
+          std::make_shared<checks_statistics>(), nullptr,
+          [](const std::string&, const std::shared_ptr<check>&) {}),
+      std::exception);
+}
+
 TEST_F(drive_size_test, test_fs_format_filter) {
   using namespace com::centreon::common::literals;
   rapidjson::Document check_args =
