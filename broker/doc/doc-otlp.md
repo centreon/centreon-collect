@@ -125,6 +125,7 @@ classDiagram
     class exporter_base {
       <<interface>>
       +export_async(request, nb_data, cb)
+      +cancel_exports()
     }
     class otlp_exporter
     class resource_enricher {
@@ -387,6 +388,7 @@ bbdo/CMakeLists.txt               (pb_otel_grpc_lib)
 **Main classes/functions.**
 - `exporter_base` (abstract, a seam for tests);
 - `otlp_exporter::export_async()`;
+- `otlp_exporter::cancel_exports()`, which calls `TryCancel()` on the calls in flight (tracked by `weak_ptr` in `calls_in_flight`, shared with the completion lambdas); the `otlp` stream does not call it, `stats_exporter` calls it from `stop()`;
 - the `pending_call` struct, which holds the `ClientContext`, the request and the response.
 
 **Interactions.**

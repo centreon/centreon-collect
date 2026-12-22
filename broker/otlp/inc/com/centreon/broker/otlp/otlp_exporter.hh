@@ -21,6 +21,10 @@
 
 #include "com/centreon/common/grpc/grpc_client.hh"
 #include "com/centreon/common/grpc/grpc_config.hh"
+
+#include <absl/container/flat_hash_map.h>
+#include <absl/synchronization/mutex.h>
+
 #include "opentelemetry/proto/collector/metrics/v1/metrics_service.grpc.pb.h"
 
 namespace com::centreon::broker::otlp {
@@ -49,6 +53,12 @@ class exporter_base {
   virtual void export_async(ExportRequest&& request,
                             uint64_t nb_data,
                             export_callback cb) = 0;
+
+  /**
+   * @brief Cancel the calls in flight without waiting: their callbacks run
+   * soon after with CANCELLED instead of at their deadline.
+   */
+  virtual void cancel_exports() = 0;
 };
 
 /**
@@ -71,6 +81,16 @@ class otlp_exporter : public exporter_base,
     uint64_t nb_data;
   };
 
+  /* The calls in flight, for cancel_exports(). Shared with the completion
+   * lambdas, which remove their call and may run after the exporter is gone.
+   * A weak_ptr: a completed call is freed by its lambda, not kept here. */
+  struct calls_in_flight {
+    absl::Mutex protect;
+    absl::flat_hash_map<pending_call*, std::weak_ptr<pending_call>> calls
+        ABSL_GUARDED_BY(protect);
+  };
+  const std::shared_ptr<calls_in_flight> _in_flight;
+
   std::unique_ptr<
       ::opentelemetry::proto::collector::metrics::v1::MetricsService::Stub>
       _stub;
@@ -91,6 +111,7 @@ class otlp_exporter : public exporter_base,
   void export_async(ExportRequest&& request,
                     uint64_t nb_data,
                     export_callback cb) override;
+  void cancel_exports() override;
 };
 
 }  // namespace com::centreon::broker::otlp

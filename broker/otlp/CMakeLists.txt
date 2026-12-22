@@ -111,6 +111,7 @@ if(WITH_TESTING)
     ${TEST_DIR}/stream_test.cc
     ${TEST_DIR}/factory_test.cc
     ${TEST_DIR}/host_metadata_store_test.cc
+    ${TEST_DIR}/otlp_exporter_test.cc
     PARENT_SCOPE
   )
   set(

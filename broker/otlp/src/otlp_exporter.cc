@@ -36,6 +36,7 @@ otlp_exporter::otlp_exporter(
     const std::shared_ptr<spdlog::logger>& logger,
     std::string module)
     : com::centreon::common::grpc::grpc_client_base(grpc, logger),
+      _in_flight(std::make_shared<calls_in_flight>()),
       _stub(::opentelemetry::proto::collector::metrics::v1::MetricsService::
                 NewStub(_channel)),
       _export_timeout(export_timeout),
@@ -63,11 +64,20 @@ void otlp_exporter::export_async(ExportRequest&& request,
   call->ctx.set_deadline(std::chrono::system_clock::now() +
                          std::chrono::seconds(_export_timeout));
 
+  {
+    absl::MutexLock l(_in_flight->protect);
+    _in_flight->calls.emplace(call.get(), call);
+  }
+
   auto logger = get_logger();
   _stub->async()->Export(
       &call->ctx, &call->request, &call->response,
-      [call, cb = std::move(cb), logger,
+      [call, cb = std::move(cb), logger, in_flight = _in_flight,
        module = _module](const ::grpc::Status& status) {
+        {
+          absl::MutexLock l(in_flight->protect);
+          in_flight->calls.erase(call.get());
+        }
         if (!status.ok()) {
           SPDLOG_LOGGER_ERROR(logger, "{}: export of {} datapoints failed: {}",
                               module, call->nb_data, status.error_message());
@@ -81,4 +91,21 @@ void otlp_exporter::export_async(ExportRequest&& request,
         }
         cb(status, call->response, call->nb_data);
       });
+}
+
+/**
+ * @brief Cancel the Export calls in flight without waiting: gRPC completes
+ * each one with CANCELLED soon after, on one of its threads.
+ */
+void otlp_exporter::cancel_exports() {
+  std::vector<std::shared_ptr<pending_call>> calls;
+  {
+    absl::MutexLock l(_in_flight->protect);
+    for (const auto& entry : _in_flight->calls)
+      if (auto call = entry.second.lock())
+        calls.push_back(std::move(call));
+  }
+  /* Outside the lock, which the completion lambda takes. */
+  for (const auto& call : calls)
+    call->ctx.TryCancel();
 }

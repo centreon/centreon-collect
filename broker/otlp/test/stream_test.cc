@@ -68,6 +68,8 @@ class fake_exporter : public exporter_base {
       cb(::grpc::Status::OK, ExportResponse{}, nb_data);
   }
 
+  void cancel_exports() override {}
+
   void complete_all() {
     for (auto& c : calls)
       c.cb(::grpc::Status::OK, ExportResponse{}, c.nb_data);
