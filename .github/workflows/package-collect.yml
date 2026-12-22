@@ -235,8 +235,11 @@ jobs:
           curl -fsSL --retry 5 --retry-all-errors -o /usr/local/bin/yq "https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_$ARCH"
           echo "$YQ_SHA256  /usr/local/bin/yq" | sha256sum -c -
           chmod +x /usr/local/bin/yq
-          .github/scripts/collect-docker-stage.sh collect-docker-stage \
+          # one tree per image, named as the image
+          .github/scripts/collect-docker-stage.sh collect-docker-stage/centreon-engine \
             packaging/centreon-collect/centreon-{engine,engine-daemon,engine-opentelemetry,clib,protobuf-lib,broker-core,broker,connector-perl,connector-ssh}.yaml
+          .github/scripts/collect-docker-stage.sh collect-docker-stage/centreon-broker \
+            packaging/centreon-collect/centreon-{broker-cbd,broker-core,broker,clib,protobuf-lib}.yaml
           # tar keeps the modes
           tar -C collect-docker-stage -cf collect-docker-stage.tar .
         shell: bash

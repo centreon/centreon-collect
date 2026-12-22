@@ -525,6 +525,7 @@ jobs:
     with:
       image: centreon-broker
       distrib: trixie
+      from_build_output: true
       major_version: ${{ needs.get-environment.outputs.major_version }}
       minor_version: ${{ needs.get-environment.outputs.minor_version }}
       release: ${{ needs.get-environment.outputs.release }}
@@ -651,6 +652,69 @@ jobs:
           path: /tmp/centreon-engine-config-wiring-test.log
           retention-days: 1
 
+  docker-boot-test-broker:
+    # Informational: not in the promote gate, the broker image behavior depends on the central.
+    needs: [get-environment, dockerize-broker]
+    if: |
+      ! cancelled() &&
+      needs.get-environment.result == 'success' &&
+      needs.dockerize-broker.result == 'success'
+    continue-on-error: true
+    runs-on: ${{ matrix.platform == 'linux/arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        distrib: [trixie]
+        platform: [linux/amd64, linux/arm64]
+    name: docker boot test centreon-broker-${{ matrix.distrib }} (${{ matrix.platform }})
+    env:
+      BROKER_IMAGE: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/centreon-broker-${{ matrix.distrib }}@${{ needs.dockerize-broker.outputs.digest }}
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Login to registry
+        if: ${{ github.event.pull_request.head.repo.fork != true }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}
+          username: ${{ secrets.HARBOR_CENTREON_PULL_USERNAME }}
+          password: ${{ secrets.HARBOR_CENTREON_PULL_TOKEN }}
+
+      - name: Replace / with - in the platform name
+        id: platform-name
+        run: echo "dashed=$(echo '${{ matrix.platform }}' | tr '/' '-')" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+      - name: Pull image for ${{ matrix.platform }}
+        run: docker pull --platform "${{ matrix.platform }}" "$BROKER_IMAGE"
+        shell: bash
+
+      - name: Run boot test
+        env:
+          IMAGE: ${{ env.BROKER_IMAGE }}
+          PLATFORM: ${{ matrix.platform }}
+          SUMMARY_FRAGMENT_FILE: /tmp/summary-fragment.md
+        run: ./.github/scripts/centreon-broker-docker-boot-test.sh
+        shell: bash
+
+      - name: Upload summary fragment
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-summary-fragment-broker-boot-${{ matrix.distrib }}-${{ steps.platform-name.outputs.dashed }}
+          path: /tmp/summary-fragment.md
+          retention-days: 1
+          if-no-files-found: ignore
+
+      - name: Upload debug artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: centreon-broker-boot-test-${{ matrix.distrib }}-${{ steps.platform-name.outputs.dashed }}
+          path: /tmp/centreon-broker-boot-test.log
+          retention-days: 1
+
   docker-test-summary:
     # Combines the docker-boot-test matrix (2 legs) and docker-config-wiring-test
     # into ONE Step Summary block. GitHub renders one Step Summary block per job
@@ -660,11 +724,12 @@ jobs:
     # docker-config-wiring-test as separate parallel jobs (same speed, same
     # per-leg pass/fail granularity as distinct PR checks); this job only
     # affects the Summary tab.
-    needs: [get-environment, docker-boot-test, docker-config-wiring-test]
+    needs: [get-environment, docker-boot-test, docker-config-wiring-test, docker-boot-test-broker]
     if: |
       always() &&
       needs.get-environment.result == 'success' &&
-      (needs.docker-boot-test.result != 'skipped' || needs.docker-config-wiring-test.result != 'skipped')
+      (needs.docker-boot-test.result != 'skipped' || needs.docker-config-wiring-test.result != 'skipped' ||
+       needs.docker-boot-test-broker.result != 'skipped')
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -988,6 +1053,7 @@ jobs:
         dockerize-broker,
         docker-boot-test,
         docker-config-wiring-test,
+        docker-boot-test-broker,
         docker-trivy-cves,
         promote-docker-tag,
       ]

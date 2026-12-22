@@ -182,7 +182,7 @@ jobs:
             "BUILD_VERSION=${{ inputs.major_version }}.${{ inputs.minor_version }}-${{ inputs.release }}"
             "PACKAGE_SOURCES=centreon-collect ${{ inputs.image }} (Debian ${{ inputs.distrib }})"
             "GIT_REVISION=${{ github.event.pull_request.head.sha || github.sha }}"
-          build-contexts: ${{ inputs.from_build_output && 'stage=/tmp/collect-docker-stage' || '' }}
+          build-contexts: ${{ inputs.from_build_output && format('stage=/tmp/collect-docker-stage/{0}', inputs.image) || '' }}
           pull: true
           # The merge job tags the index of both arch digests.
           outputs: type=image,name=${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/${{ inputs.image }}-${{ inputs.distrib }},push-by-digest=true,name-canonical=true,push=true
@@ -197,12 +197,24 @@ jobs:
         if: inputs.from_build_output
         env:
           IMAGE_REF: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/${{ inputs.image }}-${{ inputs.distrib }}@${{ steps.build.outputs.digest }}
+          IMAGE: ${{ inputs.image }}
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
+          case "$IMAGE" in
+            centreon-engine)
+              debs=(centreon-engine-daemon)
+              files=(/usr/sbin/centengine /usr/lib/cbmod.so) ;;
+            centreon-broker)
+              debs=(centreon-broker-cbd centreon-broker-core)
+              files=(/usr/sbin/cbd /usr/share/centreon/lib/centreon-broker/70-rrd.so) ;;
+            *) echo "::error::No binary to check for $IMAGE"; exit 1 ;;
+          esac
           deb_dir=$(mktemp -d)
-          dpkg-deb -x packages-centreon/"$ARCH"/centreon-engine-daemon_*.deb "$deb_dir"
-          for file in /usr/sbin/centengine /usr/lib/cbmod.so; do
+          for deb in "${debs[@]}"; do
+            dpkg-deb -x packages-centreon/"$ARCH"/"$deb"_*.deb "$deb_dir"
+          done
+          for file in "${files[@]}"; do
             deb_sum=$(sha256sum "$deb_dir$file" | cut -d' ' -f1)
             image_sum=$(docker run --rm --entrypoint sha256sum "$IMAGE_REF" "$file" | cut -d' ' -f1)
             if [[ "$deb_sum" != "$image_sum" ]]; then
