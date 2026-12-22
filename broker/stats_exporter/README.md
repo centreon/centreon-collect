@@ -240,8 +240,8 @@ sequenceDiagram
     A->>FO: exit(), then delete failover
     FO->>S: stop()
     S->>S: _stopped = true, _timer.cancel()
+    Note over S: wait for a running tick, cancel_exports(),<br/>wait for the call to end: export_timeout at most
     S->>R: save(): written if modified
-    Note over S: an export in flight is not awaited,<br/>its callback finds the stream gone or stopped
     A->>C: last shared_ptr released, ~connector()
     C->>R: save() again (no-op unless modified since)
     A->>A: create the new endpoint: new connector, load()
@@ -258,6 +258,7 @@ Explicit state in code:
 |---|---|---|
 | `stream::_stopped` | [`stream.hh`](inc/com/centreon/broker/stats_exporter/stream.hh) | Set by `stop()`; `export_now()` and `_schedule()` become no-ops |
 | `stream::_inflight` | same | An `Export` call is pending; a tick that sees it is skipped |
+| `stream::_ticking` | same | `_on_timer()` is running; `stop()` waits for it to end |
 | `peer_record::connected` | [`poller_registry.hh`](inc/com/centreon/broker/stats_exporter/poller_registry.hh) | The peer was in the last `connected_peers()` read |
 | `poller_record::health` | same | Recomputed by every `snapshot()`, never stored between exports |
 
@@ -269,7 +270,7 @@ stateDiagram-v2
   InFlight --> Idle: exception before export_async returned
   InFlight --> InFlight: tick, export skipped
   Idle --> Stopped: stop()
-  InFlight --> Stopped: stop(), call not awaited
+  InFlight --> Stopped: stop() cancels the call and waits for its callback
   Stopped --> [*]
 ```
 
@@ -278,7 +279,7 @@ stateDiagram-v2
 - **Normal operation**: events update the registry continuously; one export per tick; the registry is saved at most every 300 s (`k_save_interval`).
 - **Failure**: an export failure only increments a counter. Nothing in the stream throws on the event path, so the failover has no reason to reopen it (inferred: `write()` and `flush()` never throw; `read()` throws `shutdown`, which the failover handles as "no input").
 - **Grace period**: no poller is `stale` until `stale_after` seconds after the registry was created, so that a restarted Broker does not report every poller stale before their first heartbeat.
-- **Shutdown**: `stop()` cancels the timer and saves; no final export is sent (Robot test `BESE_BROKER_STOPPED` pins the silence that follows).
+- **Shutdown**: `stop()` cancels the timer, waits for a running tick, cancels the `Export` call in flight (`ClientContext::TryCancel()` through `exporter_base::cancel_exports()`) and waits for its callback, `export_timeout` seconds at most in all, then saves. `cbd` deletes the singletons the source reads and unloads the module after the streams are stopped: nothing of the stream may still run then (tests `stop_waits_for_the_export_in_flight`, `stop_cancels_the_export_in_flight`, `stop_waits_for_a_running_tick`, `stop_is_bounded_by_export_timeout`). No final export is sent (Robot test `BESE_BROKER_STOPPED` pins the silence that follows).
 
 ## 6. Concurrency and Synchronization
 
@@ -294,7 +295,7 @@ Shared mutable data:
 
 | Data | Protection |
 |---|---|
-| `stream::_timer`, `_stopped`, `_inflight`, `_exports_*`, `_export_failures` | `stream::_protect` (`absl::Mutex`, annotated `ABSL_GUARDED_BY`) |
+| `stream::_timer`, `_stopped`, `_inflight`, `_ticking`, `_exports_*`, `_export_failures` | `stream::_protect` (`absl::Mutex`, annotated `ABSL_GUARDED_BY`) |
 | `poller_registry::_pollers`, `_peers`, `_modified`, `_last_save` | `poller_registry::_protect`; every public member locks it, so the streams of the connector share the registry safely |
 | Peer registry, muxer and SQL statistics, endpoint trees | Owned by Broker's core; read through their own locks (`_connected_peers_m`, `stats::center`, `endpoints_mutex()` and each failover's `_stream_m` with a 100 ms `try_lock_for`) |
 | Endpoint counters (`stat_visitable`) | `std::atomic` in the core ([`stat_visitable.hh`](../core/inc/com/centreon/broker/processing/stat_visitable.hh)) |
@@ -304,7 +305,7 @@ Shared mutable data:
 | `write()` | Failover thread | Registry lock only | Serialized by the failover; concurrent with an export, which sees the event or not |
 | `_on_timer()` / `export_now()` | Pool thread | `_protect` held only to test and set the flags; registry and Broker locks taken one at a time, never under `_protect` | One timer per stream, rearmed after the handler: two ticks of one stream never run together. Two exports never overlap: `_inflight` |
 | `_on_exported()` | gRPC thread (or the caller's thread if the exporter completes synchronously, as the test fake does) | `_protect` | Clears `_inflight`; may race with a tick, which then sees `_inflight` either way |
-| `stop()` | Failover thread | `_protect`, then registry lock | Does not wait for a pending export or a running handler |
+| `stop()` | Failover thread | `_protect` (released while waiting, and around `cancel_exports()`), then registry lock | Returns once no tick runs and no call is pending, or after `export_timeout` seconds with a WARN; past that bound, a callback may still run after `stop()` |
 | `statistics()` | Any thread reading endpoint stats, under the failover's `_stream_m` | `_protect`, then registry lock | Read-only |
 | `poller_registry::save()` | Pool thread (periodic), failover thread (`stop`), applier thread (destructor) | Registry lock held during the file write | Serialized by the lock; blocking file I/O on a pool thread at most every 300 s |
 
@@ -384,7 +385,7 @@ Minimal output. The Robot tests build the same object, with `endpoint` set to th
 | Cache unreadable at start | ERROR `fail to read cache`; registry starts empty | Pollers are learned again from events and peers | Known-but-down pollers are not exported until seen again |
 | Cache write fails | ERROR; `_last_save` already updated, so the periodic save retries 300 s later; `stop()` retries at once | Next save | Pollers changed since the last good save, if `cbd` stops before |
 | `cbd` crash | No save | Last periodic save (at most 300 s old) | Registry changes since then; disconnection counters always restart at 0 (peers are not persisted) |
-| Shutdown during an export | Not awaited; callback ignored once the stream is gone | — | That export |
+| Shutdown during an export | Call cancelled, its callback awaited (`export_timeout` at most); WARN `export still running` if it does not come | — | That export |
 | Peer reconnected within the same second | `connected_since` (seconds) unchanged: not counted | None | One disconnection |
 | Several reconnections between two exports | Counted once (peers are compared at export time only) | None | Disconnections undercounted |
 

@@ -42,15 +42,35 @@ class fake_exporter : public otlp::exporter_base {
   bool auto_complete = true;
   /* Throw before taking the request, as an allocation failure would. */
   bool throw_on_export = false;
+  /* false: cancel_exports() leaves the calls pending, as a call that gRPC
+   * completes only at its deadline. */
+  bool cancel_completes = true;
+  bool cancelled = false;
 
   void export_async(ExportRequest&& request,
                     uint64_t nb_data,
                     export_callback cb) override {
     if (throw_on_export)
       throw std::bad_alloc();
-    calls.push_back({std::move(request), cb});
+    /* Each callback runs once, whether the test or cancel_exports() ends the
+     * call first. */
+    auto done = std::make_shared<std::atomic_bool>(false);
+    export_callback once = [done, cb](const ::grpc::Status& status,
+                                      const ExportResponse& response,
+                                      uint64_t n) {
+      if (!done->exchange(true))
+        cb(status, response, n);
+    };
+    calls.push_back({std::move(request), once});
     if (auto_complete)
-      cb(::grpc::Status::OK, ExportResponse{}, nb_data);
+      once(::grpc::Status::OK, ExportResponse{}, nb_data);
+  }
+
+  void cancel_exports() override {
+    cancelled = true;
+    if (cancel_completes)
+      for (auto& c : calls)
+        c.cb(::grpc::Status(::grpc::StatusCode::CANCELLED, "cancelled"), {}, 0);
   }
 };
 
@@ -272,4 +292,109 @@ TEST_F(stats_exporter_stream_test, timer_exports_every_interval) {
   EXPECT_EQ(exporter->calls.size(), 1u);
   timed->stop();
   io_context->run_for(std::chrono::milliseconds(100));
+}
+
+TEST_F(stats_exporter_stream_test, stop_waits_for_the_export_in_flight) {
+  exporter->auto_complete = false;
+  exporter->cancel_completes = false;
+  ASSERT_TRUE(s->export_now());
+  std::atomic_bool completed = false;
+  /* The gRPC thread completes the call after stop() has started. */
+  std::thread grpc_thread([this, &completed] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    completed = true;
+    exporter->calls[0].cb(::grpc::Status::OK, {}, 0);
+  });
+  s->stop();
+  EXPECT_TRUE(completed) << "stop() returned before the export completed";
+  grpc_thread.join();
+}
+
+TEST_F(stats_exporter_stream_test, stop_cancels_the_export_in_flight) {
+  auto conf = std::make_shared<exporter_config>();
+  conf->export_timeout = 60;
+  auto slow = std::make_shared<stream>(
+      conf, registry, source, exporter, io_context,
+      log_v2::instance().get(log_v2::STATS), std::time(nullptr));
+  exporter->auto_complete = false;
+  ASSERT_TRUE(slow->export_now());
+  const auto start = std::chrono::steady_clock::now();
+  slow->stop();
+  EXPECT_TRUE(exporter->cancelled);
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10))
+      << "the cancelled call is not awaited until its deadline";
+  nlohmann::json tree;
+  slow->statistics(tree);
+  EXPECT_EQ(tree["export_inflight"], false);
+}
+
+TEST_F(stats_exporter_stream_test, stop_is_bounded_by_export_timeout) {
+  auto conf = std::make_shared<exporter_config>();
+  conf->export_timeout = 1;
+  auto stuck = std::make_shared<stream>(
+      conf, registry, source, exporter, io_context,
+      log_v2::instance().get(log_v2::STATS), std::time(nullptr));
+  exporter->auto_complete = false;
+  exporter->cancel_completes = false;
+  ASSERT_TRUE(stuck->export_now());
+  const auto start = std::chrono::steady_clock::now();
+  stuck->stop();
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5))
+      << "a call that never completes does not block stop()";
+  exporter->calls[0].cb(::grpc::Status::OK, {}, 0);
+}
+
+namespace {
+/* Blocks the export tick in peers() until the test releases it. */
+class blocking_source : public fake_source {
+  mutable std::mutex _m;
+  mutable std::condition_variable _cv;
+  mutable bool _entered = false;
+  bool _released = false;
+
+ public:
+  std::vector<peer_view> peers() const override {
+    std::unique_lock<std::mutex> l(_m);
+    _entered = true;
+    _cv.notify_all();
+    _cv.wait_for(l, std::chrono::seconds(10), [this] { return _released; });
+    return {};
+  }
+  bool wait_entered() {
+    std::unique_lock<std::mutex> l(_m);
+    return _cv.wait_for(l, std::chrono::seconds(10),
+                        [this] { return _entered; });
+  }
+  void release() {
+    std::lock_guard<std::mutex> l(_m);
+    _released = true;
+    _cv.notify_all();
+  }
+};
+}  // namespace
+
+TEST_F(stats_exporter_stream_test, stop_waits_for_a_running_tick) {
+  auto conf = std::make_shared<exporter_config>();
+  conf->export_interval = 1;
+  auto blocking = std::make_shared<blocking_source>();
+  auto timed = std::make_shared<stream>(
+      conf, registry, blocking, exporter, io_context,
+      log_v2::instance().get(log_v2::STATS), std::time(nullptr));
+  timed->start();
+  std::thread pool_thread(
+      [this] { io_context->run_for(std::chrono::seconds(15)); });
+  ASSERT_TRUE(blocking->wait_entered());
+
+  /* The tick has passed the _stopped test and gathers the snapshot when
+   * stop() is called. */
+  std::thread release_thread([&blocking] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    blocking->release();
+  });
+  timed->stop();
+  EXPECT_EQ(exporter->calls.size(), 1u)
+      << "stop() returned before the running tick ended";
+  release_thread.join();
+  io_context->stop();
+  pool_thread.join();
 }

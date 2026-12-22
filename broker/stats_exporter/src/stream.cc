@@ -87,6 +87,13 @@ void stream::_schedule() {
 void stream::_on_timer(const boost::system::error_code& ec) {
   if (ec)
     return;
+  {
+    absl::MutexLock l(_protect);
+    /* The timer may have expired just before stop() cancelled it. */
+    if (_stopped)
+      return;
+    _ticking = true;
+  }
   try {
     export_now();
     _registry->save(k_save_interval);
@@ -94,7 +101,23 @@ void stream::_on_timer(const boost::system::error_code& ec) {
     SPDLOG_LOGGER_ERROR(_logger, "stats_exporter: export failed: {}", e.what());
   }
   absl::MutexLock l(_protect);
+  _ticking = false;
   _schedule();
+}
+
+/**
+ * @brief Condition of stop(): no export tick is running.
+ */
+bool stream::_tick_ended() const {
+  return !_ticking;
+}
+
+/**
+ * @brief Condition of stop(): no tick is running and no Export call is
+ * pending.
+ */
+bool stream::_export_ended() const {
+  return !_ticking && !_inflight;
 }
 
 /**
@@ -237,15 +260,37 @@ int stream::flush() {
 }
 
 /**
- * @brief Cancel the export timer and save the poller registry.
+ * @brief Cancel the export timer, end the export in flight and save the poller
+ * registry.
+ *
+ * Once the streams are stopped, cbd deletes the singletons the source reads
+ * and unloads the module: a tick or an Export callback still running then
+ * would use them or run unloaded code. So stop() waits for the running tick,
+ * cancels the call it may have sent, and waits for the call to end, at most
+ * export_timeout seconds in all.
  *
  * @return 0: every event was acknowledged by write()
  */
 int32_t stream::stop() {
+  const absl::Time deadline =
+      absl::Now() + absl::Seconds(_conf->export_timeout);
   {
     absl::MutexLock l(_protect);
     _stopped = true;
     _timer.cancel();
+    _protect.AwaitWithDeadline(absl::Condition(this, &stream::_tick_ended),
+                               deadline);
+  }
+  /* Without the lock: the exporter may complete a call on this thread. */
+  _exporter->cancel_exports();
+  {
+    absl::MutexLock l(_protect);
+    if (!_protect.AwaitWithDeadline(
+            absl::Condition(this, &stream::_export_ended), deadline))
+      SPDLOG_LOGGER_WARN(_logger,
+                         "stats_exporter: export still running {} s after the "
+                         "stop, not awaited",
+                         _conf->export_timeout);
   }
   try {
     _registry->save();

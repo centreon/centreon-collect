@@ -48,11 +48,15 @@ class stream : public io::stream, public std::enable_shared_from_this<stream> {
   asio::steady_timer _timer ABSL_GUARDED_BY(_protect);
   bool _stopped ABSL_GUARDED_BY(_protect) = false;
   bool _inflight ABSL_GUARDED_BY(_protect) = false;
+  /* An export tick (_on_timer) is running. */
+  bool _ticking ABSL_GUARDED_BY(_protect) = false;
   uint64_t _exports_sent ABSL_GUARDED_BY(_protect) = 0;
   uint64_t _exports_skipped ABSL_GUARDED_BY(_protect) = 0;
   absl::flat_hash_map<int, uint64_t> _export_failures ABSL_GUARDED_BY(_protect);
 
   void _schedule() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_protect);
+  bool _tick_ended() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_protect);
+  bool _export_ended() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_protect);
   void _on_timer(const boost::system::error_code& ec)
       ABSL_LOCKS_EXCLUDED(_protect);
   void _on_exported(const ::grpc::Status& status) ABSL_LOCKS_EXCLUDED(_protect);
