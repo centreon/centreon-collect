@@ -34,6 +34,7 @@ Decide from the Components table and the Zones of `ARCHITECTURE.md`:
 | Every component, or code shared between them (`common/`, `clib/`) | `docs/conventions/global.md` |
 | A contract between components, the dependency direction, the review criteria, the build, the CI | `ARCHITECTURE.md` |
 | Tests or CI dispatch | `docs/testing.md`, in the component section when it has one |
+| Writing Robot suites and keywords | `docs/conventions/tests.md` |
 | A component marked "to write" | Ask: the global file if the rule holds for every component, otherwise the component's own files (step 4) |
 
 A rule written for one component never goes into the global file "for later", and a global rule is not copied into each component file. Put it in the most specific file that covers its whole scope; elsewhere, link it.

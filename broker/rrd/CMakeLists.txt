@@ -1,5 +1,5 @@
 #
-# Copyright 2011-2025 Centreon
+# Copyright 2011-2026 Centreon
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -61,6 +61,15 @@ else()
       PARENT_SCOPE)
 endif()
 
+# Retention buffer of the points refused by RRD (internal to the RRD module).
+set(RRD_PROTO_DIR "${PROJECT_SOURCE_DIR}/rrd/proto")
+add_library(pb_rrd_retention_lib STATIC "${RRD_PROTO_DIR}/rrd_retention.proto")
+set_target_properties(pb_rrd_retention_lib PROPERTIES POSITION_INDEPENDENT_CODE
+                                                      ON)
+protobuf_generate(TARGET pb_rrd_retention_lib IMPORT_DIRS "${RRD_PROTO_DIR}")
+target_include_directories(pb_rrd_retention_lib
+                           PUBLIC "${CMAKE_CURRENT_BINARY_DIR}")
+
 # RRD module.
 set(RRD "70-rrd")
 set(RRD
@@ -74,7 +83,9 @@ add_library(
   "${SRC_DIR}/factory.cc"
   "${SRC_DIR}/lib.cc"
   "${SRC_DIR}/main.cc"
-  "${SRC_DIR}/output.cc"
+  "${SRC_DIR}/merge.cc"
+  "${SRC_DIR}/retention_manager.cc"
+  "${SRC_DIR}/stream.cc"
   # Headers.
   "${INC_DIR}/com/centreon/broker/rrd/backend.hh"
   "${INC_DIR}/com/centreon/broker/rrd/connector.hh"
@@ -83,12 +94,14 @@ add_library(
   "${INC_DIR}/com/centreon/broker/rrd/exceptions/update.hh"
   "${INC_DIR}/com/centreon/broker/rrd/factory.hh"
   "${INC_DIR}/com/centreon/broker/rrd/lib.hh"
-  "${INC_DIR}/com/centreon/broker/rrd/output.hh")
+  "${INC_DIR}/com/centreon/broker/rrd/merge.hh"
+  "${INC_DIR}/com/centreon/broker/rrd/retention_manager.hh"
+  "${INC_DIR}/com/centreon/broker/rrd/stream.hh")
 set_target_properties("${RRD}" PROPERTIES PREFIX ""
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/broker/lib")
 target_precompile_headers(${RRD} PRIVATE precomp_inc/precomp.hpp)
 add_dependencies("${RRD}" pb_rebuild_message_lib pb_remove_graph_message_lib
-                 process_stat target_broker_message)
+                 process_stat target_broker_message pb_rrd_retention_lib)
 
 # Compile with librrd flags.
 if(LIBRRD_CFLAGS)
@@ -110,6 +123,7 @@ target_link_libraries(
   ${LIBRRD_LDFLAGS}
   bbdo_storage
   centreon_pb_bbdo
+  pb_rrd_retention_lib
   fmt::fmt)
 
 # Testing.
@@ -117,9 +131,12 @@ if(WITH_TESTING)
   set(TESTS_SOURCES
       ${TESTS_SOURCES} "${TEST_DIR}/cached.cc" "${TEST_DIR}/exceptions.cc"
       "${TEST_DIR}/factory.cc" "${TEST_DIR}/lib.cc" "${TEST_DIR}/rrd.cc"
+      "${TEST_DIR}/merge.cc" "${TEST_DIR}/retention_manager.cc"
+      "${TEST_DIR}/stream_retention.cc"
       PARENT_SCOPE)
+  # The tests read RRD files with librrd.
   set(TESTS_LIBRARIES
-      ${TESTS_LIBRARIES} "${RRD}"
+      ${TESTS_LIBRARIES} "${RRD}" ${LIBRRD_LDFLAGS}
       PARENT_SCOPE)
 endif()
 

@@ -23,8 +23,7 @@ Consequences:
 ## Formatting
 
 - C++: the root `.clang-format` (`BasedOnStyle: Chromium`). Format the lines you change. Never reformat untouched code in a functional change; a reformatting is a change of its own. No CI job checks formatting.
-- Python (`tests/resources/`): autopep8.
-- Robot (`tests/**/*.robot`): `robottidy --overwrite tests`.
+- Robot suites and their Python keywords (`tests/`): [`tests.md`](tests.md#formatting).
 - CMake: follow the indentation of the file.
 
 ## Naming
@@ -48,6 +47,11 @@ Types imposed by a third-party API (gRPC reactors, protobuf messages) keep the A
 - Include order: the matching header, then the component headers, then `com/centreon/common/...`, then third-party. Precompiled headers (`precomp.hh`) are included by CMake, not by the sources.
 - `using namespace` only in `.cc` files, never in a header.
 - Generated files (`*.pb.cc`, `*.pb.h`, `version.hh`, configuration files produced by CMake) are never committed; `.gitignore` lists them.
+
+## Classes
+
+- Sections come in this order: `private`, `protected`, `public`.
+- When the private part needs public declarations (a type, an alias), they come first, in a `public` section limited to them; every other public declaration goes in the last section.
 
 ## Errors and logging
 

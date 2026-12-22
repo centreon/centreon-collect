@@ -44,7 +44,7 @@ class factory : public io::factory {
       const std::map<std::string, std::string>& global_params,
       bool& is_acceptor,
       std::shared_ptr<persistent_cache> cache =
-          std::shared_ptr<persistent_cache>()) const;
+          std::shared_ptr<persistent_cache>()) const override;
 };
 }  // namespace rrd
 
