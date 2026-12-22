@@ -1,47 +1,37 @@
 # syntax=docker/dockerfile:1
 
-#############################################
-# Stage 1: Extract files from .deb packages
-#############################################
-FROM debian:13-slim AS extractor
+# Built from the collect build output staged by .github/scripts/collect-docker-stage.sh,
+# passed as the "stage" build context. Context = repo root.
 
-ARG TARGETARCH
+# apt dependency list from the deb depends of the broker package closure
+FROM --platform=$BUILDPLATFORM mikefarah/yq:4.55.1@sha256:fa87b3ad7c976c0bed64906caf15d7038da29b47d70259a613aa7694de6dc71b AS apt-deps
 
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
-    bash -e <<EOF
-apt-get update
-apt-get install -y --no-install-recommends dpkg
-EOF
+COPY packaging/centreon-collect/centreon-broker-cbd.yaml \
+     packaging/centreon-collect/centreon-broker-core.yaml \
+     packaging/centreon-collect/centreon-broker.yaml \
+     packaging/centreon-collect/centreon-clib.yaml \
+     packaging/centreon-collect/centreon-protobuf-lib.yaml \
+     .github/docker/centreon-broker/trixie/build/apt-extra.list \
+     /workdir/
 
-# Extract .deb packages (mounted via --mount during build)
-# NOTE: packages-centreon/ is shared with the sibling centreon-engine build in
-# CI and contains engine/connector .deb files too. Mirrors the exclusion
-# pattern on the centreon-engine Dockerfile (which skips broker-cbd): skip
-# anything engine/connector-specific here, so the bulk COPY below can copy
-# the whole extracted tree without bundling unrelated binaries into this image.
-RUN --mount=type=bind,source=packages-centreon,target=/packages \
-    bash -e <<'EOF'
-mkdir -p /extracted
-cd /packages/${TARGETARCH}
-for deb in *.deb; do
-    case "$deb" in
-        *centreon-engine*|*connector*) continue ;;
-    esac
-    dpkg-deb -x "$deb" /extracted/
+WORKDIR /workdir
+
+# External depends kept raw (alternatives, versions) for apt-get satisfy; internal ones must
+# be in the closure above, which the stage holds.
+# hadolint ignore=DL4006
+RUN <<'EOF'
+set -euo pipefail
+yq '... comments="" | .overrides.deb.depends[]' centreon-*.yaml | sed -e '/^---$/d' -e '/^$/d' | sort -u > /tmp/depends
+closure=$(ls centreon-*.yaml | sed 's/\.yaml$//')
+for pkg in $(sed -n 's/^\(centreon-[^ ]*\).*/\1/p' /tmp/depends); do
+  echo "$closure" | grep -qxF "$pkg" || { echo "$pkg is not in the image closure" >&2; exit 1; }
 done
-rm -rf /extracted/usr/share/doc/* \
-       /extracted/usr/share/man/* \
-       /extracted/usr/share/info/* \
-       /extracted/usr/share/locale/* \
-       /extracted/usr/share/licenses/* \
-       /extracted/var/cache/* \
-       /extracted/var/log/*
+sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' apt-extra.list > /tmp/extra
+grep -v '^centreon-' /tmp/depends | cat - /tmp/extra | paste -sd, - | sed 's/,/, /g' > /tmp/satisfy
+test -s /tmp/satisfy
+echo "=== apt-get satisfy ===" && cat /tmp/satisfy
 EOF
 
-#############################################
-# Stage 2: Runtime - Minimal final image
-#############################################
 FROM debian:13-slim AS runtime
 
 ARG VERSION
@@ -79,82 +69,39 @@ APT::Install-Recommends "false";
 APT::Install-Suggests "false";
 EOF
 
-# Install ONLY runtime dependencies (no -dev packages, no package overhead)
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
-    bash -e <<EOF
+    --mount=type=bind,from=apt-deps,source=/tmp/satisfy,target=/run/apt-deps/satisfy \
+    bash -eo pipefail <<'EOF'
 apt-get update
-apt-get install -y --no-install-recommends \
-    python3-minimal \
-    python3-venv \
-    libmariadb3 \
-    librrd8t64 \
-    libgnutls30t64 \
-    liblua5.4-0 \
-    libssl3 \
-    libssh2-1t64 \
-    libcurl4t64 \
-    zlib1g \
-    ca-certificates
+apt-get satisfy -y --no-install-recommends "$(cat /run/apt-deps/satisfy)"
 rm -rf /tmp/* /var/tmp/* /usr/share/doc/* /usr/share/man/* /usr/share/info/* /usr/share/locale/* /var/cache/apt/* /var/log/*
 EOF
 
-# Create directory structure
-RUN bash -e <<EOF
-mkdir -p /etc/centreon-broker \
-         /var/lib/centreon-broker \
-         /var/log/centreon-broker \
-         /usr/share/centreon/lib/centreon-broker \
-         /usr/share/centreon-broker/lua \
-         /etc/centreon-engine
-chown -R centreon-broker:centreon-broker \
-         /etc/centreon-broker \
-         /var/lib/centreon-broker \
-         /var/log/centreon-broker \
-         /usr/share/centreon-broker
-chmod 775 /etc/centreon-broker \
-          /var/lib/centreon-broker \
-          /var/log/centreon-broker \
-          /usr/share/centreon-broker \
-          /usr/share/centreon-broker/lua
+# Package payload with the .deb modes; owners from the manifest below.
+COPY --link --from=stage rootfs/ /
+
+# Owners of the package payload, and what the package scripts do outside of it.
+RUN --mount=type=bind,from=stage,source=manifest,target=/run/stage/manifest \
+    bash -eo pipefail <<'EOF'
+while read -r mode owner path; do
+  if [[ "$owner" != root:root ]]; then
+    chown "$owner" "$path"
+    chmod "$mode" "$path"
+  fi
+done < /run/stage/manifest
 chmod 0755 /var/spool/centreon
 chmod 0755 /var/lib/centreon-engine
 chmod 0755 /var/lib/centreon-gorgone
 # Private engine-context.json, not a shared volume - group-writable so centreon-broker (already a member) can write it without root.
+mkdir -p /etc/centreon-engine
 chown centreon-engine:centreon-engine /etc/centreon-engine
 chmod 775 /etc/centreon-engine
 EOF
 
-# Copy runtime files from extractor in bulk (binaries, libraries, modules).
-# NOTE: a single non-wildcard destination is required here — Docker does not
-# glob-expand COPY destinations. A per-file cherry-pick was used previously,
-# which happened to be safe on its own, but diverged from the same bulk-copy
-# approach used on the sibling centreon-engine Dockerfile after that one hit
-# a real bug (a wildcard *destination* like "/usr/lib*/ /usr/lib*/" silently
-# created a literal directory named "lib*"). Aligning both Dockerfiles on the
-# same non-wildcard whole-tree copy — safe here because the extractor stage
-# above already excludes engine/connector packages, so nothing unrelated ends
-# up in /extracted/usr/ to begin with.
-COPY --from=extractor --link --chmod=755 \
-    /extracted/usr/ /usr/
-
-# Configuration files (--chown prevents --link)
-COPY --from=extractor --chown=centreon-broker:centreon-broker --chmod=664 \
-     /extracted/etc/ /etc/
-
-# COPY --chmod applies the same mode to every copied entry, files and
-# directories alike — if the .deb package ever ships a subdirectory directly
-# under /etc/centreon-broker/ or /etc/centreon-engine/, the 664 above would
-# clobber the 775 already set on it, making it non-traversable (this exact
-# bug broke centengine.cfg on the sibling centreon-engine image). Re-asserted
-# defensively here since broker has no boot-test/config-wiring-test in CI to
-# catch it if it recurs.
-RUN chmod 0775 /etc/centreon-broker /etc/centreon-engine
-
-# Copy entrypoint scripts (from source repo, not from .deb packages).
 # Root-owned, outside /var/lib/centreon-broker (the broker user's home).
 COPY --chmod=755 \
-     ./.github/docker/centreon-broker/trixie/entrypoint /usr/local/lib/centreon-broker
+     .github/docker/centreon-broker/trixie/rootfs/usr/local/lib/centreon-broker /usr/local/lib/centreon-broker
 
 # Fingerprint of the package-default config (no SQL/storage output - cbd
 # would run but persist nothing). container.sh refuses to start if the
@@ -166,19 +113,9 @@ RUN bash -eo pipefail <<'EOF'
 sha256sum /etc/centreon-broker/central-broker.json | cut -d' ' -f1 > /var/lib/centreon-broker/.default-config.sha256
 EOF
 
-# Verify critical runtime files. Checking the dynamic linker can actually
-# resolve cbd/cbwd's shared libs (rather than guessing libcentreon_clib.so's
-# exact path with a glob) is what caught the equivalent bug on the sibling
-# centreon-engine Dockerfile — a bad copy path can pass a file-existence
-# check while still being unresolvable at runtime.
-RUN bash -eo pipefail <<'EOF'
-test -f /usr/sbin/cbd
-test -f /usr/sbin/cbwd
-ls /usr/share/centreon/lib/centreon-broker/*.so >/dev/null
-ls /etc/centreon-broker/*.json >/dev/null
-! ldd /usr/sbin/cbd | grep -q "not found"
-! ldd /usr/sbin/cbwd | grep -q "not found"
-EOF
+RUN --mount=type=bind,from=stage,source=manifest,target=/run/stage/manifest \
+    --mount=type=bind,source=.github/docker/centreon-engine/trixie/build/stage-check.sh,target=/run/stage/stage-check.sh \
+    bash /run/stage/stage-check.sh /run/stage/manifest
 
 # Deps for api_control.py (reload/restart shim). Unpinned: internal shim, not a published library.
 RUN bash -e <<EOF

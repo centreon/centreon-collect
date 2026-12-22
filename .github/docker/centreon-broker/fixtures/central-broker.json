@@ -1,0 +1,60 @@
+{
+    "centreonBroker": {
+        "broker_id": 1,
+        "broker_name": "e2e-test-broker",
+        "poller_id": 1,
+        "poller_name": "e2e-test-poller",
+        "module_directory": "/usr/share/centreon/lib/centreon-broker",
+        "log_timestamp": true,
+        "log_thread_id": false,
+        "event_queue_max_size": 100000,
+        "command_file": "",
+        "cache_directory": "/var/lib/centreon-broker",
+        "bbdo_version": "3.0.1",
+        "log": {
+            "directory": "/var/log/centreon-broker",
+            "filename": "",
+            "max_size": 0,
+            "loggers": {
+                "core": "info",
+                "config": "info",
+                "lua": "info",
+                "rrd": "info"
+            }
+        },
+        "input": [
+            {
+                "name": "e2e-test-broker-input",
+                "port": "5669",
+                "buffering_timeout": "0",
+                "retry_interval": "5",
+                "protocol": "bbdo",
+                "tls": "auto",
+                "negotiation": "yes",
+                "one_peer_retention_mode": "no",
+                "compression": "auto",
+                "type": "ipv4"
+            }
+        ],
+        "output": [
+            {
+                "name": "e2e-test-broker-rrd",
+                "metrics_path": "/var/lib/centreon-broker/",
+                "status_path": "/var/lib/centreon-broker/",
+                "retry_interval": "5",
+                "buffering_timeout": "0",
+                "write_metrics": "yes",
+                "write_status": "yes",
+                "type": "rrd"
+            },
+            {
+                "name": "e2e-test-broker-lua",
+                "type": "lua",
+                "path": "/etc/centreon-broker/e2e-test.lua"
+            }
+        ],
+        "grpc": {
+            "port": 51001
+        }
+    }
+}
