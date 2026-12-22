@@ -1,7 +1,7 @@
 #!/bin/bash
 #
-# Every staged path has the mode and owner of the .deb, and every staged ELF resolves all its
-# shared libraries: a missing apt dependency fails the build.
+# Every staged path has the mode and owner of the .deb and is not world-writable, and every staged
+# ELF resolves all its shared libraries: a missing apt dependency fails the build.
 #
 # Usage: stage-check.sh <manifest>
 set -euo pipefail
@@ -13,6 +13,10 @@ while read -r mode owner path; do
   actual="$(stat -c '%04a %U:%G' "$path")"
   if [[ "$actual" != "$mode $owner" ]]; then
     echo "$path: $actual, expected $mode $owner" >&2
+    rc=1
+  fi
+  if (( 8#${actual%% *} & 8#002 )); then
+    echo "$path: world-writable (${actual%% *})" >&2
     rc=1
   fi
   if [[ ! -f "$path" ]] || ! cmp -s -n 4 "$path" <(printf '\177ELF'); then

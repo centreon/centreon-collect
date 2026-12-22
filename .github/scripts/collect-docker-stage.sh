@@ -76,7 +76,12 @@ for yaml in "$@"; do
       else
         path="$(usr_merge "$dst")"
       fi
-      file_mode="$(printf '%04o' "$((8#${mode:-$(stat -c '%a' "$file")}))")"
+      if [[ -n "$mode" ]]; then
+        file_mode="$(printf '%04o' "$((8#$mode))")"
+      else
+        # nfpm applies its default umask (0002) to a mode read from the file
+        file_mode="$(printf '%04o' "$((8#$(stat -c '%a' "$file") & ~8#002))")"
+      fi
       mkdir -p "$(dirname "$rootfs$path")"
       cp "$file" "$rootfs$path"
       chmod "$file_mode" "$rootfs$path"
