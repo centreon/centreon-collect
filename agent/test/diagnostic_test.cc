@@ -211,7 +211,8 @@ class diagnostic_test : public ::testing::Test {
         std::make_shared<spdlog::sinks::ostream_sink_mt>(_report_content));
     _report->set_pattern("%v");
     _details = spdlog::default_logger();
-    _options.connect = std::chrono::seconds(2);
+    // Windows reports a refusal after about 2s
+    _options.connect = std::chrono::seconds(5);
     _options.exchange = std::chrono::seconds(5);
     _options.incoming_connection = std::chrono::seconds(10);
     _options.bootstrap_ca_path = _dir / "cma-ca.crt";
@@ -589,8 +590,9 @@ TEST_F(diagnostic_test, reverse_token_refused) {
 
 TEST(diagnostic_tcp, refused) {
   std::string error;
+  // Windows reports a refusal after about 2s
   ASSERT_EQ(diagnostic::tcp_connect(fmt::format("localhost:{}", free_port()),
-                                    std::chrono::seconds(2), error),
+                                    std::chrono::seconds(5), error),
             diagnostic::e_tcp_result::refused);
 }
 

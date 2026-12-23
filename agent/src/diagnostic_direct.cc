@@ -90,33 +90,48 @@ diagnostic::e_tcp_result diagnostic::tcp_connect(
     return e_tcp_result::unresolved;
   }
 
-  asio::ip::tcp::socket socket(io_context);
-  asio::steady_timer timer(io_context, timeout);
-  bool timed_out = false;
-  boost::system::error_code connect_error;
-  asio::async_connect(socket, endpoints,
-                      [&](const boost::system::error_code& err,
-                          const asio::ip::tcp::endpoint&) {
-                        connect_error = err;
-                        timer.cancel();
-                      });
-  timer.async_wait([&](const boost::system::error_code& err) {
-    if (!err) {
-      timed_out = true;
-      boost::system::error_code ignored;
-      socket.close(ignored);
-    }
-  });
-  io_context.run();
+  // each address has its own timeout: Windows reports a refusal only after
+  // retrying the SYN (about 2s), and localhost resolves to ::1 and 127.0.0.1
+  bool any_timeout = false;
+  bool any_refused = false;
+  boost::system::error_code last_error;
+  for (const auto& entry : endpoints) {
+    asio::ip::tcp::socket socket(io_context);
+    asio::steady_timer timer(io_context, timeout);
+    bool timed_out = false;
+    boost::system::error_code connect_error;
+    socket.async_connect(entry.endpoint(),
+                         [&](const boost::system::error_code& err) {
+                           connect_error = err;
+                           timer.cancel();
+                         });
+    timer.async_wait([&](const boost::system::error_code& err) {
+      if (!err) {
+        timed_out = true;
+        boost::system::error_code ignored;
+        socket.close(ignored);
+      }
+    });
+    io_context.restart();
+    io_context.run();
 
-  if (timed_out || connect_error == asio::error::timed_out) {
+    if (timed_out || connect_error == asio::error::timed_out) {
+      any_timeout = true;
+    } else if (!connect_error) {
+      return e_tcp_result::connected;
+    } else {
+      last_error = connect_error;
+      if (connect_error == asio::error::connection_refused) {
+        any_refused = true;
+      }
+    }
+  }
+
+  if (any_timeout) {
     return e_tcp_result::timeout;
   }
-  if (!connect_error) {
-    return e_tcp_result::connected;
-  }
-  error = connect_error.message();
-  if (connect_error == asio::error::connection_refused) {
+  error = last_error.message();
+  if (any_refused) {
     return e_tcp_result::refused;
   }
   return e_tcp_result::error;

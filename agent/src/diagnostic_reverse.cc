@@ -254,8 +254,18 @@ bool diagnostic::_run_server() {
       const asio::ip::tcp::endpoint listen_endpoint = *endpoints.begin();
       acceptor.open(listen_endpoint.protocol(), ec);
       if (!ec) {
+#ifdef _WIN32
+        // on Windows, SO_REUSEADDR lets a socket take a port already in use
+        acceptor.set_option(
+            asio::detail::socket_option::boolean<SOL_SOCKET,
+                                                 SO_EXCLUSIVEADDRUSE>(true),
+            ec);
+#else
         acceptor.set_option(asio::socket_base::reuse_address(true), ec);
-        acceptor.bind(listen_endpoint, ec);
+#endif
+        if (!ec) {
+          acceptor.bind(listen_endpoint, ec);
+        }
       }
       if (!ec) {
         acceptor.listen(asio::socket_base::max_listen_connections, ec);
