@@ -821,7 +821,7 @@ not19
     Ctn Engine Config Set Value In Services    0    service_1    notification_options    w,c,r
     Ctn Engine Config Set Value In Services    0    service_1    notifications_enabled    1
     Ctn Engine Config Set Value In Services    0    service_1    notification_period    24x7
-    Ctn Engine Config Set Value In Services    0    service_1    first_notification_delay    3
+    Ctn Engine Config Set Value In Services    0    service_1    first_notification_delay    10
     Ctn Engine Config Replace Value In Services    0    service_1    check_interval    2
     Ctn Engine Config Replace Value In Services    0    service_1    retry_interval    2
     Ctn Engine Config Set Value In Contacts    0    John_Doe    host_notification_commands    command_notif
@@ -853,9 +853,9 @@ not19
     Should Be True    ${result[0]}    No notification has been sent concerning a critical service
     ${notification_date}    Ctn Extract Date From Log    ${result[1][0]}
 
-    # the engine compares whole seconds: a delay of 3 lets the notification go more than 2s after the HARD state
+    # results are processed every 5s (check_result_reaper_frequency) and the delay counts from the HARD check: 10s leave a gap of at least 5s
     ${delay}    Subtract Date From Date    ${notification_date}    ${hard_date}
-    Should Be True    ${delay} > 2    The notification was sent ${delay}s after the HARD state, before the first notification delay of 3s
+    Should Be True    ${delay} > 2    The notification was sent ${delay}s after the HARD state, before the first notification delay of 10s
 
     Ctn Stop Engine
     Ctn Kindly Stop Broker
