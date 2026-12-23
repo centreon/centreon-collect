@@ -78,14 +78,9 @@ jobs:
       line_tag: ${{ steps.compute-tag.outputs.line_tag }}
       build_date: ${{ steps.build-date.outputs.date }}
     steps:
-      - name: Checkout sources
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: .github/actions
-
       - name: Compute Docker tag
         id: compute-tag
-        uses: ./.github/actions/compute-docker-candidate-tag
+        uses: centreon/github-actions/docker/compute-docker-candidate-tag@docker/v1
         with:
           ref: ${{ github.head_ref || github.ref_name }}
           ref_type: ${{ github.ref_type }}
