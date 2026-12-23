@@ -334,13 +334,14 @@ bool diagnostic::_check_received_configuration(const AgentConfiguration& conf) {
 int run_diagnostic(const diagnostic::config_source& source) {
   std::shared_ptr<spdlog::logger> report =
       spdlog::stdout_color_mt("centagent-diagnostic");
-  report->set_pattern("%^%v%$");
+  // same date and time as log_v2
+  report->set_pattern("[%Y-%m-%dT%H:%M:%S.%e%z] %^%v%$");
   report->set_level(spdlog::level::trace);
 
   // details of the gRPC and TLS layers, and global SPDLOG_* macros
   std::shared_ptr<spdlog::logger> details =
       spdlog::stdout_color_mt("centreon-monitoring-agent");
-  details->set_pattern("       %^[%l]%$ %v");
+  details->set_pattern("[%Y-%m-%dT%H:%M:%S.%e%z]        %^[%l]%$ %v");
   details->set_level(spdlog::level::warn);
   spdlog::set_default_logger(details);
   g_logger = details;

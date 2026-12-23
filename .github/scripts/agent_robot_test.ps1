@@ -128,6 +128,89 @@ Start-Sleep -Seconds 2
 Write-Host "start manually agent (poller initiated connection, encryption)"
 Start-Process -FilePath build_windows\agent\Release\centagent.exe -ArgumentList "--standalone --service-name CentreonMonitoringAgent1" -RedirectStandardOutput reports\encrypted_reversed_centagent_stdout.log -RedirectStandardError reports\encrypted_reversed_centagent_stderr.log
 
+# --diagnostic tests that don't need Engine, with a JSON configuration file
+# or with the registry key of an installed instance
+# The output of each test is saved in reports\diagnostic_<name>.log
+$diagnostic_failed = $false
+$diagnostic_dir = $current_dir + "\reports\diagnostic"
+New-Item -Path $diagnostic_dir -ItemType Directory -Force | Out-Null
+
+# write a JSON configuration file from a hashtable
+function Write-Diagnostic-Config($name, $config) {
+    $path = "${diagnostic_dir}\${name}.json"
+    $config | ConvertTo-Json | Set-Content -Path $path -Encoding Ascii
+    return $path
+}
+
+# run centagent.exe with $arguments, check the exit code and that each line of
+# $expected is in the output
+function Test-Diagnostic($name, $arguments, $expected_exit_code, $expected) {
+    # a line on stderr must not stop the script
+    $ErrorActionPreference = 'Continue'
+    $output = & build_windows\agent\Release\centagent.exe @arguments 2>&1 | Out-String
+    $exit_code = $LASTEXITCODE
+    Set-Content -Path "${current_dir}\reports\diagnostic_${name}.log" -Value $output
+    $errors = @()
+    if ($exit_code -ne $expected_exit_code) {
+        $errors += "exit code $exit_code instead of $expected_exit_code"
+    }
+    foreach ($line in $expected) {
+        if (-not $output.Contains($line)) {
+            $errors += "'$line' not found"
+        }
+    }
+    if ($errors.Count -gt 0) {
+        Write-Host "diagnostic test $name failed: $($errors -join ', ')"
+        Write-Host $output
+        $script:diagnostic_failed = $true
+    }
+    else {
+        Write-Host "diagnostic test $name passed"
+    }
+}
+
+# nothing listens on port 4330 (127.0.0.1: on Windows, each refused address
+# of localhost takes about 2 seconds, near the connection timeout)
+$config_path = Write-Diagnostic-Config "connection_refused" @{
+    host = 'host_1'; endpoint = '127.0.0.1:4330'; encryption = 'no'
+}
+Test-Diagnostic "json_connection_refused" @('--diagnostic', $config_path, '--service-name', 'CentreonMonitoringAgent1') 1 @(
+    "[ OK ] configuration $config_path parsed"
+    "the rights on files are computed for the account LocalSystem"
+    "connection to 127.0.0.1:4330 refused"
+)
+
+$config_path = Write-Diagnostic-Config "no_endpoint" @{ host = 'host_1' }
+Test-Diagnostic "json_no_endpoint" @('--diagnostic', $config_path) 1 @(
+    "[FAIL] the configuration $config_path is not correct"
+)
+
+$missing_custom_check_file = $diagnostic_dir + "\missing_custom_check.txt"
+$config_path = Write-Diagnostic-Config "custom_check_file_missing" @{
+    host = 'host_1'; endpoint = '127.0.0.1:4330'; encryption = 'no'
+    custom_check_file = $missing_custom_check_file
+}
+Test-Diagnostic "json_custom_check_file_missing" @('--diagnostic', $config_path, '--service-name', 'CentreonMonitoringAgent1') 1 @(
+    "[FAIL] the custom check file $missing_custom_check_file is not readable by the account LocalSystem"
+)
+
+# the rights are computed for the current account when the service doesn't exist
+$config_path = Write-Diagnostic-Config "unknown_service" @{
+    host = 'host_1'; endpoint = '127.0.0.1:4330'; encryption = 'no'
+}
+Test-Diagnostic "json_unknown_service" @('--diagnostic', $config_path, '--service-name', 'NoCentreonMonitoringAgent') 1 @(
+    "[WARN] the service NoCentreonMonitoringAgent is not installed"
+    "connection to 127.0.0.1:4330 refused"
+)
+
+# without a file, the registry key of the instance is read (Engine is not
+# started yet: nothing listens on its endpoint localhost:4319, the connection
+# is refused or times out)
+Test-Diagnostic "registry" @('--diagnostic', '--service-name', 'CentreonMonitoringAgent5') 1 @(
+    "[ OK ] configuration SOFTWARE\Centreon\CentreonMonitoringAgent5 parsed"
+    "the rights on files are computed for the account LocalSystem"
+)
+
 
 $uptime = (Get-WmiObject -Class Win32_OperatingSystem).LastBootUpTime #dtmf format
 $d_uptime = [Management.ManagementDateTimeConverter]::ToDateTime($uptime)  #datetime format
@@ -199,6 +282,11 @@ wsl cd $wsl_path `&`& .github/scripts/wsl-collect-test-robot.sh broker-engine/$r
 
 #something wrong in robot test => exit 1 => failure
 if (Test-Path -Path 'reports\windows-cma-failed' -PathType Container) {
+    exit 1
+}
+
+if ($diagnostic_failed) {
+    Write-Host "at least one diagnostic test failed, see reports\diagnostic_*.log"
     exit 1
 }
 
