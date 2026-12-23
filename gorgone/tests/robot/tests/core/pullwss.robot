@@ -123,6 +123,8 @@ check one poller cannot connect to a central with env var ${id}
         ...      5     pullwss    do_not_exists:myPollerToken               [proxy-httpserver] cannot get token
 
 check poller token revocation
+    # A passing run takes about 5 minutes: setup, 8 absence checks of 15s and 2 reconnects of about 70s.
+    [Timeout]    7 minutes
     [Teardown]    Run Keywords
     ...    Remove Environment Variable    GORGONE_TOKEN
     ...    AND
