@@ -278,7 +278,7 @@ static bool persist_ca_path_in_config_file(
 /**
  * @brief Resolve platform default target file for a bootstrapped CA.
  */
-static std::filesystem::path get_default_bootstrap_ca_path(
+std::filesystem::path get_default_bootstrap_ca_path(
     const std::shared_ptr<spdlog::logger>& logger [[maybe_unused]]) {
 #if defined(_WIN32)
   char module_path[MAX_PATH] = {};
@@ -412,11 +412,11 @@ void ca_bootstrap_workflow::run() {
   SPDLOG_LOGGER_WARN(_logger,
                      "Full TLS connection to {} failed and fingerprint is "
                      "configured; trying "
-                     "TLS_SKIP_VERIFY_CA CA bootstrap",
+                     "TLS_SKIP_VERIFY_CA_AND_HOST CA bootstrap",
                      _conf.get_endpoint());
 
-  std::optional<std::string> ca_pem = fetch_ca_with_tls_skip_verify();
-  if (!ca_pem || !validate_ca_fingerprint(*ca_pem)) {
+  std::optional<std::string> ca_pem = fetch_and_validate_ca();
+  if (!ca_pem) {
     return;
   }
 
@@ -432,6 +432,21 @@ void ca_bootstrap_workflow::run() {
         "TLS will work this session only",
         _conf.get_endpoint());
   }
+}
+
+/**
+ * @brief Fetch the remote CA over TLS_SKIP_VERIFY_CA_AND_HOST and keep it only
+ * if its fingerprint matches the configured one. Nothing is persisted.
+ *
+ * @return CA PEM when fetched and matching, `std::nullopt` otherwise.
+ */
+std::optional<std::string> ca_bootstrap_workflow::fetch_and_validate_ca()
+    const {
+  std::optional<std::string> ca_pem = fetch_ca_with_tls_skip_verify();
+  if (!ca_pem || !validate_ca_fingerprint(*ca_pem)) {
+    return std::nullopt;
+  }
+  return ca_pem;
 }
 
 /**
@@ -466,7 +481,7 @@ bool ca_bootstrap_workflow::probe_full_tls_connection() const {
 }
 
 /**
- * @brief Fetch the remote CA certificate over TLS_SKIP_VERIFY_CA mode.
+ * @brief Fetch the remote CA certificate over TLS_SKIP_VERIFY_CA_AND_HOST mode.
  *
  * @return remote CA PEM when retrieval succeeds, `std::nullopt` otherwise.
  */
@@ -475,7 +490,7 @@ ca_bootstrap_workflow::fetch_ca_with_tls_skip_verify() const {
   auto temp_grpc_conf =
       std::make_shared<com::centreon::common::grpc::grpc_config>(
           _conf.get_endpoint(),
-          com::centreon::common::grpc::grpc_config::TLS_SKIP_VERIFY_CA,
+          com::centreon::common::grpc::grpc_config::TLS_SKIP_VERIFY_CA_AND_HOST,
           read_file_content(_conf.get_public_cert_file(), _logger),
           read_file_content(_conf.get_private_key_file(), _logger), "" /* ca */,
           _conf.get_ca_name(), true, 30,
@@ -499,7 +514,8 @@ ca_bootstrap_workflow::fetch_ca_with_tls_skip_verify() const {
       stub->GetCACertificate(&context, request, &response);
   if (!status.ok()) {
     SPDLOG_LOGGER_WARN(
-        _logger, "CA bootstrap via TLS_SKIP_VERIFY_CA failed for {}: {} ({})",
+        _logger,
+        "CA bootstrap via TLS_SKIP_VERIFY_CA_AND_HOST failed for {}: {} ({})",
         _conf.get_endpoint(), status.error_message(),
         static_cast<int>(status.error_code()));
     return std::nullopt;

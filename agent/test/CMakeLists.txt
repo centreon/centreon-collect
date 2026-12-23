@@ -16,7 +16,8 @@
 # For more information : contact@centreon.com
 #
 
-set(SRC_COMMON agent_info_test.cc check_test.cc check_exec_test.cc drive_size_test.cc
+set(SRC_COMMON agent_info_test.cc check_test.cc check_exec_test.cc
+               diagnostic_test.cc drive_size_test.cc
                check_health_test.cc scheduler_test.cc
                check_timeperiod_test.cc test_main.cc)
 
@@ -62,6 +63,7 @@ if(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
   target_link_libraries(
     ut_agent
     PRIVATE centagent_lib
+            centreon_grpc
             centreon_common_timeperiod
             centreon_common
             centreon_process
@@ -85,6 +87,7 @@ else()
   target_link_libraries(
     ut_agent
     PRIVATE centagent_lib
+            centreon_grpc
             centreon_common_timeperiod
             centreon_common
             centreon_process

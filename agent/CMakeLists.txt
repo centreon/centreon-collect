@@ -129,11 +129,16 @@ set ( SRC_PB_OTEL
 set( SRC_COMMON
   ${NATIVE_SRC}/agent_info.cc
   ${NATIVE_SRC}/check_cpu.cc
+  ${NATIVE_SRC}/native_service_account.cc
   ${SRC_DIR}/agent.grpc.pb.cc
   ${SRC_DIR}/agent.pb.cc
   ${SRC_DIR}/bireactor.cc
   ${SRC_DIR}/check.cc
   ${SRC_DIR}/check_exec.cc
+  ${SRC_DIR}/diagnostic.cc
+  ${SRC_DIR}/diagnostic_direct.cc
+  ${SRC_DIR}/diagnostic_reverse.cc
+  ${SRC_DIR}/service_account.cc
   ${SRC_DIR}/drive_size.cc
   ${SRC_DIR}/grpc_ca_bootstrap.cc
   ${SRC_DIR}/check_health.cc

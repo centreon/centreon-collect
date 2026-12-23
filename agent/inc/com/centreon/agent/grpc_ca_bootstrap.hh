@@ -47,6 +47,8 @@ class ca_bootstrap_workflow {
 
   void run();
 
+  std::optional<std::string> fetch_and_validate_ca() const;
+
  private:
   bool is_bootstrap_needed() const;
   bool probe_full_tls_connection() const;
@@ -82,6 +84,13 @@ void bootstrap_ca_from_fingerprint_if_needed(
 
 std::string read_file_content(const std::filesystem::path& file_path,
                               const std::shared_ptr<spdlog::logger>& logger);
+
+/**
+ * @brief Path of the file where a bootstrapped CA is written when it is not
+ * persisted in a platform trust store.
+ */
+std::filesystem::path get_default_bootstrap_ca_path(
+    const std::shared_ptr<spdlog::logger>& logger);
 }  // namespace com::centreon::agent
 
 #endif

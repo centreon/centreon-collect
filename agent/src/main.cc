@@ -28,6 +28,7 @@
 #include "check_health.hh"
 
 #include "config.hh"
+#include "diagnostic.hh"
 #include "drive_size.hh"
 #include "grpc_ca_bootstrap.hh"
 #include "streaming_client.hh"
@@ -91,11 +92,22 @@ int main(int argc, char* argv[]) {
     return 1;
   }
 
+  if (!strcmp(argv[1], "--diagnostic")) {
+    if (argc < 3) {
+      SPDLOG_ERROR("Usage: {} --diagnostic <path to json config file>",
+                   argv[0]);
+      return 1;
+    }
+    return run_diagnostic(argv[2]);
+  }
+
   if (!strcmp(argv[1], "--help")) {
     SPDLOG_INFO(
-        "Usage: {} <path to json config file>\nSchema of the config "
-        "file is:\n{}",
-        argv[0], config::config_schema);
+        "Usage: {} <path to json config file>\n"
+        "       {} --diagnostic <path to json config file>: check the "
+        "configuration and the connection to Engine, then exit\nSchema of "
+        "the config file is:\n{}",
+        argv[0], argv[0], config::config_schema);
     std::cout << std::endl << "Native checks options:" << std::endl;
     check_cpu::help(std::cout);
     check_health::help(std::cout);

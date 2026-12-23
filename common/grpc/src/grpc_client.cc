@@ -41,8 +41,8 @@ static void force_native_dns_resolver() {
 /**
  * @brief Certificate verifier that unconditionally accepts any peer.
  *
- * Used for the TLS_SKIP_VERIFY_CA bootstrap channel where server identity
- * is validated via CA-fingerprint instead of the TLS hostname check.
+ * Used for the TLS_SKIP_VERIFY_CA_AND_HOST channel (CA bootstrap), where the
+ * server identity is validated via CA-fingerprint instead of the TLS checks.
  */
 class skip_all_certificate_verifier
     : public ::grpc::experimental::ExternalCertificateVerifier {
@@ -57,6 +57,62 @@ class skip_all_certificate_verifier
   void Cancel(
       ::grpc::experimental::TlsCustomVerificationCheckRequest*) override {}
 };
+
+/**
+ * @brief Build the TLS credentials of the modes that relax the verification
+ * of the server certificate (TLS_SKIP_VERIFY_CA_AND_HOST, TLS_SKIP_VERIFY_HOST,
+ * TLS_SKIP_VERIFY_CA).
+ *
+ * @param conf configuration: security mode, CA, client certificate and key
+ * @return std::shared_ptr<::grpc::ChannelCredentials>
+ */
+static std::shared_ptr<::grpc::ChannelCredentials> relaxed_tls_credentials(
+    const grpc_config& conf) {
+  ::grpc::experimental::TlsChannelCredentialsOptions options;
+  switch (conf.get_security_mode()) {
+    case grpc_config::TLS_SKIP_VERIFY_HOST: {
+      // the chain is verified against the configured CA (system roots when
+      // none), the host name verifier is replaced by a no-op one
+      std::vector<::grpc::experimental::IdentityKeyCertPair> identity;
+      if (!conf.get_cert().empty() && !conf.get_key().empty()) {
+        identity.push_back({conf.get_key(), conf.get_cert()});
+      }
+      if (!conf.get_ca().empty() || !identity.empty()) {
+        options.set_certificate_provider(
+            std::make_shared<
+                ::grpc::experimental::StaticDataCertificateProvider>(
+                conf.get_ca(), identity));
+        if (!conf.get_ca().empty()) {
+          options.watch_root_certs();
+        }
+        if (!identity.empty()) {
+          options.watch_identity_key_cert_pairs();
+        }
+      }
+      options.set_verify_server_certs(true);
+      options.set_check_call_host(false);
+      options.set_certificate_verifier(
+          std::make_shared<::grpc::experimental::NoOpCertificateVerifier>());
+    } break;
+    case grpc_config::TLS_SKIP_VERIFY_CA:
+      // the chain is not verified, the endpoint host must be in the server
+      // certificate, at the handshake and on each call
+      options.set_verify_server_certs(false);
+      options.set_certificate_verifier(
+          std::make_shared<
+              ::grpc::experimental::HostNameCertificateVerifier>());
+      break;
+    default:  // TLS_SKIP_VERIFY_CA_AND_HOST
+      // neither the chain nor the host name, at the handshake and on each call
+      options.set_verify_server_certs(false);
+      options.set_check_call_host(false);
+      options.set_certificate_verifier(
+          ::grpc::experimental::ExternalCertificateVerifier::Create<
+              skip_all_certificate_verifier>());
+      break;
+  }
+  return ::grpc::experimental::TlsCredentials(options);
+}
 
 /**
  * @brief Construct a new grpc client base::grpc client base object
@@ -99,15 +155,14 @@ grpc_client_base::grpc_client_base(
   }
   std::shared_ptr<::grpc::ChannelCredentials> creds;
   if (conf->is_crypted()) {
-    if (conf->get_security_mode() == grpc_config::TLS_SKIP_VERIFY_CA) {
-      ::grpc::experimental::TlsChannelCredentialsOptions options;
-      options.set_verify_server_certs(false);
-      options.set_check_call_host(false);
-      options.set_certificate_verifier(
-          ::grpc::experimental::ExternalCertificateVerifier::Create<
-              skip_all_certificate_verifier>());
-      creds = ::grpc::experimental::TlsCredentials(options);
-      SPDLOG_LOGGER_INFO(_logger, "skip ca verify encrypted connection to {}",
+    if (conf->get_security_mode() == grpc_config::TLS_SKIP_VERIFY_CA_AND_HOST ||
+        conf->get_security_mode() == grpc_config::TLS_SKIP_VERIFY_HOST ||
+        conf->get_security_mode() == grpc_config::TLS_SKIP_VERIFY_CA) {
+      creds = relaxed_tls_credentials(*conf);
+      SPDLOG_LOGGER_INFO(_logger,
+                         "relaxed server verification (security mode {}) on "
+                         "encrypted connection to {}",
+                         static_cast<int>(conf->get_security_mode()),
                          conf->get_hostport());
     } else {
       ::grpc::SslCredentialsOptions ssl_opts = {conf->get_ca(), conf->get_key(),

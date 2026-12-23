@@ -47,6 +47,7 @@ agent/
 | Entry points | `src/main.cc`, `src/main_win.cc` | Start-up, signals, Windows service, plain-text expiry |
 | Local configuration | `src/config.cc`, `src/config_win.cc`, `inc/.../config.hh` | Singleton read once; custom checks hot reload |
 | CA bootstrap | `src/grpc_ca_bootstrap.cc` | Fetch and pin the CA by fingerprint |
+| Diagnostic | `src/diagnostic.cc` (common steps), `src/diagnostic_direct.cc` (direct mode), `src/diagnostic_reverse.cc` (reverse mode), `src/service_account.cc`, `native_*/src/native_service_account.cc` | `--diagnostic`: checks the configuration and the connection to Engine step by step (`agent/doc/diagnostic.md`), then exits |
 | Transport | `bireactor`, `streaming_client`, `streaming_server` | One bidirectional stream, reconnection, token check |
 | Scheduler | `src/scheduler.cc` | Rebuild on configuration, spreading, slots, concurrency, timeperiods, OTLP batching |
 | Check builder | `scheduler::default_check_builder` | Decrypt, JSON → native check, else `check_exec`, errors → `check_dummy` |
@@ -82,7 +83,7 @@ One `asio::io_context` (`g_io_context`) runs on the main thread: scheduler, chec
 | Windows Event Log subscription callback | Fills `event_container` under `absl::Mutex` |
 | Child processes | Complete through asio (`common/process`) |
 
-A thread pool or a thread per check was rejected: the load is bounded by `max_concurrent_checks`, not by CPU, and every check and timer would need locking. Before `run()` starts, start-up code may block (the CA bootstrap waits up to 5 s in `WaitForConnected`, then makes the unary `GetCACertificate` call, which sets no deadline). A blocking call on the io thread after that delays every check and the export.
+A thread pool or a thread per check was rejected: the load is bounded by `max_concurrent_checks`, not by CPU, and every check and timer would need locking. Before `run()` starts, start-up code may block (the CA bootstrap waits up to 5 s in `WaitForConnected`, then makes the unary `GetCACertificate` call, which sets no deadline). A blocking call on the io thread after that delays every check and the export. `--diagnostic` runs instead of `run()`: every step is synchronous and bounded by a timeout; in reverse mode, its gRPC server threads hand the Engine connection to the main thread under a mutex.
 
 Unit tests run the same `io_context` on a dedicated thread (`agent/test/test_main.cc`).
 
@@ -172,7 +173,8 @@ The agent runs as a service on customer hosts (user `centreon-monitoring-agent` 
 
 - **Transport.** `encryption` is `full` (TLS, server verified), `insecure` (same TLS credentials and CA check as `full`; only the expected server name is replaced by `ca_name` when set) or `no` (plain text). In plain text the agent logs a warning and stops after one hour (`main.cc`, `main_win.cc`); plain text is for demos.
 - **Peer authentication.** Direct mode: the agent sends `token`. Reversed mode: `token` is the trusted set checked in `streaming_server::Import`.
-- **CA distribution.** With `fingerprint` set, `ca_bootstrap_workflow` (direct mode) probes full TLS with the current settings; on failure it fetches the CA over `TLS_SKIP_VERIFY_CA`, keeps it only if its SHA-256 fingerprint matches, persists it (Linux: file owned by the agent account plus JSON; Windows: Local Machine store, or file plus registry) and logs the change at CRITICAL with `[SECURITY]`.
+- **CA distribution.** With `fingerprint` set, `ca_bootstrap_workflow` (direct mode) probes full TLS with the current settings; on failure it fetches the CA over `TLS_SKIP_VERIFY_CA_AND_HOST` (server certificate not verified), keeps it only if its SHA-256 fingerprint matches, persists it (Linux: file owned by the agent account plus JSON; Windows: Local Machine store, or file plus registry) and logs the change at CRITICAL with `[SECURITY]`.
+- **Diagnostic.** `--diagnostic` looks for the cause of a TLS failure with the relaxed modes of `common::grpc::grpc_config`: `TLS_SKIP_VERIFY_CA` (endpoint host verified, CA not), `TLS_SKIP_VERIFY_HOST` (CA verified, endpoint host not) and `TLS_SKIP_VERIFY_CA_AND_HOST` (no verification). Probes only open the connection; the exchange that follows sends the token, and the report warns about it. A CA fetched by fingerprint is checked like the bootstrap does but kept in memory: the diagnostic writes nothing. Rights on files are computed for the service account from their permissions (Linux: owner, group and mode bits; Windows: `AuthzAccessCheck`), since the diagnostic runs under another account.
 - **Credentials.** With `key` and `salt`, command lines start with `encrypt::` (AES-256, `common/crypto/aes256`). The agent decrypts at build time, re-encrypts the arguments in `process_args`, decrypts them just before `start_process` and clears the plain text right after.
 - **Local commands.** Custom checks come from a file owned by the host administrator; Engine only names them. Command lines are split by `common::process::parse_cmd_line` and run without a shell.
 
