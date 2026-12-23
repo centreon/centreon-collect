@@ -843,9 +843,19 @@ not19
     ${result}    Ctn Check Service Resource Status With Timeout    host_1    service_1    ${2}    60    HARD
     Should Be True    ${result}    Service (host_1,service_1) should be CRITICAL HARD
 
+    ${content}    Create List    SERVICE ALERT: host_1;service_1;CRITICAL;HARD;3;
+    ${result}    Ctn Find In Log With Timeout With Line    ${engineLog0}    ${start}    ${content}    60
+    Should Be True    ${result[0]}    No HARD alert for the critical service
+    ${hard_date}    Ctn Extract Date From Log    ${result[1][0]}
+
     ${content}    Create List    SERVICE NOTIFICATION: John_Doe;host_1;service_1;CRITICAL;command_notif;
-    ${result}    Ctn Find In Log With Timeout    ${engineLog0}    ${start}    ${content}    100
-    Should Be True    ${result}    No notification has been sent concerning a critical service
+    ${result}    Ctn Find In Log With Timeout With Line    ${engineLog0}    ${start}    ${content}    100
+    Should Be True    ${result[0]}    No notification has been sent concerning a critical service
+    ${notification_date}    Ctn Extract Date From Log    ${result[1][0]}
+
+    # the engine compares whole seconds: a delay of 3 lets the notification go more than 2s after the HARD state
+    ${delay}    Subtract Date From Date    ${notification_date}    ${hard_date}
+    Should Be True    ${delay} > 2    The notification was sent ${delay}s after the HARD state, before the first notification delay of 3s
 
     Ctn Stop Engine
     Ctn Kindly Stop Broker
