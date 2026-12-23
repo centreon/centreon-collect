@@ -52,8 +52,16 @@
 #   -x, --custom-check-file   Path to custom check configuration file
 #   -p, --components     Comma-separated list of components to install: agent,plugins (default: agent,plugins)
 #   -H, --host-template  Host template to use in Centreon (optional , default : OS-Linux-Centreon-Monitoring-Agent-custom)
+#   -u, --updateonly     Upgrade an existing installation only (see below)
 #   -d, --dry-run        Show what would be done without making changes
 #   -h, --help           Display this help message
+#
+# Update-only mode (-u, --updateonly):
+#   Upgrades the centreon-monitoring-agent package of an existing installation and
+#   restarts the service. It requires the installed package and
+#   /etc/centreon-monitoring-agent/centagent.json, does not need --endpoint or
+#   --token, never rewrites centagent.json, and does not
+#   run a system-wide update. Plugins are left untouched unless -p asks for them.
 #
 # Examples:
 #   # Basic installation (agent connects to poller)
@@ -70,6 +78,9 @@
 #
 #   # Installation with custom logging settings
 #   ./install_cma.sh -e "192.168.1.100:4317" -t "my-token" -T file -L /var/log/agent.log -l debug -M 10 -m 5
+#
+#   # Upgrade an existing agent, keeping its configuration
+#   ./install_cma.sh --updateonly
 #
 #===============================================================================
 
@@ -125,6 +136,8 @@ MAX_NUMBER="${DEFAULT_MAX_NUMBER}"
 CUSTOM_CHECK_FILE=""
 COMPONENTS="agent,plugins"
 DRY_RUN=false
+UPDATE_ONLY=false
+COMPONENTS_GIVEN=false
 OUTPUT_CONFIG=false
 GITHUB_TOKEN="${GITHUB_TOKEN:-}"  # Optional GitHub token for API authentication
 
@@ -166,7 +179,7 @@ Centreon Monitoring Agent (CMA) Automated Installation Script v${SCRIPT_VERSION}
 USAGE:
     ${SCRIPT_NAME} [OPTIONS]
 
-REQUIRED OPTIONS:
+REQUIRED OPTIONS (not with --updateonly):
     -e, --endpoint <IP:PORT>      Poller endpoint (e.g., 192.168.1.100:4317)
 
 OPTIONAL OPTIONS:
@@ -189,6 +202,9 @@ OPTIONAL OPTIONS:
     -x, --custom-check-file <PATH>     Path to custom check configuration file
     -p, --components <LIST>       Comma-separated list of components to install: agent,plugins (default: agent,plugins)
     -H, --host-template <STRING>    Host template to use in Centreon (optional)
+    -u, --updateonly              Upgrade the agent of an existing installation: keeps ${CONFIG_FILE},
+                                  needs no --endpoint or --token, no system-wide update; the agent
+                                  package must be installed. Plugins are updated only with -p
     -d, --dry-run                 Show what would be done without making changes
     -h, --help                    Display this help message
 
@@ -207,6 +223,9 @@ EXAMPLES:
 
     # Installation with custom logging settings
     ${SCRIPT_NAME} -e "192.168.1.100:4317" -t "my-token" -T file -L /var/log/agent.log -l debug -M 10485760 -m 5
+
+    # Upgrade an existing agent, keeping its configuration
+    ${SCRIPT_NAME} --updateonly
 
 SUPPORTED OPERATING SYSTEMS:
     - Alma Linux 8 / 9 / 10
@@ -235,6 +254,14 @@ validate_root() {
 
 validate_required_params() {
     local errors=0
+
+    # An update keeps the existing configuration: only the version series matters
+    if [[ "${UPDATE_ONLY}" == "true" ]]; then
+        if [[ ! "${CENTREON_VERSION}" =~ ^[0-9]+\.[0-9]+$ ]]; then
+            die "Invalid version: ${CENTREON_VERSION}. Expected a Centreon version series such as 26.10, 25.10 or 24.10"
+        fi
+        return 0
+    fi
 
     # Validate endpoint is provided
     if [[ -z "${ENDPOINT}" ]]; then
@@ -550,9 +577,12 @@ ensure_installed_tools() {
     local missing_packages=()
     
     #update (mandatory in order to have needed glibc version)
+    # An update-only run installs the agent package alone: its dependencies are resolved by the package manager
     case "${PKG_MANAGER}" in
         dnf|yum)
-            ${PKG_MANAGER} update -y
+            if [[ "${UPDATE_ONLY}" != "true" ]]; then
+                ${PKG_MANAGER} update -y
+            fi
             ;;
         apt)
             apt-get update -qq
@@ -898,13 +928,40 @@ configure_plugins_repo_debian() {
 # INSTALLATION FUNCTIONS
 #===============================================================================
 
+# An update needs the installed agent package and its configuration file
+validate_existing_installation() {
+    local installed=false
+    case "${PKG_MANAGER}" in
+        dnf|yum) rpm -q centreon-monitoring-agent &> /dev/null && installed=true ;;
+        apt) dpkg -s centreon-monitoring-agent &> /dev/null && installed=true ;;
+    esac
+
+    local problem=""
+    if [[ "${installed}" != "true" ]]; then
+        problem="the centreon-monitoring-agent package is not installed"
+    elif [[ ! -f "${CONFIG_FILE}" ]]; then
+        problem="${CONFIG_FILE} not found"
+    fi
+    [[ -z "${problem}" ]] && return 0
+
+    if [[ "${DRY_RUN}" == "true" ]]; then
+        log_warn "[DRY-RUN] --updateonly would fail: ${problem}"
+        return 0
+    fi
+    die "Cannot update: ${problem}. Run ${SCRIPT_NAME} without --updateonly to install the agent."
+}
+
 install_cma_agent() {
     # Check if "agent" is in the COMPONENTS list
     if [[ ! "${COMPONENTS}" =~ (^|,)agent(,|$) ]]; then
         return 0
     fi
 
-    log_info "Installing Centreon Monitoring Agent..."
+    if [[ "${UPDATE_ONLY}" == "true" ]]; then
+        log_info "Updating Centreon Monitoring Agent..."
+    else
+        log_info "Installing Centreon Monitoring Agent..."
+    fi
 
     if [[ "${DRY_RUN}" == "true" ]]; then
         log_info "[DRY-RUN] Would download and install centreon-monitoring-agent package from GitHub"
@@ -1221,7 +1278,12 @@ parse_arguments() {
                 ;;
             -p|--components)
                 COMPONENTS="$2"
+                COMPONENTS_GIVEN=true
                 shift 2
+                ;;
+            -u|--updateonly)
+                UPDATE_ONLY=true
+                shift
                 ;;
             -d|--dry-run)
                 DRY_RUN=true
@@ -1244,11 +1306,26 @@ parse_arguments() {
                 ;;
         esac
     done
+
+    # An update touches the agent only, unless -p names the components
+    if [[ "${UPDATE_ONLY}" == "true" && "${COMPONENTS_GIVEN}" != "true" ]]; then
+        COMPONENTS="agent"
+    fi
 }
 
 print_summary() {
     echo ""
     echo "========================================"
+    if [[ "${UPDATE_ONLY}" == "true" ]]; then
+        echo "Update Summary"
+        echo "========================================"
+        echo "Centreon Ver:    ${CENTREON_VERSION}"
+        echo "Components:      ${COMPONENTS}"
+        echo "Config File:     ${CONFIG_FILE} (kept)"
+        echo "========================================"
+        echo ""
+        return 0
+    fi
     echo "Installation Summary"
     echo "========================================"
     echo "Endpoint:        ${ENDPOINT}"
@@ -1279,6 +1356,7 @@ main() {
 
     # If --output-config is specified, just output JSON and exit (for testing)
     if [[ "${OUTPUT_CONFIG}" == "true" ]]; then
+        [[ "${UPDATE_ONLY}" == "true" ]] && die "--output-config cannot be used with --updateonly"
         # Validate required parameters
         validate_required_params
         # Output JSON config to stdout
@@ -1305,14 +1383,21 @@ main() {
     # Detect operating system
     detect_os
 
+    # An update needs an existing installation
+    if [[ "${UPDATE_ONLY}" == "true" ]]; then
+        validate_existing_installation
+    fi
+
     # Ensure required tools are installed
     ensure_installed_tools
 
     # Install CMA agent
     install_cma_agent
 
-    # Create configuration file
-    create_config_file
+    # Create configuration file (an update keeps the existing one)
+    if [[ "${UPDATE_ONLY}" != "true" ]]; then
+        create_config_file
+    fi
 
     # Configure and start service
     configure_service

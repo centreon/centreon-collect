@@ -129,6 +129,16 @@ Create a token at: https://github.com/settings/tokens (no special permissions ne
 
 Any GitHub API error (rate limit, network failure, HTTP error) stops the installation with the URL and the HTTP status: the script never installs an agent picked from a partial tag list.
 
+### Update an Existing Agent
+
+Upgrade the agent package to the latest release of the series and restart `centagent`, without rewriting `/etc/centreon-monitoring-agent/centagent.json` and without a system-wide update:
+
+```bash
+./install_cma.sh --updateonly
+```
+
+The `centreon-monitoring-agent` package and the configuration file must exist, otherwise the script stops with an error. `--endpoint` and `--token` are not needed. Plugins are left untouched unless `-p` asks for them. On Windows, `install_cma.ps1 -UpdateOnly` runs the installer with `/UPDATEONLY`.
+
 ### Dry-Run Mode
 
 Preview what the script will do without making changes:
@@ -159,6 +169,7 @@ Preview what the script will do without making changes:
 | `-m, --max-number`    | Max number of log files                                      | ❌        | 3                                                |
 | `-x, --custom-check`  | Custom check file path                                       | ❌        | -                                                |
 | `-p, --components`    | Components to install: agent,plugin                          | ❌        | agent,plugin                                     |
+| `-u, --updateonly`    | Upgrade an existing install, keep its configuration          | ❌        | false                                            |
 | `-d, --dry-run`       | Preview without making changes                               | ❌        | false                                            |
 | `-h, --help`          | Display help message                                         | ❌        | -                                                |
 
