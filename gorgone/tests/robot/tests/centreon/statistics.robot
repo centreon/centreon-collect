@@ -14,7 +14,7 @@ check statistic module add all centengine data in db ${communication_mode}
     @{process_list}    Create List    ${central}    ${poller}
     [Teardown]    Stop Gorgone And Remove Gorgone Config    @{process_list}    sql_file=${ROOT_CONFIG}database/delete_pollers.sql
 
-    ${logfile}    Set Variable    /var/log/centreon-gorgone/${central}/gorgoned.log
+    ${central_log}    Set Variable    /var/log/centreon-gorgone/${central}/gorgoned.log
     @{central_config}    Create List    ${ROOT_CONFIG}statistics.yaml    ${ROOT_CONFIG}actions.yaml
     @{poller_config}    Create List    ${ROOT_CONFIG}actions.yaml
     Setup Two Gorgone Instances    central_config=${central_config}    communication_mode=${communication_mode}    central_name=${central}    poller_name=${poller}    poller_config=${poller_config}
@@ -24,14 +24,14 @@ check statistic module add all centengine data in db ${communication_mode}
     Execute SQL String    DELETE FROM nagios_stats    alias=storage
     Check Row Count    SELECT * FROM nagios_stats    ==    0    alias=storage    assertion_message=there is still data in the nagios_stats table after the delete.
 
-    ${count_1}    Ctn Count Integration Logs    ${logfile}    1
-    ${count_2}    Ctn Count Integration Logs    ${logfile}    2
+    ${count_1}    Ctn Count Integration Logs    ${central_log}    1
+    ${count_2}    Ctn Count Integration Logs    ${central_log}    2
     Ctn Gorgone Force Engine Statistics Retrieve
     # statistics module send the GORGONE_ACTION_FINISH_OK once messages for the action module are sent.
     # It don't wait for the action module to send back data or for the processing of the response to be finished.
     # So I added a log each time a poller stat have finished to be processed. In this test I know
     # I have 2 log because there is the central and one poller.
-    Ctn Wait For Log    ${logfile}    ${count_1}    ${count_2}
+    Ctn Wait For Log    ${central_log}    ${count_1}    ${count_2}
     
     Ctn Gorgone Check Poller Engine Stats Are Present    poller_id=1
     Ctn Gorgone Check Poller Engine Stats Are Present    poller_id=2
@@ -39,10 +39,10 @@ check statistic module add all centengine data in db ${communication_mode}
     # As the value we set in db are fake and hardcoded, we need to change the data before
     # running again the module to be sure data are correctly updated, instead of letting the last value persist.
     Execute SQL String    UPDATE nagios_stats SET stat_value=999;    alias=storage
-    ${count_1}    Ctn Count Integration Logs    ${logfile}    1
-    ${count_2}    Ctn Count Integration Logs    ${logfile}    2
+    ${count_1}    Ctn Count Integration Logs    ${central_log}    1
+    ${count_2}    Ctn Count Integration Logs    ${central_log}    2
     Ctn Gorgone Force Engine Statistics Retrieve
-    Ctn Wait For Log    ${logfile}    ${count_1}    ${count_2}
+    Ctn Wait For Log    ${central_log}    ${count_1}    ${count_2}
     Ctn Gorgone Check Poller Engine Stats Are Present    poller_id=1
     Ctn Gorgone Check Poller Engine Stats Are Present    poller_id=2
 
@@ -58,19 +58,19 @@ check statistic module add all centengine data in db ${communication_mode}
 Ctn Wait For Log
     [Documentation]    Wait for a new integration log of each poller. Counting the lines, instead of searching from a date,
     ...    keeps a late line of the previous round from matching.
-    [Arguments]    ${logfile}    ${previous_count_1}    ${previous_count_2}
-    Wait Until Keyword Succeeds    60s    2s    Ctn Integration Log Count Should Exceed    ${logfile}    1    ${previous_count_1}
-    Wait Until Keyword Succeeds    60s    2s    Ctn Integration Log Count Should Exceed    ${logfile}    2    ${previous_count_2}
+    [Arguments]    ${log_path}    ${previous_count_1}    ${previous_count_2}
+    Wait Until Keyword Succeeds    60s    2s    Ctn Integration Log Count Should Exceed    ${log_path}    1    ${previous_count_1}
+    Wait Until Keyword Succeeds    60s    2s    Ctn Integration Log Count Should Exceed    ${log_path}    2    ${previous_count_2}
 
 Ctn Count Integration Logs
-    [Arguments]    ${logfile}    ${poller_id}
-    ${count}    Run    cat ${logfile} 2>/dev/null | grep -cF 'poller ${poller_id} engine data was integrated in rrd and sql database.'
+    [Arguments]    ${log_path}    ${poller_id}
+    ${count}    Run    cat ${log_path} 2>/dev/null | grep -cF 'poller ${poller_id} engine data was integrated in rrd and sql database.'
     RETURN    ${count}
 
 Ctn Integration Log Count Should Exceed
-    [Arguments]    ${logfile}    ${poller_id}    ${previous_count}
-    ${count}    Ctn Count Integration Logs    ${logfile}    ${poller_id}
-    Should Be True    ${count} > ${previous_count}    No new integration log of poller ${poller_id} in ${logfile}
+    [Arguments]    ${log_path}    ${poller_id}    ${previous_count}
+    ${count}    Ctn Count Integration Logs    ${log_path}    ${poller_id}
+    Should Be True    ${count} > ${previous_count}    No new integration log of poller ${poller_id} in ${log_path}
 
 Ctn Gorgone Check Poller Engine Stats Are Present
     [Arguments]    ${poller_id}=
