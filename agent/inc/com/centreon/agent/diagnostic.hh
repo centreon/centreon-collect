@@ -49,11 +49,22 @@ class diagnostic {
     std::shared_ptr<service_account> account;
   };
 
+  /**
+   * @brief where the configuration comes from
+   */
+  struct config_source {
+    // JSON file, or key under HKEY_LOCAL_MACHINE when json_file is false
+    std::string reference;
+    bool json_file = true;
+    // Windows service whose account rights are computed (unused on Linux)
+    std::string service_name;
+  };
+
   enum class e_tcp_result { connected, timeout, refused, unresolved, error };
 
  private:
   const config& _conf;
-  const std::string _config_reference;
+  const config_source _source;
   // receives the verdicts shown to the user
   const std::shared_ptr<spdlog::logger> _report;
   // receives the details of the gRPC and TLS layers
@@ -94,17 +105,17 @@ class diagnostic {
 
  public:
   diagnostic(const config& conf,
-             std::string config_reference,
+             config_source source,
              std::shared_ptr<spdlog::logger> report,
              std::shared_ptr<spdlog::logger> logger,
              const options& options);
 
   diagnostic(const config& conf,
-             std::string config_reference,
+             config_source source,
              std::shared_ptr<spdlog::logger> report,
              std::shared_ptr<spdlog::logger> logger)
       : diagnostic(conf,
-                   std::move(config_reference),
+                   std::move(source),
                    std::move(report),
                    std::move(logger),
                    options{}) {}
@@ -127,10 +138,11 @@ std::pair<std::string, std::string> split_endpoint(const std::string& endpoint);
  * @brief Entry point of `centagent --diagnostic`: loads the configuration,
  * runs the diagnostic and prints its report on stdout.
  *
- * @param config_reference path of the JSON file or registry key
+ * @param source JSON file (both platforms) or registry key (Windows) of the
+ * configuration
  * @return process exit code: 0 when every step passed, 1 otherwise
  */
-int run_diagnostic(const std::string& config_reference);
+int run_diagnostic(const diagnostic::config_source& source);
 
 }  // namespace com::centreon::agent
 

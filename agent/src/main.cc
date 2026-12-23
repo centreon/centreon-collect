@@ -98,7 +98,7 @@ int main(int argc, char* argv[]) {
                    argv[0]);
       return 1;
     }
-    return run_diagnostic(argv[2]);
+    return run_diagnostic({argv[2]});
   }
 
   if (!strcmp(argv[1], "--help")) {

@@ -282,7 +282,7 @@ bool diagnostic::_run_client_skip_verify_ca() {
   }
 
   ca_bootstrap_workflow bootstrap(
-      _conf, _config_reference, _grpc_conf(_conf.get_security_mode()), _logger);
+      _conf, _source.reference, _grpc_conf(_conf.get_security_mode()), _logger);
   std::optional<std::string> ca = bootstrap.fetch_and_validate_ca();
   if (!ca) {
     return _fail(
@@ -369,14 +369,17 @@ bool diagnostic::_check_ca_persistence() {
         "{}",
         ca_path.string(), error));
   }
-  if (!_account->can_update_config_reference(_config_reference, error)) {
+  // the CA bootstrap rewrites the JSON file, or writes the registry key
+  if (!(_source.json_file
+            ? _account->can_write(_source.reference, error)
+            : _account->can_write_registry_key(_source.reference, error))) {
     return _fail(
         fmt::format("the agent can't update {} with the CA downloaded with the "
                     "fingerprint: {}",
-                    _config_reference, error));
+                    _source.reference, error));
   }
   _ok(fmt::format("the agent can write a downloaded CA to {} and update {}",
-                  ca_path.string(), _config_reference));
+                  ca_path.string(), _source.reference));
   return true;
 }
 

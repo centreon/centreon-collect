@@ -35,7 +35,7 @@ agent/
 
 - The agent ships as RPM and DEB (`packaging/centreon-monitoring-agent/*.yaml`) and as a Windows installer, from one code base. The Linux binary links `libstdc++` and `libgcc` statically (`-static-libgcc -static-libstdc++`), so that one package runs on every supported distribution.
 - Platform code lives in `native_linux/` or `native_windows/`, with the same header name when both platforms implement a check (`check_cpu.hh`). `#ifdef _WIN32` in the core is limited to registering platform checks or reading an OS value in a few lines, except in `src/grpc_ca_bootstrap.cc`, which holds the Windows registry and certificate-store code. A path tells a reviewer which platform a change can break; the Linux CI never compiles `native_windows/`.
-- Every source file is listed by hand in `agent/CMakeLists.txt`: `SRC_COMMON` (both platforms; it also receives `${NATIVE_SRC}/agent_info.cc` and `check_cpu.cc` of the current platform), `SRC_LINUX` (`config.cc`), `SRC_WINDOWS` (`config_win.cc`, `filter.cc`, Windows checks). Test files are listed in `agent/test/CMakeLists.txt`. No glob: a stray file never enters a build silently.
+- Every source file is listed by hand in `agent/CMakeLists.txt`: `SRC_COMMON` (both platforms, `config_json.cc` included; it also receives `${NATIVE_SRC}/agent_info.cc` and `check_cpu.cc` of the current platform), `SRC_LINUX` (`config.cc`), `SRC_WINDOWS` (`config_win.cc`, `filter.cc`, Windows checks). Test files are listed in `agent/test/CMakeLists.txt`. No glob: a stray file never enters a build silently.
 - Template bases (`native_check_base.cc`, `native_check_cpu_base.cc`, `filter_rules.cc`) are not listed: they are `#include`d by the `.cc` that instantiates them. `grep '#include ".*\.cc"'` lists them.
 - Generated protobuf and gRPC files are produced into `src/` by the build.
 - Shared code used: `common/grpc`, `common/process`, `common/crypto`, `common/inc` (perfdata, threshold, rapidjson_helper, check_timeperiod, file_watcher), `common/engine_conf/timeperiod.proto`.
@@ -45,7 +45,7 @@ agent/
 | Component | Files | Role |
 |---|---|---|
 | Entry points | `src/main.cc`, `src/main_win.cc` | Start-up, signals, Windows service, plain-text expiry |
-| Local configuration | `src/config.cc`, `src/config_win.cc`, `inc/.../config.hh` | Singleton read once; custom checks hot reload |
+| Local configuration | `src/config_json.cc`, `src/config.cc`, `src/config_win.cc`, `inc/.../config.hh` | Singleton read once; custom checks hot reload |
 | CA bootstrap | `src/grpc_ca_bootstrap.cc` | Fetch and pin the CA by fingerprint |
 | Diagnostic | `src/diagnostic.cc` (common steps), `src/diagnostic_direct.cc` (direct mode), `src/diagnostic_reverse.cc` (reverse mode), `src/service_account.cc`, `native_*/src/native_service_account.cc` | `--diagnostic`: checks the configuration and the connection to Engine step by step (`agent/doc/diagnostic.md`), then exits |
 | Transport | `bireactor`, `streaming_client`, `streaming_server` | One bidirectional stream, reconnection, token check |
@@ -154,7 +154,7 @@ The remote configuration (what to check, how often) comes from Engine and is nev
 
 | Place | Platform |
 |---|---|
-| `src/config.cc`: the JSON file given as first argument (`/etc/centreon-monitoring-agent/centagent.json` in `scripts/centagent.service`), validated by `config::config_schema` (template `conf/centagent.json.in`) | Linux |
+| `src/config.cc`: the JSON file given as first argument (`/etc/centreon-monitoring-agent/centagent.json` in `scripts/centagent.service`), parsed by `src/config_json.cc` and validated by `config::config_schema` (template `conf/centagent.json.in`) | Linux; Windows only for `--diagnostic <file>` |
 | `src/config_win.cc`: `HKLM\SOFTWARE\Centreon\<service name>` (default `CentreonMonitoringAgent`, `--service-name` for other instances) | Windows |
 | `installer/scripts_linux/install_cma.sh` | Linux |
 | `installer/installer.iss.in`, `installer/install_cma.ps1`, `conf/centagent.reg` | Windows |

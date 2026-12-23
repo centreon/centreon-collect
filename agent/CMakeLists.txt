@@ -135,6 +135,7 @@ set( SRC_COMMON
   ${SRC_DIR}/bireactor.cc
   ${SRC_DIR}/check.cc
   ${SRC_DIR}/check_exec.cc
+  ${SRC_DIR}/config_json.cc
   ${SRC_DIR}/diagnostic.cc
   ${SRC_DIR}/diagnostic_direct.cc
   ${SRC_DIR}/diagnostic_reverse.cc

@@ -241,9 +241,9 @@ class diagnostic_test : public ::testing::Test {
   }
 
   bool run(const std::filesystem::path& config_path) {
-    config conf(config_path.string());
+    config conf(config::json_file, config_path.string());
     conf.read_custom_checks();
-    diagnostic diag(conf, config_path.string(), _report, _details, _options);
+    diagnostic diag(conf, {config_path.string()}, _report, _details, _options);
     return diag.run();
   }
 

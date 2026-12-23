@@ -65,19 +65,19 @@ std::string format_expiration(std::chrono::system_clock::time_point exp) {
  * configuration
  *
  * @param conf agent configuration to check
- * @param config_reference JSON file (Linux) or registry key (Windows) the
- * configuration comes from
+ * @param source JSON file or registry key (Windows) the configuration comes
+ * from
  * @param report logger that receives the verdicts
  * @param logger logger that receives the details of the gRPC and TLS layers
  * @param options timeouts of the network steps and path of a bootstrapped CA
  */
 diagnostic::diagnostic(const config& conf,
-                       std::string config_reference,
+                       config_source source,
                        std::shared_ptr<spdlog::logger> report,
                        std::shared_ptr<spdlog::logger> logger,
                        const options& options)
     : _conf(conf),
-      _config_reference(std::move(config_reference)),
+      _source(std::move(source)),
       _report(std::move(report)),
       _logger(std::move(logger)),
       _options(options) {
@@ -143,7 +143,7 @@ void diagnostic::_load_account() {
   _account = _options.account;
   if (!_account) {
     std::string error;
-    _account = service_account::load_service(_config_reference, error);
+    _account = service_account::load_service(_source.service_name, error);
     if (!_account) {
       _account = service_account::current_user();
       _warn(fmt::format("{} => the rights on files are checked for {}", error,
@@ -331,7 +331,7 @@ bool diagnostic::_check_received_configuration(const AgentConfiguration& conf) {
   return true;
 }
 
-int run_diagnostic(const std::string& config_reference) {
+int run_diagnostic(const diagnostic::config_source& source) {
   std::shared_ptr<spdlog::logger> report =
       spdlog::stdout_color_mt("centagent-diagnostic");
   report->set_pattern("%^%v%$");
@@ -347,22 +347,26 @@ int run_diagnostic(const std::string& config_reference) {
   set_grpc_logger();
 
   try {
-    config::load(config_reference);
+    if (source.json_file) {
+      config::load(config::json_file, source.reference);
+    } else {
+      config::load(source.reference);
+    }
   } catch (const std::exception& e) {
     SPDLOG_LOGGER_ERROR(report,
                         "[FAIL] the configuration {} is not correct: {}",
-                        config_reference, e.what());
+                        source.reference, e.what());
     return 1;
   }
   SPDLOG_LOGGER_INFO(report, "[ OK ] configuration {} parsed",
-                     config_reference);
+                     source.reference);
 
   const config& conf = config::instance();
   details->set_level(std::min(conf.get_log_level(), spdlog::level::warn));
 
   read_os_version();
 
-  diagnostic diag(conf, config_reference, report, details);
+  diagnostic diag(conf, source, report, details);
   return diag.run() ? 0 : 1;
 }
 

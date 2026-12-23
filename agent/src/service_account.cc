@@ -48,4 +48,11 @@ bool service_account::can_write(const std::filesystem::path& path,
   return _can_create_in(dir, dir != file.parent_path(), error);
 }
 
+bool service_account::can_write_registry_key(const std::string& key,
+                                             std::string& error) const {
+  error =
+      fmt::format("{} is a registry key, and only Windows has a registry", key);
+  return false;
+}
+
 }  // namespace com::centreon::agent

@@ -223,23 +223,19 @@ bool native_service_account::can_execute(const std::filesystem::path& path,
  * @brief the CA bootstrap writes the ca_certificate value of the registry key
  * of the agent
  */
-bool native_service_account::can_update_config_reference(
-    const std::string& config_reference,
-    std::string& error) const {
-  return _check("MACHINE\\" + config_reference, SE_REGISTRY_KEY, KEY_SET_VALUE,
+bool native_service_account::can_write_registry_key(const std::string& key,
+                                                    std::string& error) const {
+  return _check("MACHINE\\" + key, SE_REGISTRY_KEY, KEY_SET_VALUE,
                 "write the registry key", error);
 }
 
 /**
- * @brief On Windows the service is named after the last part of its registry
- * key (SOFTWARE\Centreon\<service name>) and runs as the account of its
- * configuration (LocalSystem by default).
+ * @brief On Windows the service runs as the account of its configuration
+ * (LocalSystem by default).
  */
 service_account::pointer service_account::load_service(
-    const std::string& config_reference,
+    const std::string& service_name,
     std::string& error) {
-  const std::string service_name =
-      config_reference.substr(config_reference.rfind('\\') + 1);
   std::string name = service_start_name(service_name, error);
   if (name.empty()) {
     return nullptr;

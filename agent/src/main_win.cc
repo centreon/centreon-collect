@@ -110,8 +110,9 @@ void show_help() {
   std::cout << "  --service-name <name>: override Windows Service name (also "
                "registry path SOFTWARE\\Centreon\\<name>)"
             << std::endl;
-  std::cout << "  --diagnostic: check the configuration and the connection "
-               "to Engine, then exit"
+  std::cout << "  --diagnostic [<path to json config file>]: check the "
+               "configuration (the JSON file if given, otherwise the registry "
+               "key of the service) and the connection to Engine, then exit"
             << std::endl;
   std::cout << "  --help: show this help" << std::endl;
   std::cout << std::endl << "native checks options:" << std::endl;
@@ -303,6 +304,7 @@ void WINAPI SvcMain(DWORD, LPTSTR*);
 int main(int argc, char* argv[]) {
   bool standalone = false;
   bool diagnostic_mode = false;
+  std::string diagnostic_json_file;
   // Simple manual parsing (arguments count is low). We consider pairs for
   // --service-name
   for (int i = 1; i < argc; ++i) {
@@ -313,6 +315,10 @@ int main(int argc, char* argv[]) {
       standalone = true;
     } else if (!lstrcmpi(argv[i], "--diagnostic")) {
       diagnostic_mode = true;
+      // optional JSON configuration file
+      if (i + 1 < argc && strncmp(argv[i + 1], "--", 2)) {
+        diagnostic_json_file = argv[++i];
+      }
     } else if (!lstrcmpi(argv[i], "--service-name")) {
       if (i + 1 < argc) {
         g_service_name = argv[++i];
@@ -325,7 +331,11 @@ int main(int argc, char* argv[]) {
 
   if (diagnostic_mode) {
     load_nt_dll();
-    return run_diagnostic("SOFTWARE\\Centreon\\" + g_service_name);
+    if (!diagnostic_json_file.empty()) {
+      return run_diagnostic({diagnostic_json_file, true, g_service_name});
+    }
+    return run_diagnostic(
+        {"SOFTWARE\\Centreon\\" + g_service_name, false, g_service_name});
   }
 
   if (standalone) {

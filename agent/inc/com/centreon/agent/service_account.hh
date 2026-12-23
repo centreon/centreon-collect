@@ -72,19 +72,20 @@ class service_account {
    */
   bool can_write(const std::filesystem::path& path, std::string& error) const;
   /**
-   * @brief the account can update the configuration reference (JSON file on
-   * Linux, registry key on Windows) as the CA bootstrap does
+   * @brief the account can write the values of the registry key
+   * HKEY_LOCAL_MACHINE\`key`, as the CA bootstrap does on Windows. Always
+   * false on Linux, which has no registry.
    */
-  virtual bool can_update_config_reference(const std::string& config_reference,
-                                           std::string& error) const = 0;
+  virtual bool can_write_registry_key(const std::string& key,
+                                      std::string& error) const;
 
   /**
-   * @brief account of the agent service whose configuration is
-   * `config_reference`
+   * @brief account of the agent service `service_name` (Windows), or of the
+   * systemd unit of the agent (Linux, the name is not used)
    *
    * @return nullptr, with `error` filled, when it can't be found
    */
-  static pointer load_service(const std::string& config_reference,
+  static pointer load_service(const std::string& service_name,
                               std::string& error);
   /**
    * @brief account running this process (tests, service account not found)

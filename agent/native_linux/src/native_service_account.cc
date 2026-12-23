@@ -150,15 +150,6 @@ bool native_service_account::can_execute(const std::filesystem::path& path,
 }
 
 /**
- * @brief the CA bootstrap rewrites the JSON configuration file in place
- */
-bool native_service_account::can_update_config_reference(
-    const std::string& config_reference,
-    std::string& error) const {
-  return _check(config_reference, e_write, "write", error);
-}
-
-/**
  * @brief On Linux the agent service runs as the user of the systemd unit.
  */
 service_account::pointer service_account::load_service(const std::string&,

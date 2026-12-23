@@ -65,8 +65,6 @@ class native_service_account : public service_account {
                 std::string& error) const override;
   bool can_execute(const std::filesystem::path& path,
                    std::string& error) const override;
-  bool can_update_config_reference(const std::string& config_reference,
-                                   std::string& error) const override;
 };
 
 }  // namespace com::centreon::agent
