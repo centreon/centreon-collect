@@ -147,6 +147,13 @@ fingerprint is configured, `ca_name` can't be checked.
 The CA downloaded with the fingerprint is checked like the CA bootstrap does,
 and kept in memory: the diagnostic writes nothing.
 
+## Empty configuration in reverse mode
+
+Engine may send a first configuration before it receives the name of the host
+(when it starts, for instance): this configuration contains no check. In
+reverse mode, the diagnostic waits up to 5s for a complete one before it
+reports that the host is not configured.
+
 ## Rights on files
 
 The diagnostic is run by root or an administrator, the service by another

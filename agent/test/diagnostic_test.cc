@@ -162,9 +162,14 @@ std::string make_token(const std::string& exp) {
 
 /**
  * @brief Engine stand-in for the reverse mode: calls Import with `token`,
- * and answers AgentInfo with one service
+ * and answers AgentInfo with `nb_services` services. With `conf_before_init`,
+ * it first sends an empty configuration without waiting for AgentInfo, as
+ * Engine does when it starts.
  */
-void engine_import(int port, const std::string& token) {
+void engine_import(int port,
+                   const std::string& token,
+                   unsigned nb_services,
+                   bool conf_before_init) {
   auto channel = ::grpc::CreateChannel(fmt::format("localhost:{}", port),
                                        ::grpc::InsecureChannelCredentials());
   auto deadline = std::chrono::system_clock::now() + std::chrono::seconds(10);
@@ -176,10 +181,20 @@ void engine_import(int port, const std::string& token) {
   context.set_deadline(deadline);
   context.AddMetadata("authorization", "Bearer " + token);
   auto stream = stub->Import(&context);
+  if (conf_before_init) {
+    MessageToAgent empty;
+    empty.mutable_config();
+    stream->Write(empty);
+    // let the agent handle it before the complete configuration
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  }
   MessageFromAgent from_agent;
   if (stream->Read(&from_agent) && from_agent.has_init()) {
     MessageToAgent to_agent;
-    to_agent.mutable_config()->add_services()->set_service_description("s");
+    AgentConfiguration* conf = to_agent.mutable_config();
+    for (unsigned i = 0; i < nb_services; ++i) {
+      conf->add_services()->set_service_description(fmt::format("serv{}", i));
+    }
     stream->Write(to_agent);
     while (stream->Read(&from_agent)) {
     }
@@ -215,6 +230,7 @@ class diagnostic_test : public ::testing::Test {
     _options.connect = std::chrono::seconds(5);
     _options.exchange = std::chrono::seconds(5);
     _options.incoming_connection = std::chrono::seconds(10);
+    _options.empty_configuration = std::chrono::seconds(2);
     _options.bootstrap_ca_path = _dir / "cma-ca.crt";
     // the tests create their files with the account that runs them
     _options.account = service_account::current_user();
@@ -565,7 +581,7 @@ TEST_F(diagnostic_test, reverse_success) {
   auto conf = write_config(fmt::format(
       R"("endpoint":"localhost:{}","encryption":"no","reversed_grpc_streaming":true,"token":"{}")",
       port, token));
-  std::thread engine(engine_import, port, token);
+  std::thread engine(engine_import, port, token, 1, false);
   bool success = run(conf);
   engine.join();
   ASSERT_TRUE(success) << report();
@@ -576,12 +592,42 @@ TEST_F(diagnostic_test, reverse_success) {
       << report();
 }
 
+TEST_F(diagnostic_test, reverse_empty_configuration_before_agent_info) {
+  int port = free_port();
+  std::string token = make_token("null");
+  auto conf = write_config(fmt::format(
+      R"("endpoint":"localhost:{}","encryption":"no","reversed_grpc_streaming":true,"token":"{}")",
+      port, token));
+  std::thread engine(engine_import, port, token, 1, true);
+  bool success = run(conf);
+  engine.join();
+  ASSERT_TRUE(success) << report();
+  ASSERT_NE(report().find("configuration received from Engine: 1 checks"),
+            std::string::npos)
+      << report();
+}
+
+TEST_F(diagnostic_test, reverse_host_not_configured) {
+  int port = free_port();
+  std::string token = make_token("null");
+  auto conf = write_config(fmt::format(
+      R"("endpoint":"localhost:{}","encryption":"no","reversed_grpc_streaming":true,"token":"{}")",
+      port, token));
+  std::thread engine(engine_import, port, token, 0, false);
+  bool success = run(conf);
+  engine.join();
+  ASSERT_FALSE(success);
+  ASSERT_NE(report().find("the host diag-host is not configured in Centreon"),
+            std::string::npos)
+      << report();
+}
+
 TEST_F(diagnostic_test, reverse_token_refused) {
   int port = free_port();
   auto conf = write_config(fmt::format(
       R"("endpoint":"localhost:{}","encryption":"no","reversed_grpc_streaming":true,"token":"{}")",
       port, make_token("null")));
-  std::thread engine(engine_import, port, make_token("4000000000"));
+  std::thread engine(engine_import, port, make_token("4000000000"), 1, false);
   bool success = run(conf);
   engine.join();
   ASSERT_FALSE(success);

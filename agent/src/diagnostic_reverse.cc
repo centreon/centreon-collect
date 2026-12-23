@@ -46,7 +46,18 @@ namespace {
  */
 class incoming_state {
  public:
-  enum class e_state { waiting, refused, connected, closed, conf_received };
+  /**
+   * empty_conf: a configuration without any check is received, a complete one
+   * may follow
+   */
+  enum class e_state {
+    waiting,
+    refused,
+    connected,
+    closed,
+    empty_conf,
+    conf_received
+  };
 
  private:
   mutable std::mutex _protect;
@@ -68,8 +79,24 @@ class incoming_state {
   void set_conf(const AgentConfiguration& conf) {
     {
       std::lock_guard l(_protect);
-      _state = e_state::conf_received;
+      _state = conf.services_size() == 0 ? e_state::empty_conf
+                                         : e_state::conf_received;
       _conf = conf;
+    }
+    _cv.notify_all();
+  }
+
+  /**
+   * @brief the stream ended: it is an error only if no configuration came
+   */
+  void set_closed(const std::string& detail) {
+    {
+      std::lock_guard l(_protect);
+      if (_state != e_state::connected) {
+        return;
+      }
+      _state = e_state::closed;
+      _detail = detail;
     }
     _cv.notify_all();
   }
@@ -103,7 +130,9 @@ class incoming_state {
 
 /**
  * @brief Reactor of an Engine connection in reverse mode: sends AgentInfo and
- * waits for the first AgentConfiguration. It deletes itself in OnDone.
+ * waits for the first AgentConfiguration that contains checks: Engine may send
+ * an empty one before it receives AgentInfo, as it doesn't know the host yet.
+ * It deletes itself in OnDone.
  */
 class diagnostic_reactor
     : public ::grpc::ServerBidiReactor<MessageToAgent, MessageFromAgent> {
@@ -163,15 +192,16 @@ class diagnostic_reactor
 
   void OnReadDone(bool ok) override {
     if (!ok) {
-      _state->set(incoming_state::e_state::closed,
-                  "stream closed by Engine before any configuration");
+      _state->set_closed("stream closed by Engine before any configuration");
       _finish();
       return;
     }
     if (_received.has_config()) {
       _state->set_conf(_received.config());
-      _finish();
-      return;
+      if (_received.config().services_size() > 0) {
+        _finish();
+        return;
+      }
     }
     StartRead(&_received);
   }
@@ -357,7 +387,12 @@ bool diagnostic::_run_server() {
         result = state->wait_change(incoming_state::e_state::connected,
                                     _options.exchange);
       }
-      if (result == incoming_state::e_state::conf_received) {
+      if (result == incoming_state::e_state::empty_conf) {
+        result = state->wait_change(incoming_state::e_state::empty_conf,
+                                    _options.empty_configuration);
+      }
+      if (result == incoming_state::e_state::conf_received ||
+          result == incoming_state::e_state::empty_conf) {
         ret = _check_received_configuration(state->get_conf());
       } else if (result == incoming_state::e_state::closed) {
         ret = _fail(fmt::format("connection from Engine closed: {}",

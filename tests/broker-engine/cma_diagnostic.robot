@@ -25,6 +25,7 @@ BEOTEL_CMA_DIAG_DIRECT_TLS
     ${token}    Ctn Create Jwt Token    ${3600}
     Ctn Config Engine And Broker For Diagnostic    ${token}
     Ctn Config Centreon Agent    ${None}    ${None}    /tmp/server_grpc.crt    ${token}
+    Ctn Log Agent To Stdout
     Ctn Start Engine And Wait Tls Server
 
     ${result}    Ctn Run Agent Diagnostic
@@ -43,6 +44,7 @@ BEOTEL_CMA_DIAG_DIRECT_REFUSED
     Ctn Skip On Wsl
     ${token}    Ctn Create Jwt Token    ${3600}
     Ctn Config Centreon Agent    ${None}    ${None}    /tmp/server_grpc.crt    ${token}
+    Ctn Log Agent To Stdout
 
     ${result}    Ctn Run Agent Diagnostic
     Should Be Equal As Integers    ${result.rc}    1    the diagnostic should fail
@@ -60,6 +62,7 @@ BEOTEL_CMA_DIAG_DIRECT_UNKNOWN_CA
     ${token}    Ctn Create Jwt Token    ${3600}
     Ctn Config Engine And Broker For Diagnostic    ${token}
     Ctn Config Centreon Agent    ${None}    ${None}    /tmp/diagnostic_other_ca.crt    ${token}
+    Ctn Log Agent To Stdout
     Ctn Start Engine And Wait Tls Server
 
     ${result}    Ctn Run Agent Diagnostic
@@ -81,6 +84,9 @@ BEOTEL_CMA_DIAG_DIRECT_FINGERPRINT
     Ctn Config Engine And Broker For Diagnostic    ${token}
     ${fingerprint}    Ctn Get Cert Fingerprint    /tmp/server_grpc.crt
     Ctn Config Centreon Agent    ${None}    ${None}    ${None}    ${token}    fingerprint=${fingerprint}
+    Ctn Log Agent To Stdout
+    # the diagnostic checks that the account of the agent service can save the CA path in this file
+    Run Process    chmod    666    ${EtcRoot}/centreon-engine/centagent0.json
     ${conf_before}    Get File    ${EtcRoot}/centreon-engine/centagent0.json
     Ctn Start Engine And Wait Tls Server
 
@@ -101,10 +107,45 @@ BEOTEL_CMA_DIAG_EXPIRED_TOKEN
     Ctn Skip On Wsl
     ${token}    Ctn Create Jwt Token    ${-3600}
     Ctn Config Centreon Agent    ${None}    ${None}    /tmp/server_grpc.crt    ${token}
+    Ctn Log Agent To Stdout
 
     ${result}    Ctn Run Agent Diagnostic
     Should Be Equal As Integers    ${result.rc}    1    the diagnostic should fail
     Should Contain    ${result.stdout}    the token of the agent expired    msg=the expired token should be reported
+
+BEOTEL_CMA_DIAG_LOG_FILE_WRITABLE
+    [Documentation]    Given an agent configured to log to a file
+    ...    And a log directory where the account of the agent service can write
+    ...    When the agent is run with --diagnostic
+    ...    Then the diagnostic reports that the log file is writable, goes on with the next steps
+    ...    and does not create the log file
+    [Tags]    agent    MON-212982
+    Ctn Skip On Wsl
+    ${log_file}    Ctn Config Agent Log File In Directory    777
+
+    # no Engine is running: the exit code is not the one of the log file step
+    ${result}    Ctn Run Agent Diagnostic
+    Should Contain    ${result.stdout}    log file ${log_file} is writable
+    ...    msg=the log file should be reported as writable
+    Should Contain    ${result.stdout}    the token of the agent is valid
+    ...    msg=the diagnostic should go on after the log file step
+    File Should Not Exist    ${log_file}    the diagnostic should not create the log file
+
+BEOTEL_CMA_DIAG_LOG_FILE_NOT_WRITABLE
+    [Documentation]    Given an agent configured to log to a file
+    ...    And a log directory where only its owner, not the account of the agent service, can write
+    ...    When the agent is run with --diagnostic
+    ...    Then the diagnostic reports that the log file can't be written, stops there and the exit code is 1
+    [Tags]    agent    MON-212982
+    Ctn Skip On Wsl
+    ${log_file}    Ctn Config Agent Log File In Directory    755
+
+    ${result}    Ctn Run Agent Diagnostic
+    Should Be Equal As Integers    ${result.rc}    1    the diagnostic should fail
+    Should Contain    ${result.stdout}    the agent can't write its log file ${log_file}
+    ...    msg=the log file should be reported as not writable
+    Should Not Contain    ${result.stdout}    the token of the agent
+    ...    msg=the diagnostic should stop at the log file step
 
 BEOTEL_CMA_DIAG_REVERSE
     [Documentation]    Given an agent configured in reverse mode
@@ -120,6 +161,7 @@ BEOTEL_CMA_DIAG_REVERSE
     Ctn Add Otl ServerModule    0    ${config_content}
     Ctn Config Otl Host Check For Diagnostic
     Ctn Config Reverse Centreon Agent
+    Ctn Log Agent To Stdout
 
     Start Process
     ...    /usr/bin/centagent
@@ -151,6 +193,26 @@ Ctn Skip On Wsl
     [Documentation]    The diagnostic is run on the Linux side only
     ${run_env}    Ctn Run Env
     Pass Execution If    "${run_env}" == "WSL"    This test is only for linux
+
+Ctn Log Agent To Stdout
+    [Documentation]    The diagnostic checks that the account of the agent service can write the log file,
+    ...    but the log directory of the tests belongs to the user running robot
+    Ctn Config Centreon Agent Set Value    log_type    stdout
+
+Ctn Config Agent Log File In Directory
+    [Documentation]    Configure the agent to log in an empty directory that has these permissions,
+    ...    and return the path of the log file. The directory belongs to the user running robot,
+    ...    the diagnostic checks the rights of the account centreon-monitoring-agent.
+    [Arguments]    ${mode}
+    ${log_dir}    Set Variable    /tmp/cma_diagnostic_log
+    Remove Directory    ${log_dir}    recursive=True
+    Create Directory    ${log_dir}
+    ${chmod}    Run Process    chmod    ${mode}    ${log_dir}
+    Should Be Equal As Integers    ${chmod.rc}    0    chmod ${mode} ${log_dir} should succeed
+    ${token}    Ctn Create Jwt Token    ${3600}
+    Ctn Config Centreon Agent    ${None}    ${None}    /tmp/server_grpc.crt    ${token}
+    Ctn Config Centreon Agent Set Value    log_file    ${log_dir}/centreon-agent.log
+    RETURN    ${log_dir}/centreon-agent.log
 
 Ctn Config Otl Host Check For Diagnostic
     [Documentation]    host_1 is checked by the agent

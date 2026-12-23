@@ -45,6 +45,8 @@ class diagnostic {
     std::chrono::seconds connect = std::chrono::seconds(5);
     std::chrono::seconds exchange = std::chrono::seconds(30);
     std::chrono::seconds incoming_connection = std::chrono::seconds(60);
+    // reverse mode: wait for a complete configuration after an empty one
+    std::chrono::seconds empty_configuration = std::chrono::seconds(5);
     std::filesystem::path bootstrap_ca_path;
     std::shared_ptr<service_account> account;
   };
