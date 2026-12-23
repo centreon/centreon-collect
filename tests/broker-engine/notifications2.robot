@@ -821,7 +821,7 @@ not19
     Ctn Engine Config Set Value In Services    0    service_1    notification_options    w,c,r
     Ctn Engine Config Set Value In Services    0    service_1    notifications_enabled    1
     Ctn Engine Config Set Value In Services    0    service_1    notification_period    24x7
-    Ctn Engine Config Set Value In Services    0    service_1    first_notification_delay    10
+    Ctn Engine Config Set Value In Services    0    service_1    first_notification_delay    0
     Ctn Engine Config Replace Value In Services    0    service_1    check_interval    2
     Ctn Engine Config Replace Value In Services    0    service_1    retry_interval    2
     Ctn Engine Config Set Value In Contacts    0    John_Doe    host_notification_commands    command_notif
