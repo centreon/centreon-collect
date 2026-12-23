@@ -840,8 +840,6 @@ not19
     #let time to first check to be done in order to not do following checks at the same timestamp
     Sleep    5
 
-    Ctn Process Service Result Hard    host_1    service_1    ${2}    The service_1 is CRITICAL
-
     ${result}    Ctn Check Service Resource Status With Timeout    host_1    service_1    ${2}    60    HARD
     Should Be True    ${result}    Service (host_1,service_1) should be CRITICAL HARD
 
