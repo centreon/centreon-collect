@@ -32,7 +32,11 @@ namespace com::centreon::engine {
 // Forward declarations
 class escalation;
 class contact;
+}  // namespace com::centreon::engine
+namespace com::centreon::common::timeperiods {
 class timeperiod;
+}  // namespace com::centreon::common::timeperiods
+namespace com::centreon::engine {
 class notification;
 
 using AckType = com::centreon::broker::AckType;
@@ -261,7 +265,8 @@ class notifier : public checkable {
   virtual bool authorized_by_dependencies(
       dependency::types dependency_type) const = 0;
   static uint64_t get_next_notification_id();
-  virtual timeperiod* get_notification_timeperiod() const = 0;
+  virtual com::centreon::common::timeperiods::timeperiod*
+  get_notification_timeperiod() const = 0;
   static notification_category get_category(reason_type type);
   bool is_notification_viable(notification_category cat,
                               reason_type type,
@@ -287,8 +292,10 @@ class notifier : public checkable {
   void inc_pending_flex_downtime() noexcept;
   void dec_pending_flex_downtime() noexcept;
   void set_flap_type(uint32_t type) noexcept;
-  timeperiod* get_notification_period_ptr() const noexcept;
-  void set_notification_period_ptr(timeperiod* tp) noexcept;
+  com::centreon::common::timeperiods::timeperiod* get_notification_period_ptr()
+      const noexcept;
+  void set_notification_period_ptr(
+      com::centreon::common::timeperiods::timeperiod* tp) noexcept;
   int acknowledgement_timeout() const noexcept;
   bool get_is_volatile() const noexcept;
   void set_is_volatile(bool vol);
@@ -331,7 +338,7 @@ class notifier : public checkable {
   time_t _next_notification;
   time_t _last_notification;
   std::string _notification_period;
-  timeperiod* _notification_period_ptr;
+  com::centreon::common::timeperiods::timeperiod* _notification_period_ptr;
   uint32_t _first_notification_delay;
   uint32_t _recovery_notification_delay;
   bool _notifications_enabled;

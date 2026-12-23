@@ -20,6 +20,7 @@
 project("Centreon common" C CXX)
 
 if(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
+  add_subdirectory(timeperiods)
   add_subdirectory(log_v2)
 endif()
 
@@ -82,4 +83,9 @@ add_subdirectory(crypto)
 
 if(WITH_TESTING)
   add_subdirectory(tests)
+endif()
+
+# Micro-benchmarks, built with the tests.
+if(WITH_TESTING AND ${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
+  add_subdirectory(benchmark)
 endif()

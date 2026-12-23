@@ -29,6 +29,7 @@
 #include "com/centreon/engine/severity.hh"
 #include "common/engine_conf/severity_helper.hh"
 #include "common/engine_conf/state.pb.h"
+#include "common/timeperiods/timezone.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
@@ -468,6 +469,15 @@ void applier::host::resolve_object(const configuration::Host& obj,
   if (engine::host::hosts_by_id.end() == it)
     throw engine_error() << fmt::format("Cannot resolve non-existing host '{}'",
                                         obj.host_name());
+
+  // An unknown timezone is replaced by the local one: say so.
+  if (!com::centreon::common::timeperiods::string_to_timezone(obj.timezone())) {
+    SPDLOG_LOGGER_WARN(config_logger,
+                       "Warning: host '{}' has an unknown timezone '{}', the "
+                       "local timezone is used",
+                       obj.host_name(), obj.timezone());
+    ++err.config_warnings;
+  }
 
   // Remove service backlinks.
   it->second->services.clear();

@@ -21,7 +21,6 @@
 
 #include "../helper.hh"
 #include "../test_engine.hh"
-#include "../timeperiod/utils.hh"
 #include "com/centreon/engine/configuration/applier/command.hh"
 #include "com/centreon/engine/configuration/applier/host.hh"
 #include "com/centreon/engine/configuration/applier/service.hh"
@@ -32,6 +31,7 @@
 #include "common/engine_conf/command_helper.hh"
 #include "common/engine_conf/host_helper.hh"
 #include "common/engine_conf/service_helper.hh"
+#include "common/tests/timeperiods/utils.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;

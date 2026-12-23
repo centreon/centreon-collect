@@ -42,7 +42,6 @@ namespace asio = boost::asio;
 #include "com/centreon/broker/io/protocols.hh"
 #include "com/centreon/broker/multiplexing/engine.hh"
 #include "com/centreon/broker/sql/mysql_manager.hh"
-#include "com/centreon/broker/time/timezone_manager.hh"
 #include "com/centreon/common/pool.hh"
 #include "common/log_v2/log_v2.hh"
 

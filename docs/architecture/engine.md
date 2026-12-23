@@ -11,6 +11,7 @@ Centreon Engine (binary `centengine`) is the poller scheduler, a fork of Nagios 
 | Core | `engine/src/`, `engine/inc/com/centreon/engine/` | Scheduler, objects, checks, notifications, retention, macros, external command implementations |
 | Nagios compatibility | `engine/src/compatibility/`, `engine/inc/compatibility/` | C headers (`*.h`) and globals kept for NEB modules |
 | Configuration model | `common/engine_conf/` (`state.proto`, `parser.cc`, `*_helper.cc`) | Owned by Engine, compiled as `centreon_engine_conf`; also parsed by Broker `unified_sql` (`broker/unified_sql/src/stream_sql.cc`) |
+| Timeperiods | `common/timeperiods/` (`com::centreon::common::timeperiods`) | Shared library `timeperiods`, also linked by Broker BAM (`20-bam`); the live collection is `engine::timeperiods` (`globals.hh`), filled by the timeperiod applier. Design: `doc/timeperiods-rework-en.md` |
 | Configuration appliers | `engine/src/configuration/applier/`, `engine/src/configuration/{whitelist,extended_conf}.cc` | Turn a `configuration::State` into live objects |
 | Modules | `engine/modules/external_commands/` (`externalcmd.so`), `engine/modules/opentelemetry/` (`libopentelemetry.so`) | Loaded by `broker_module=` lines through the NEB loader |
 | CMA side of the OpenTelemetry module | `engine/modules/opentelemetry/**/centreon_agent/` | Governed by [`cma.md`](cma.md), not by this file |
@@ -49,6 +50,7 @@ engine/
 | `enginerpc`, `cerpc` | static libraries (service, generated code) | `engine/enginerpc/CMakeLists.txt` |
 | `externalcmd`, `opentelemetry` | shared modules, installed in `lib64/centreon-engine/` | `engine/modules/*/CMakeLists.txt` |
 | `centreon_engine_conf` | shared library (Linux only) | `common/engine_conf/CMakeLists.txt` |
+| `timeperiods` | static library | `common/timeperiods/CMakeLists.txt` |
 | `ut_engine`, `rpc_client_engine`, `bin_connector_test_run` | tests (`WITH_TESTING`, not with `ONLY_ROBOT_CMA`) | `engine/tests/CMakeLists.txt` |
 | `simumod` | test NEB module (`WITH_SIMU`) | `engine/src/simumod/` |
 
@@ -90,7 +92,7 @@ main.cc
 
 ## Threading model
 
-The Nagios core is single-threaded: objects (`host::hosts`, `service::services`, timeperiods, commands, downtimes, comments) and `pb_config` are touched from the main loop, except by the thread-safe external commands (table below), which read `host::hosts` and `service::services` from the FIFO worker. Each loop iteration holds `applier::state::lock()`.
+The Nagios core is single-threaded: objects (`host::hosts`, `service::services`, timeperiods (`engine::timeperiods`), commands, downtimes, comments) and `pb_config` are touched from the main loop, except by the thread-safe external commands (table below), which read `host::hosts` and `service::services` from the FIFO worker. Each loop iteration holds `applier::state::lock()`.
 
 | Thread | Work | Boundary with the loop |
 |---|---|---|
