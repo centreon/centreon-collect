@@ -56,8 +56,27 @@ class config {
   static std::unique_ptr<config> _global_conf;
 
  public:
+  /**
+   * @brief tag of the constructor that reads a JSON file on every platform
+   */
+  struct json_file_t {};
+  static constexpr json_file_t json_file{};
+
+  /**
+   * @brief load the configuration of the platform: JSON file on Linux,
+   * registry key on Windows
+   */
   static const config& load(const std::string& path) {
     _global_conf = std::make_unique<config>(path);
+    _global_conf->read_custom_checks();
+    return *_global_conf;
+  }
+
+  /**
+   * @brief load a JSON configuration file, on every platform
+   */
+  static const config& load(json_file_t, const std::string& path) {
+    _global_conf = std::make_unique<config>(json_file, path);
     _global_conf->read_custom_checks();
     return *_global_conf;
   }
@@ -94,6 +113,7 @@ class config {
   }
 
   config(const std::string& path);
+  config(json_file_t, const std::string& path);
 
   /**
    * @brief used only for UT

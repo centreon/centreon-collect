@@ -44,7 +44,23 @@ constexpr uint32_t calc_accept_all_compression_mask() {
  */
 class grpc_config {
  public:
-  enum e_security_mode { NONE, TLS_INSECURE, TLS_SECURE, TLS_SKIP_VERIFY_CA };
+  /**
+   * Modes that relax the verification of the server certificate:
+   * TLS_SKIP_VERIFY_CA: the CA chain is not checked, the endpoint host must be
+   * in the server certificate (agent diagnostic).
+   * TLS_SKIP_VERIFY_HOST: the CA chain is checked, the endpoint host is not
+   * looked for in the server certificate (agent diagnostic).
+   * TLS_SKIP_VERIFY_CA_AND_HOST: neither is checked (CA bootstrap, agent
+   * diagnostic).
+   */
+  enum e_security_mode {
+    NONE,
+    TLS_INSECURE,
+    TLS_SECURE,
+    TLS_SKIP_VERIFY_CA,
+    TLS_SKIP_VERIFY_HOST,
+    TLS_SKIP_VERIFY_CA_AND_HOST
+  };
 
  private:
   /**
@@ -122,9 +138,10 @@ class grpc_config {
         _second_keepalive_interval(30),
         _second_max_reconnect_backoff(0),
         _max_message_length(0),
-        _trusted_tokens(trusted_tokens
-                            ? std::move(trusted_tokens)
-                            : std::make_shared<const absl::flat_hash_set<std::string>>()) {}
+        _trusted_tokens(
+            trusted_tokens
+                ? std::move(trusted_tokens)
+                : std::make_shared<const absl::flat_hash_set<std::string>>()) {}
 
   grpc_config(const std::string& hostp,
               bool crypted,
@@ -173,9 +190,10 @@ class grpc_config {
         _second_max_reconnect_backoff(second_max_reconnect_backoff),
         _max_message_length(max_message_length),
         _token(token),
-        _trusted_tokens(trusted_tokens
-                            ? std::move(trusted_tokens)
-                            : std::make_shared<const absl::flat_hash_set<std::string>>()) {}
+        _trusted_tokens(
+            trusted_tokens
+                ? std::move(trusted_tokens)
+                : std::make_shared<const absl::flat_hash_set<std::string>>()) {}
 
   const std::string& get_hostport() const { return _hostport; }
   bool is_crypted() const { return _crypted; }

@@ -9,6 +9,21 @@ This is why, when a request is received, it is posted to ASIO for processing in 
 The configuration is given by Engine by an AgentConfiguration message sent over gRPC.
 The configuration object is embedded in MessageToAgent::config
 
+## Diagnostic mode
+
+`centagent --diagnostic <config file>` on Linux, `centagent.exe --diagnostic [<config file>] [--service-name <name>]` on Windows, checks the local configuration and the connection to Engine, prints one verdict per step, and exits with 0 when every step passed, 1 otherwise. The local configuration is the JSON file given (same format as on Linux, on both platforms) or, on Windows without a file, the registry key of the service; `--service-name` names the service whose account is checked. The flow is drawn in [diagnostic.md](diagnostic.md). It is usually run by root or an administrator, while the service runs as another account (`centreon-monitoring-agent` on Linux, the account of the service on Windows, `LocalSystem` by default): the rights on files are computed for the service account from their permissions, never by opening them. On Linux from the owner, the group and the mode bits of the file and of every directory above it (ACLs and SELinux are not taken into account); on Windows with `AuthzAccessCheck` on the access control lists, with the groups of the account (privileges are not taken into account). When the service account can't be found, the current account is used and the report says so. In reverse mode, stop the agent first: the diagnostic listens on the same port.
+
+Steps, in order; the first failure stops the diagnostic, except a certificate problem, after which the exchange with Engine is still tried to report the next problem:
+
+1. The configuration is parsed.
+2. The custom check file, when configured, is readable and well formed. A program given by absolute path that does not exist is a warning: only the checks using it fail.
+3. The log file, when the agent logs to a file, can be written.
+4. The token is a valid, unexpired JWT.
+5. Direct mode: TCP connection (timeout: firewall; refused: nothing listening), TLS on both sides or on neither, TLS with the configured verification of the server certificate. On failure, TLS without CA verification (the CA is the problem; with `fingerprint` set, the CA is downloaded, checked against the fingerprint and kept in memory: nothing is written), then without host name verification, then without both. With `encryption` `insecure` and `ca_name` set, `ca_name` is the expected name: the CA is tested first without name verification, and a CA that certifies the server reveals a `ca_name` absent from the certificate. Last, `AgentInfo` is sent and the agent waits up to 30 s for `AgentConfiguration`: an empty configuration means that the host is not configured in Centreon.
+6. Reverse mode: the agent can listen on the endpoint, the TLS certificate and key match, Engine connects within 60 s with a trusted token and sends a configuration.
+
+A connection step never sends the token; the exchange does, also over a connection whose server certificate could not be verified, which the report says.
+
 ## Scheduler
 Scheduler is created when a server service (revers connection is created) or when agent creates a service client.
 At this time he doesn't know the list of checks to execute. He begins to execute checks when he receives the an AgentConfiguration message.

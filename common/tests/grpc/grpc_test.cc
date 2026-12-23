@@ -326,8 +326,8 @@ TEST_F(grpc_test, without_ca_verify) {
   server->start();
 
   std::shared_ptr<grpc_config> client_conf = std::make_shared<grpc_config>(
-      "localhost:7896", grpc_config::TLS_SKIP_VERIFY_CA, "", "", "", "", false,
-      60, 120, 4096, "", nullptr);
+      "localhost:7896", grpc_config::TLS_SKIP_VERIFY_CA_AND_HOST, "", "", "",
+      "", false, 60, 120, 4096, "", nullptr);
   std::shared_ptr<test::grpc_client> client =
       std::make_shared<test::grpc_client>(client_conf);
 
@@ -338,4 +338,97 @@ TEST_F(grpc_test, without_ca_verify) {
 
   client->shutdown();
   server->shutdown(std::chrono::seconds(2));
+}
+
+/**
+ * @brief start a TLS server whose certificate has the common name `cn` and is
+ * signed by the test CA, and a client with `client_mode` and `client_ca`
+ *
+ * @return true if the client exchanged a value with the server
+ */
+static bool exchange_with_relaxed_client(
+    crypto::cert_tree& cert_generator,
+    const std::string& cn,
+    const std::string& endpoint,
+    grpc_config::e_security_mode client_mode,
+    const std::string& client_ca) {
+  auto key_cert =
+      cert_generator.generate_cert_key_pair(crypto::cn_to_name_entries(cn), 60);
+  std::string key = crypto::cert_tree::key_to_string(key_cert.second);
+  std::string crt = crypto::cert_tree::cert_to_string(key_cert.first);
+  X509_free(key_cert.first);
+  EVP_PKEY_free(key_cert.second);
+  std::shared_ptr<grpc_config> server_conf = std::make_shared<grpc_config>(
+      endpoint, true, crt, key, "", "", false, 60);
+
+  std::shared_ptr<test::grpc_server> server =
+      std::make_shared<test::grpc_server>(server_conf);
+  server->start();
+
+  std::shared_ptr<grpc_config> client_conf =
+      std::make_shared<grpc_config>(endpoint, client_mode, "", "", client_ca,
+                                    "", false, 60, 120, 4096, "", nullptr);
+  std::shared_ptr<test::grpc_client> client =
+      std::make_shared<test::grpc_client>(client_conf);
+
+  uint32_t value = rand();
+  client->start(value);
+  bool ret = client->wait(value);
+
+  client->shutdown();
+  server->shutdown(std::chrono::seconds(2));
+  return ret;
+}
+
+/**
+ * @brief TLS_SKIP_VERIFY_HOST: a certificate of another host signed by the CA
+ * is accepted
+ */
+TEST_F(grpc_test, skip_verify_host_accepts_other_host) {
+  ASSERT_TRUE(exchange_with_relaxed_client(
+      *_cert_generator, "other.host", "localhost:7897",
+      grpc_config::TLS_SKIP_VERIFY_HOST, _crt));
+}
+
+/**
+ * @brief TLS_SKIP_VERIFY_HOST: the CA is still verified
+ */
+TEST_F(grpc_test, skip_verify_host_verifies_ca) {
+  auto other_ca = crypto::cert_tree::generate_self_signed_ca_key_pair(
+      crypto::cn_to_name_entries("other CA"), 60);
+  std::string other_ca_crt = crypto::cert_tree::cert_to_string(other_ca.first);
+  X509_free(other_ca.first);
+  EVP_PKEY_free(other_ca.second);
+  ASSERT_FALSE(exchange_with_relaxed_client(
+      *_cert_generator, "localhost", "localhost:7898",
+      grpc_config::TLS_SKIP_VERIFY_HOST, other_ca_crt));
+}
+
+/**
+ * @brief TLS_SKIP_VERIFY_CA: a certificate of the host signed by
+ * an unknown CA is accepted
+ */
+TEST_F(grpc_test, skip_verify_ca_accepts_unknown_ca) {
+  ASSERT_TRUE(exchange_with_relaxed_client(
+      *_cert_generator, "localhost", "localhost:7899",
+      grpc_config::TLS_SKIP_VERIFY_CA, ""));
+}
+
+/**
+ * @brief TLS_SKIP_VERIFY_CA: the host name is still verified
+ */
+TEST_F(grpc_test, skip_verify_ca_verifies_host) {
+  ASSERT_FALSE(exchange_with_relaxed_client(
+      *_cert_generator, "other.host", "localhost:7900",
+      grpc_config::TLS_SKIP_VERIFY_CA, ""));
+}
+
+/**
+ * @brief TLS_SKIP_VERIFY_CA_AND_HOST: a certificate of another host signed by
+ * an unknown CA is accepted
+ */
+TEST_F(grpc_test, skip_verify_ca_and_host_accepts_anything) {
+  ASSERT_TRUE(exchange_with_relaxed_client(
+      *_cert_generator, "other.host", "localhost:7901",
+      grpc_config::TLS_SKIP_VERIFY_CA_AND_HOST, ""));
 }
