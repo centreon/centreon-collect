@@ -13,7 +13,7 @@ services:
     entrypoint: ["./.github/scripts/gorgone-test-robot.sh", "${FEATURE:-}"]
 
   mariadb:
-    image: "${MARIADB_IMAGE:-bitnamilegacy/mariadb:10.11}"
+    image: "${MARIADB_IMAGE:-mariadb:10.11}"
     ports: ["3306"]
     deploy:
       resources:
