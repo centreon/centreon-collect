@@ -114,7 +114,7 @@ engine/
 
 ## Threading model
 
-The Nagios core is single-threaded: objects (`host::hosts`, `service::services`, timeperiods, commands, downtimes, comments) and `pb_config` are touched from the main loop, which holds `applier::state::lock()` during each pass. Other threads hand their work over: the `g_io_context` pool (size from `pool_size` of the Broker module configuration; 0 = cores, at least 3) queues check results with `checker::finished`; enginerpc and the OpenTelemetry module enqueue `std::packaged_task`s in `command_manager`; the external command worker fills `external_command_buffer`, except the two `thread_safe` commands (`PROCESS_SERVICE_CHECK_RESULT`, `PROCESS_HOST_CHECK_RESULT`) that it executes itself. A reload runs through `std::async`, but the loop waits for it. Details: [threads](engine-internals.md#threads).
+The Nagios core is single-threaded ([ADR-0004](../../adr/engine/0004-keep-engine-state-on-the-main-loop.md)): objects (`host::hosts`, `service::services`, timeperiods, commands, downtimes, comments) and `pb_config` are touched from the main loop, which holds `applier::state::lock()` during each pass. Other threads hand their work over: the `g_io_context` pool (size from `pool_size` of the Broker module configuration; 0 = cores, at least 3) queues check results with `checker::finished`; enginerpc and the OpenTelemetry module enqueue `std::packaged_task`s in `command_manager`; the external command worker fills `external_command_buffer`, except the two `thread_safe` commands (`PROCESS_SERVICE_CHECK_RESULT`, `PROCESS_HOST_CHECK_RESULT`) that it executes itself. A reload runs through `std::async`, but the loop waits for it. Details: [threads](engine-internals.md#threads).
 
 ## Contracts
 
@@ -147,7 +147,7 @@ The Nagios core is single-threaded: objects (`host::hosts`, `service::services`,
 
 Engine runs as `centreon-engine` on the poller and executes commands built from a configuration written by the central server.
 
-- **Command whitelist.** YAML/JSON rules in `/etc/centreon-engine-whitelist` and `/usr/share/centreon-engine/whitelist.conf.d` (`whitelist::reload`). When rules exist, checks, notifications, event handlers and obsess commands run only if their processed command line matches (`checkable::command_is_allowed_by_whitelist`); a separate rule set applies to CMA commands.
+- **Command whitelist.** YAML/JSON rules in `/etc/centreon-engine-whitelist` and `/usr/share/centreon-engine/whitelist.conf.d` (`whitelist::reload`). When rules exist, checks, notifications, event handlers and obsess commands run only if their processed command line matches (`checkable::command_is_allowed_by_whitelist`); a separate rule set applies to CMA commands ([ADR-0003](../../adr/engine/0003-select-allowlists-by-execution-host.md)).
 - **Process execution.** `raw_v2` splits the command line with `common::process::parse_cmd_line` and starts it through `common::process`; macros are also exported as environment variables (`enable_environment_macros`).
 - **Secrets in macros.** `$USERn$` come from `resource_file`. With a valid `engine-context.json`, a macro value starting with `encrypt::` is decrypted (AES-256, `credentials_decrypt`) at macro resolution (`macros/grab_value.cc`), `raw::` is stripped. Processed command lines therefore contain plain-text secrets.
 - **Local interfaces.** The command FIFO (`command_file`) and enginerpc both accept unauthenticated commands. enginerpc listens with `InsecureServerCredentials` on `rpc_listen_address` (default `localhost`) and `grpc_port` (random in 50000–50999 when 0).

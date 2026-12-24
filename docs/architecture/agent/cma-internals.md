@@ -6,6 +6,8 @@
 
 ## Threads and the event loop
 
+One Asio thread runs the scheduler, timers and check completions ([ADR-0006](../../adr/cma/0006-serialize-cma-checks-on-one-event-loop.md)).
+
 | Thread | What runs there |
 |---|---|
 | **Event loop** (Asio's `io_context`: the main thread, or the service thread when Windows runs the agent as a service) | Scheduler, checks, timers, plugin completions, signals, log flushing, handling of every message from Engine |

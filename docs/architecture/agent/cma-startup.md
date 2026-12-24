@@ -60,7 +60,7 @@ flowchart TD
    On Engine's side, this service exists only when Engine's agent server uses TLS and has a CA configured; otherwise the call fails and the bootstrap stops. Engine does not check any token for this call. It compares `x-token` with the SHA-256 fingerprint of its own CA: missing, it answers `UNAUTHENTICATED`; different, `PERMISSION_DENIED`; equal, it returns its CA certificate (PEM) and logs `[SECURITY] CA bootstrap certificate delivered to peer` at CRITICAL.
 3. **Check.** Only once the answer is back does the agent compare the SHA-256 fingerprint of the returned CA with `fingerprint`. A mismatch discards the CA; a match makes it the trusted CA for the session.
 
-So the token is never sent before the CA is verified. The fingerprint, a hash of a public certificate and not a secret, is the only credential the unverified server receives. After a successful bootstrap, the token is sent on the normal stream, over a verified connection.
+So the token is never sent before the CA is verified. The fingerprint, a hash of a public certificate and not a secret, is the only credential the unverified server receives. After a successful bootstrap, the token is sent on the normal stream, over a verified connection ([ADR-0002](../../adr/cma/0002-keep-agent-token-out-of-ca-bootstrap.md)).
 
 ```mermaid
 flowchart TD
@@ -84,7 +84,7 @@ flowchart TD
 
 ## Connecting to Engine
 
-`reversed_grpc_streaming` decides who opens the gRPC stream. `endpoint` is Engine's address in direct mode and the agent's listening address in reversed mode. Once the stream is open, both modes exchange the same messages: the agent introduces itself first, then Engine sends the full configuration.
+`reversed_grpc_streaming` decides who opens the bidirectional gRPC stream ([ADR-0007](../../adr/cma/0007-use-a-bidirectional-grpc-stream.md)). `endpoint` is Engine's address in direct mode and the agent's listening address in reversed mode. Once the stream is open, both modes exchange the same messages: the agent introduces itself first, then Engine sends the full configuration.
 
 ```mermaid
 sequenceDiagram

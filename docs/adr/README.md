@@ -57,4 +57,21 @@ Choosing a protocol, a language or an exchange format is an ADR. A style rule is
 
 ## Records
 
-None yet.
+### Global
+
+- [ADR-0001: Extend wire contracts without breaking older peers](global/0001-extend-wire-contracts-by-addition.md) — Proposed
+
+### CMA
+
+- [ADR-0002: Keep the agent token out of CA bootstrap](cma/0002-keep-agent-token-out-of-ca-bootstrap.md) — Proposed
+- [ADR-0006: Run CMA scheduling and check callbacks on one Asio event loop](cma/0006-serialize-cma-checks-on-one-event-loop.md) — Proposed
+- [ADR-0007: Exchange CMA results and Engine configuration on one bidirectional gRPC stream](cma/0007-use-a-bidirectional-grpc-stream.md) — Proposed
+
+### Engine
+
+- [ADR-0003: Choose the allowlist by where the check runs](engine/0003-select-allowlists-by-execution-host.md) — Proposed
+- [ADR-0004: Give the main loop ownership of Engine state](engine/0004-keep-engine-state-on-the-main-loop.md) — Proposed
+
+### Broker
+
+- [ADR-0005: Keep Broker OTLP export independent of SQL storage](broker/0005-keep-otlp-export-independent-of-sql.md) — Proposed

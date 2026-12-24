@@ -50,7 +50,7 @@ A component marked "to write" follows the global conventions and the code around
 
 ## Cross-component rules
 
-- **Contracts between components.** `bbdo/*.proto` (Engine → Broker), `agent/proto/agent.proto` and the OTLP encoding (CMA ↔ Engine), `engine/enginerpc` and `broker/core/src/broker.proto` (gRPC APIs used by `ccc` and by the tests). Each side is released independently, so a contract evolves by addition and both sides change in the same pull request.
+- **Contracts between components.** `bbdo/*.proto` (Engine → Broker), `agent/proto/agent.proto` and the OTLP encoding (CMA ↔ Engine), `engine/enginerpc` and `broker/core/src/broker.proto` (gRPC APIs used by `ccc` and by the tests). Each side is released independently, so a contract evolves by addition and both sides change in the same pull request ([ADR-0001](docs/adr/global/0001-extend-wire-contracts-by-addition.md)).
 - **Shared code.** A change in `common/` or `clib/` is a change for every binary that links it. Build and run the unit tests of all of them (`ut_common`, `ut_engine`, `ut_broker`, `ut_agent`, `ut_clib`, `ut_connector`), and say in the pull request which ones were run.
 - **Dependency direction.** A component depends on `common/`, `clib/`, `bbdo/` and third-party libraries. It never includes the sources of a sibling component (`agent/` never includes `engine/` or `broker/`; Engine reaches the agent through `agent.proto` only). Existing exception: Engine and Broker include each other's headers and Engine links `cbmod` (see the Known limits of both files); do not add a new cross-include.
 - **Third-party libraries** come from the root `vcpkg.json`, with ports and triplets in `overlays/` and `custom-triplets/`. Adding one is a decision to discuss before writing code.

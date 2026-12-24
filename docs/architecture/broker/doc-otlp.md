@@ -5,7 +5,7 @@
 The OTLP output is a Centreon Broker output module, `70-otlp.so`, used by endpoints of type `otlp`. It turns check results into OpenTelemetry metrics and pushes them to any OTLP collector through the gRPC `MetricsService/Export` call.
 
 - **Problem solved:** Centreon monitoring data (perfdata, thresholds, check states) can go to OpenTelemetry backends with standard OTel resource identity (`host.name`, `service.name`, `service.namespace`, `host.*`, `os.*`). Metric names can follow OTel semantic conventions through a mapping file that is reloaded when it changes.
-- **Place in the system:** the module runs inside `cbd` as an output endpoint fed by the muxer. It reads NEB status events directly. It does not depend on `unified_sql`, a database, or RRD. Resolving names and identities relies on the Broker global cache. Two supporting changes live outside the Broker:
+- **Place in the system:** the module runs inside `cbd` as an output endpoint fed by the muxer. It reads NEB status events directly. It does not depend on `unified_sql`, a database, or RRD ([ADR-0005](../../adr/broker/0005-keep-otlp-export-independent-of-sql.md)). Resolving names and identities relies on the Broker global cache. Two supporting changes live outside the Broker:
   - Engine sends the host information of Centreon Monitoring Agents (CMA) and tags custom variables with their poller.
   - The CMA collects OS, architecture and machine id.
 - **Input:** `neb::pb_service_status`, `neb::pb_host_status` and `neb::pb_agent_host_info` events. The global cache supplies host names, service descriptions and the OTel identity. A JSON mapping file is optional.
