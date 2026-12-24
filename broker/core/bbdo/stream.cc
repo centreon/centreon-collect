@@ -18,6 +18,7 @@
 
 #include "broker/core/bbdo/stream.hh"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_split.h>
 #include <arpa/inet.h>
 
@@ -1531,6 +1532,15 @@ void stream::statistics(nlohmann::json& tree) const {
   tree["bbdo_input_ack_limit"] = static_cast<double>(_ack_limit);
   tree["bbdo_unacknowledged_events"] =
       static_cast<double>(_events_received_since_last_ack);
+  /* The peer, once negotiated: the stats_exporter output counts the events
+   * received from each poller with it. */
+  if (_negotiated && _poller_id > 0) {
+    tree["peer_poller_id"] = _poller_id;
+    tree["peer_poller_name"] = _poller_name;
+    tree["peer_broker_name"] = _broker_name;
+    tree["peer_type"] =
+        absl::AsciiStrToLower(common::PeerType_Name(_peer_type));
+  }
 
   if (_substream)
     _substream->statistics(tree);

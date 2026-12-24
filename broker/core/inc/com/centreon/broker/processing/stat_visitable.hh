@@ -40,6 +40,12 @@ class stat_visitable {
   misc::processing_speed_computer _event_processing_speed;
   std::atomic<char const*> _state;
   std::atomic<uint32_t> _queued_events;
+  /* Totals since the creation of this object, read by the stats_exporter
+   * output; atomic because they are counted on the event path. */
+  const time_t _created;
+  std::atomic<uint64_t> _events_read{0};
+  std::atomic<uint64_t> _events_written{0};
+  std::atomic<uint64_t> _errors{0};
 
  protected:
   const std::string _name;
@@ -64,6 +70,9 @@ class stat_visitable {
   void set_last_connection_attempt(timestamp last_connection_attempt);
   void set_last_connection_success(timestamp last_connection_success);
   void tick(uint32_t events = 1);
+  void count_read(uint32_t events);
+  void count_written(uint32_t events);
+  void count_error();
 };
 }  // namespace processing
 

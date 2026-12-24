@@ -97,6 +97,11 @@ class luabinding {
   // Api version among (1, 2)
   uint32_t _broker_api_version;
 
+  /* Since the creation of the binding: events given to the script, and
+   * failures of its filter(), write() or flush() functions. */
+  uint64_t _events_processed = 0;
+  uint64_t _script_errors = 0;
+
   // logger.
   std::shared_ptr<spdlog::logger> _logger;
 
@@ -116,6 +121,8 @@ class luabinding {
   bool has_flush() const noexcept;
   int32_t flush() noexcept;
   int32_t stop();
+  uint64_t events_processed() const noexcept { return _events_processed; }
+  uint64_t script_errors() const noexcept { return _script_errors; }
 };
 
 // Event conversion to Lua table.

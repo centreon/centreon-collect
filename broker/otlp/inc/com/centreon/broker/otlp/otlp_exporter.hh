@@ -19,8 +19,8 @@
 #ifndef CCB_OTLP_EXPORTER_HH
 #define CCB_OTLP_EXPORTER_HH
 
-#include "com/centreon/broker/otlp/otlp_config.hh"
 #include "com/centreon/common/grpc/grpc_client.hh"
+#include "com/centreon/common/grpc/grpc_config.hh"
 #include "opentelemetry/proto/collector/metrics/v1/metrics_service.grpc.pb.h"
 
 namespace com::centreon::broker::otlp {
@@ -56,6 +56,8 @@ class exporter_base {
  *
  * MetricsService::Export is a unary RPC, so this uses the callback API rather
  * than the reactor machinery the engine's bidirectional agent client needs.
+ * It is built into the static library otlp_transport, shared by the otlp and
+ * stats_exporter modules.
  */
 class otlp_exporter : public exporter_base,
                       public com::centreon::common::grpc::grpc_client_base {
@@ -72,11 +74,16 @@ class otlp_exporter : public exporter_base,
   std::unique_ptr<
       ::opentelemetry::proto::collector::metrics::v1::MetricsService::Stub>
       _stub;
-  const otlp_config::pointer _conf;
+  /* Deadline of an Export call, in seconds. */
+  const uint32_t _export_timeout;
+  /* Prefix of the log lines, the name of the module using the exporter. */
+  const std::string _module;
 
  public:
-  otlp_exporter(const otlp_config::pointer& conf,
-                const std::shared_ptr<spdlog::logger>& logger);
+  otlp_exporter(const com::centreon::common::grpc::grpc_config::pointer& grpc,
+                uint32_t export_timeout,
+                const std::shared_ptr<spdlog::logger>& logger,
+                std::string module = "otlp");
 
   /**
    * @brief Send a batch. Returns immediately; cb runs on a gRPC thread.

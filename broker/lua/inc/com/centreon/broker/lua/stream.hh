@@ -66,6 +66,7 @@ class stream : public io::stream {
   int write(std::shared_ptr<io::data> const& d) override;
   int32_t flush() override;
   int32_t stop() override;
+  void statistics(nlohmann::json& tree) const override;
 };
 
 }  // namespace com::centreon::broker::lua
