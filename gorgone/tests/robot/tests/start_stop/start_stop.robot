@@ -2,7 +2,8 @@
 Documentation       Start and stop gorgone
 
 Resource            ${CURDIR}${/}..${/}..${/}resources${/}import.resource
-Test Timeout        120s
+# A stop takes 12s to 22s, and Terminate Process kills after 30s: 5 iterations of 5s + 30s + 2s stay below 240s.
+Test Timeout        240s
 
 *** Test Cases ***
 Start and stop gorgone

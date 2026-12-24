@@ -39,7 +39,7 @@ check central don't eat cpu when poller is not connected
     ${none}=    GET  http://127.0.0.1:${Capi_port}/api/internal/nodes/${poller_id}/ping
 
     Ctn Wait Until Poller Fail To Connect    1
-    Ctn Check Cpu Until Timeout
+    Ctn Check Cpu Over Window
     Examples:    communication_mode    poller_id    --
         ...    push_zmq        2
         ...    push_zmq        299123456
@@ -47,18 +47,13 @@ check central don't eat cpu when poller is not connected
         ...    push_zmq_uid    299123456
 
 *** Keywords ***
-Ctn Check Cpu Until Timeout
-    [Arguments]    ${timeout}=60s    ${process_whitelist}=gorgone-proxy    ${max_cpu_usage}=40
-    ${max_date}    Get Current Date    increment=${timeout}
-    ${current_date}    Get Current Date
+Ctn Check Cpu Over Window
+    [Documentation]    The busy loop this case guards against keeps a proxy process near 100% of a core: 25% leaves room for runner noise.
+    [Arguments]    ${window}=30    ${process_whitelist}=gorgone-proxy    ${max_cpu_percent}=25
+    ${cpu_percent}    Ctn Get Max Cpu Percent    ${process_whitelist}    ${window}
+    Should Be True    ${cpu_percent} >= 0    No ${process_whitelist} process found
+    Should Be True    ${cpu_percent} < ${max_cpu_percent}    Gorgone consume too much cpu : ${cpu_percent}% of one core over ${window}s
 
-    WHILE    '${max_date}' > '${current_date}'
-        ${cpu_conso}    Run    echo $(( $(ps -eo cp,args:100 | grep -v grep | grep -i ${process_whitelist} | awk '{print $1}' | paste -sd+) ))
-        Should Be True    ${cpu_conso} < ${max_cpu_usage}    Gorgone consume too much cpu : ${cpu_conso}
-        ${current_date}    Get Current Date
-        Sleep    2
-    END
-    
     
 Ctn Wait Until Poller Fail To Connect
     [Arguments]    ${nb_fail}=1    ${poller_id}=2
