@@ -1,6 +1,9 @@
 # Architecture Decision Records
 
-One file per structuring decision: `docs/adr/NNNN-<slug>.md`, numbered continuously in this repository, written in English. The existing design is described in [`ARCHITECTURE.md`](../../ARCHITECTURE.md) and the component files, not here.
+Write one record in English per structuring decision in `docs/adr/<component>/NNNN-<slug>.md`.
+Use the component that owns the decision, or `global/` for a policy shared across components.
+Keep one numbering sequence across all folders. Moving a record preserves its number.
+The existing design is described in [`ARCHITECTURE.md`](../../ARCHITECTURE.md) and the component files.
 
 With Claude Code, `/create-adr` drafts the record from this file and opens its pull request.
 

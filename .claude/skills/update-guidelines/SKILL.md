@@ -66,7 +66,7 @@ Only when the user confirmed an ADR in step 3. Invoke the `create-adr` skill on 
 - the section changed in step 4, as the section to link from;
 - the note that the rewrite of that section is already on the branch and belongs to the same pull request, as the user agreed.
 
-`/create-adr` writes the ADR, its line in § Records, and links it from the section. Check that the section states the rule and links `ADR-NNNN` (relative link: `../adr/NNNN-<slug>.md` from `docs/*/`, `docs/adr/NNNN-<slug>.md` from `ARCHITECTURE.md`). `/create-adr` opens the pull request: skip step 6.
+`/create-adr` writes the ADR, its line in § Records, and links it from the section. Check that the section states the rule and links `ADR-NNNN` using the record's path relative to the linking file. Use `../../adr/<component>/NNNN-<slug>.md` from `docs/architecture/<component>/`, `../adr/<component>/NNNN-<slug>.md` from `docs/conventions/`, and `docs/adr/<component>/NNNN-<slug>.md` from `ARCHITECTURE.md`. `/create-adr` opens the pull request: skip step 6.
 
 ## 6. Open the pull request
 

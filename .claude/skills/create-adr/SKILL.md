@@ -30,7 +30,7 @@ Apply "When to write one" of `docs/adr/README.md`. If no criterion holds (a styl
 
 - Components: read `ARCHITECTURE.md` and the architecture and conventions files of the components the decision touches. Name them to the user.
 - Section to link from: the section of those files the decision changes. If none exists, name the file and the place where a one-line rule will go.
-- Number: the highest `NNNN` among `docs/adr/[0-9][0-9][0-9][0-9]-*.md` plus one, on four digits, starting at `0001`. Check open pull requests too, so that two drafts do not take the same number:
+- Choose the folder according to `docs/adr/README.md`. Find the highest number across `docs/adr/*/[0-9][0-9][0-9][0-9]-*.md` and add one, using four digits starting at `0001`. Check open pull requests too, so that two drafts do not take the same number:
 
   ```bash
   gh pr list --state open --search "ADR- in:title" --json number,title
@@ -42,8 +42,8 @@ Apply "When to write one" of `docs/adr/README.md`. If no criterion holds (a styl
 
 On a new branch from an up-to-date `develop` (`adr-<NNNN>-<slug>`, or the user's branch name):
 
-1. `docs/adr/NNNN-<slug>.md`: the template of `docs/adr/README.md`, filled in English. `Status: Proposed`. `Date`: today, or the real date of the decision when it was taken earlier.
-2. `docs/adr/README.md` § Records: replace "None yet." or append `- [ADR-NNNN: <title>](NNNN-<slug>.md) — Proposed`.
+1. `docs/adr/<component>/NNNN-<slug>.md`: the template of `docs/adr/README.md`, filled in English. `Status: Proposed`. `Date`: today, or the real date of the decision when it was taken earlier.
+2. In `docs/adr/README.md` § Records, append `- [ADR-NNNN: <title>](<component>/NNNN-<slug>.md) — Proposed` under the matching heading. Add the heading if missing.
 3. The architecture or conventions section found in step 3: the rule in one line, with a link to the ADR. When the decision changes more than that line, stop and ask: the rewrite belongs in the same pull request only if the user agrees.
 4. Superseding: in the old ADR, change only the status line to `Superseded by ADR-NNNN` and the status in § Records. Never rewrite its body.
 
