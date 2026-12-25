@@ -821,7 +821,7 @@ not19
     Ctn Engine Config Set Value In Services    0    service_1    notification_options    w,c,r
     Ctn Engine Config Set Value In Services    0    service_1    notifications_enabled    1
     Ctn Engine Config Set Value In Services    0    service_1    notification_period    24x7
-    Ctn Engine Config Set Value In Services    0    service_1    first_notification_delay    3
+    Ctn Engine Config Set Value In Services    0    service_1    first_notification_delay    10
     Ctn Engine Config Replace Value In Services    0    service_1    check_interval    2
     Ctn Engine Config Replace Value In Services    0    service_1    retry_interval    2
     Ctn Engine Config Set Value In Contacts    0    John_Doe    host_notification_commands    command_notif
@@ -840,14 +840,22 @@ not19
     #let time to first check to be done in order to not do following checks at the same timestamp
     Sleep    5
 
-    Ctn Process Service Result Hard    host_1    service_1    ${2}    The service_1 is CRITICAL
-
     ${result}    Ctn Check Service Resource Status With Timeout    host_1    service_1    ${2}    60    HARD
     Should Be True    ${result}    Service (host_1,service_1) should be CRITICAL HARD
 
+    ${content}    Create List    SERVICE ALERT: host_1;service_1;CRITICAL;HARD;3;
+    ${result}    Ctn Find In Log With Timeout With Line    ${engineLog0}    ${start}    ${content}    60
+    Should Be True    ${result[0]}    No HARD alert for the critical service
+    ${hard_date}    Ctn Extract Date From Log    ${result[1][0]}
+
     ${content}    Create List    SERVICE NOTIFICATION: John_Doe;host_1;service_1;CRITICAL;command_notif;
-    ${result}    Ctn Find In Log With Timeout    ${engineLog0}    ${start}    ${content}    100
-    Should Be True    ${result}    No notification has been sent concerning a critical service
+    ${result}    Ctn Find In Log With Timeout With Line    ${engineLog0}    ${start}    ${content}    100
+    Should Be True    ${result[0]}    No notification has been sent concerning a critical service
+    ${notification_date}    Ctn Extract Date From Log    ${result[1][0]}
+
+    # results are processed every 5s (check_result_reaper_frequency) and the delay counts from the HARD check: 10s leave a gap of at least 5s
+    ${delay}    Subtract Date From Date    ${notification_date}    ${hard_date}
+    Should Be True    ${delay} > 2    The notification was sent ${delay}s after the HARD state, before the first notification delay of 10s
 
     Ctn Stop Engine
     Ctn Kindly Stop Broker
