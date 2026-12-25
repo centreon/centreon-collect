@@ -1,10 +1,12 @@
 {
   "schema_version": 1,
+  "testing_tag_builds": false,
   "components": {
     "centreon-collect": {
       "workflow": "collect.yml",
       "bundle_component": "centreon-collect",
       "paths": [
+        ".version",
         ".version.centreon-collect",
         "bbdo",
         "broker",
@@ -13,41 +15,53 @@
         "connectors",
         "custom-triplets",
         "engine",
-        "grpc",
         "packaging/centreon-collect",
-        "overlays",
-        "selinux/centreon-broker",
-        "selinux/centreon-engine",
-        "cmake.sh",
         "cmake-vcpkg.sh",
         "CMakeLists.txt",
         "CMakeListsLinux.txt",
-        "vcpkg.json"
+        "vcpkg.json",
+        "overlays",
+        "selinux/centreon-broker",
+        "selinux/centreon-engine",
+        "tests",
+        "common"
       ]
     },
     "centreon-common": {
       "workflow": "common.yml",
       "bundle_component": "centreon-common",
       "paths": [
+        ".version",
+        ".version.centreon-common",
         "packaging/centreon-common",
-        ".version.centreon-common"
+        "selinux/centreon-common"
       ]
     },
     "centreon-gorgone": {
       "workflow": "gorgone.yml",
       "bundle_component": "centreon-gorgone",
       "paths": [
-        "gorgone",
+        ".version",
         ".version.centreon-gorgone",
-        "packaging/centreon-gorgone"
+        "gorgone"
       ]
     },
     "centreon-monitoring-agent": {
       "workflow": "monitoring-agent.yml",
       "bundle_component": "centreon-monitoring-agent",
       "paths": [
+        ".version",
+        ".version.centreon-monitoring-agent",
         "agent",
-        ".version.centreon-monitoring-agent"
+        "common",
+        "custom-triplets",
+        "packaging/centreon-monitoring-agent",
+        "CMakeLists.txt",
+        "CMakeListsLinux.txt",
+        "CMakeListsWindows.txt",
+        "vcpkg.json",
+        "overlays",
+        "selinux/centreon-monitoring-agent"
       ]
     }
   },
@@ -66,11 +80,19 @@
     },
     {
       "workflow": "libzmq.yml",
-      "bundle_component": "libzmq"
+      "bundle_component": "libzmq",
+      "paths": [
+        ".version",
+        ".github/workflows/libzmq.yml"
+      ]
     },
     {
       "workflow": "lua-curl.yml",
-      "bundle_component": "lua-curl"
+      "bundle_component": "lua-curl",
+      "paths": [
+        ".version",
+        "lua-curl"
+      ]
     }
   ]
 }
