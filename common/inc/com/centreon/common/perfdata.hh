@@ -113,7 +113,7 @@ bool operator!=(com::centreon::common::perfdata const& left,
                 com::centreon::common::perfdata const& right);
 
 // frees memory associated with a host/service check result
-void parse_check_output(std::string const& buffer,
+void parse_check_output(std::string_view buffer,
                         std::string& short_output,
                         std::string& long_output,
                         std::string& perf_data,

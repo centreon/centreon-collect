@@ -119,7 +119,7 @@ bool operator!=(perfdata const& left, perfdata const& right) {
  * @param[in] newlines_are_escaped To consider input newlines as escaped.
  *
  */
-void parse_check_output(std::string const& buffer,
+void parse_check_output(std::string_view buffer,
                         std::string& short_buffer,
                         std::string& long_buffer,
                         std::string& pd_buffer,
@@ -129,7 +129,6 @@ void parse_check_output(std::string const& buffer,
   bool perfdata_already_filled{false};
 
   bool eof{false};
-  std::string line;
   /* pos_line is used to cut a line
    * start_line is the position of the line begin
    * end_line is the position of the line end. */
@@ -148,7 +147,7 @@ void parse_check_output(std::string const& buffer,
       end_line = buffer.size();
       eof = true;
     }
-    line = buffer.substr(start_line, end_line - start_line);
+    std::string_view line = buffer.substr(start_line, end_line - start_line);
     size_t pipe;
     if (!long_pipe)
       pipe = line.find_last_of('|');
@@ -185,7 +184,7 @@ void parse_check_output(std::string const& buffer,
       end_line = line.size();
       while (end_line > 1 && std::isspace(line[end_line - 1]))
         end_line--;
-      line.erase(end_line);
+      line = line.substr(0, end_line);
       if (line_number == 1)
         short_buffer.append(line);
       else {
