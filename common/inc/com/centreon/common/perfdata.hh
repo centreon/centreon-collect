@@ -19,6 +19,15 @@
 #ifndef CENTREON_COMMON_PERFDATA_HH
 #define CENTREON_COMMON_PERFDATA_HH
 
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace spdlog {
+class logger;
+}
+
 namespace com::centreon::common {
 class perfdata {
  public:
@@ -39,7 +48,7 @@ class perfdata {
   bool _warning_mode;
 
  public:
-  static std::list<perfdata> parse_perfdata(
+  static std::vector<perfdata> parse_perfdata(
       uint32_t host_id,
       uint32_t service_id,
       const char* str,
@@ -47,6 +56,16 @@ class perfdata {
 
   perfdata();
   ~perfdata() noexcept = default;
+  /* The five are spelled out because declaring the destructor is enough to stop
+   * the move constructor from being generated at all. Without them a
+   * std::vector<perfdata> would *copy* its elements on every reallocation --
+   * push_back uses move_if_noexcept, which falls back to the copy constructor
+   * when the move one is missing or may throw -- and each copy allocates the
+   * two strings again. That is the whole point of holding them in a vector. */
+  perfdata(const perfdata&) = default;
+  perfdata& operator=(const perfdata&) = default;
+  perfdata(perfdata&&) noexcept = default;
+  perfdata& operator=(perfdata&&) noexcept = default;
 
   float critical() const { return _critical; }
   void critical(float c) { _critical = c; }

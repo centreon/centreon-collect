@@ -307,14 +307,14 @@ static inline void extract_range(float* low,
  *
  * @return A list of perfdata
  */
-std::list<perfdata> perfdata::parse_perfdata(
+std::vector<perfdata> perfdata::parse_perfdata(
     uint32_t host_id,
     uint32_t service_id,
     const char* str,
     const std::shared_ptr<spdlog::logger>& logger) {
   absl::flat_hash_set<std::string_view> metric_name;
   std::string_view current_name;
-  std::list<perfdata> retval;
+  std::vector<perfdata> retval;
   auto id = [host_id, service_id] {
     if (host_id || service_id)
       return fmt::format("({}:{})", host_id, service_id);
