@@ -226,17 +226,24 @@ void perfdata::resize_unit(size_t new_size) {
 }
 namespace {
 
+// clang-format off
 /* The grammar this parser implements, as the unit tests pin it down:
  *
- *   output   := blank* metric (blank+ metric)* blank*
- *   metric   := name '=' value unit? (';' warn (';' crit (';' min (';'
- * max)?)?)?)? name     := quoted | plain | typed quoted   := "'"
- * anything-but-a-quote "'"      -- may contain blanks typed    :=
- * ('a'|'c'|'d'|'g') '[' label ']'   -- lowercase only range    := '@'? ('~' |
- * number) (':' number?)? number   := decimal, comma accepted as the decimal
- * separator, 'nan' and 'inf' accepted, sign optional
- *
- * Everything below works on std::string_view. The parser used to walk a
+ *   output := blank* metric (blank+ metric)* blank*
+ *   metric := name '=' value unit? (';' warn (';' crit (';' min (';' max)?)?)?)?
+ *   name   := quoted | typed | plain
+ *   quoted := "'" anything but a quote, or '' for a quote "'"
+ *   typed  := ('a' | 'c' | 'd' | 'g') '[' label ']'     (lowercase only, also
+ *                                                        inside quotes)
+ *   plain  := anything but a blank or '='
+ *   value  := number
+ *   warn, crit := '@'? ('~' | number)? (':' number?)?
+ *   min, max   := number?
+ *   number := decimal with '.' or ',', optional sign and exponent, or nan, inf
+ */
+// clang-format on
+
+/* Everything below works on std::string_view. The parser used to walk a
  * NUL-terminated char* with strchr, strspn and strcspn, and locating the
  * decimal comma with an unbounded strchr cost it dearly: seven calls per
  * metric, each reading to the end of the whole output. Measured before the
