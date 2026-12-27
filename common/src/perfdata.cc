@@ -16,6 +16,8 @@
  * For more information : contact@centreon.com
  */
 
+#include "perfdata.hh"
+
 #include <absl/container/flat_hash_set.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -30,8 +32,6 @@
 
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
-
-#include "perfdata.hh"
 
 using namespace com::centreon::common;
 
@@ -157,12 +157,12 @@ void parse_check_output(std::string_view buffer,
     if (pipe != std::string::npos) {
       end_line = pipe;
       /* Let's trim the output */
-      while (end_line > 1 && std::isspace(line[end_line - 1]))
+      while (end_line > 1 && absl::ascii_isspace(line[end_line - 1]))
         end_line--;
 
       /* Let's trim the output */
       pipe++;
-      while (pipe < line.size() - 1 && std::isspace(line[pipe]))
+      while (pipe < line.size() - 1 && absl::ascii_isspace(line[pipe]))
         pipe++;
 
       if (line_number == 1) {
@@ -182,7 +182,7 @@ void parse_check_output(std::string_view buffer,
     } else {
       /* Let's trim the output */
       end_line = line.size();
-      while (end_line > 1 && std::isspace(line[end_line - 1]))
+      while (end_line > 1 && absl::ascii_isspace(line[end_line - 1]))
         end_line--;
       line = line.substr(0, end_line);
       if (line_number == 1)
@@ -257,23 +257,6 @@ namespace {
  */
 
 /**
- * @brief Tell whether a byte is an ASCII blank.
- *
- * absl rather than isspace(): the latter takes an int and is undefined for a
- * negative char, which is every byte above 127 on this platform -- and metric
- * names do carry UTF-8. The previous parser worked around that with an explicit
- * "byte >= 128" clause in its name scan.
- *
- * @param c The byte.
- *
- * @return True if c is a space, a tab, a newline, a carriage return, a form
- * feed or a vertical tab.
- */
-inline bool is_blank(char c) {
-  return absl::ascii_isspace(static_cast<unsigned char>(c));
-}
-
-/**
  * @brief Remove the leading and trailing blanks of a view.
  *
  * @param v The view.
@@ -293,9 +276,9 @@ inline bool is_blank(char c) {
  * kept for a documented reason, not a claim that hand-written beats the library
  * in general. */
 inline std::string_view trim(std::string_view v) {
-  while (!v.empty() && is_blank(v.front()))
+  while (!v.empty() && absl::ascii_isspace(v.front()))
     v.remove_prefix(1);
-  while (!v.empty() && is_blank(v.back()))
+  while (!v.empty() && absl::ascii_isspace(v.back()))
     v.remove_suffix(1);
   return v;
 }
@@ -630,7 +613,7 @@ std::vector<perfdata> perfdata::parse_perfdata(
       const char c = remaining[name_end];
       if (c == '\'')
         in_quote = !in_quote;
-      else if (!in_quote && (c == '=' || is_blank(c)))
+      else if (!in_quote && (c == '=' || absl::ascii_isspace(c)))
         break;
       ++name_end;
     }
@@ -667,13 +650,15 @@ std::vector<perfdata> perfdata::parse_perfdata(
     /* The whole metric, delimited once: everything below searches inside this
      * view and never past it. This is what the rewrite is about.
      *
-     * A lambda and not is_blank itself: a function name passed to find_if
-     * decays to a pointer that GCC does not inline, which cost an indirect call
-     * per byte -- about 140 of the 3,974 instructions a one-metric parse took
-     * when it was measured with callgrind, on 2026-12-18. */
-    const size_t metric_end = std::find_if(remaining.begin(), remaining.end(),
-                                           [](char c) { return is_blank(c); }) -
-                              remaining.begin();
+     * A lambda and not absl::ascii_isspace itself: a function name passed to
+     * find_if decays to a pointer that GCC does not inline, which cost an
+     * indirect call per byte -- about 140 of the 3,974 instructions a
+     * one-metric parse took when it was measured with callgrind, on 2026-12-18.
+     */
+    const size_t metric_end =
+        std::find_if(remaining.begin(), remaining.end(),
+                     [](char c) { return absl::ascii_isspace(c); }) -
+        remaining.begin();
     std::string_view fields = remaining.substr(0, metric_end);
     remaining.remove_prefix(metric_end);
     const std::string_view metric(metric_begin,
