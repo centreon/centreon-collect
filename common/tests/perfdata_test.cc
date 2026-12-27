@@ -782,6 +782,23 @@ TEST_F(PerfdataParser, TildeWithoutColon) {
   ASSERT_TRUE(std::isnan(p.min()));
 }
 
+// A critical threshold starting with ':' belongs to the critical field, whether
+// the warning one is set or empty: it is not the high bound of the warning.
+TEST_F(PerfdataParser, CriticalStartingWithColon) {
+  auto lst{common::perfdata::parse_perfdata(0, 0, "a=1;2;:5;0;10 b=1;;:5;0;10",
+                                            _logger)};
+  ASSERT_EQ(lst.size(), 2u);
+  ASSERT_EQ(lst[0].warning_low(), 0);
+  ASSERT_EQ(lst[0].warning(), 2);
+  ASSERT_TRUE(std::isnan(lst[1].warning_low()));
+  ASSERT_TRUE(std::isnan(lst[1].warning()));
+  for (const perfdata& p : lst) {
+    ASSERT_EQ(p.critical(), 5) << p.name();
+    ASSERT_EQ(p.min(), 0) << p.name();
+    ASSERT_EQ(p.max(), 10) << p.name();
+  }
+}
+
 // A separator alone is not a number: as a threshold it is no threshold, and
 // after a ':' it leaves the high bound at plus infinity.
 TEST_F(PerfdataParser, LoneSeparator) {
