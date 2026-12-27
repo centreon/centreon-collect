@@ -17,9 +17,12 @@
  *
  */
 
+#include <absl/strings/numbers.h>
+#include <fmt/format.h>
 #include <gtest/gtest.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <cmath>
+#include <string_view>
 
 #include "perfdata.hh"
 
@@ -627,7 +630,7 @@ TEST_F(PerfdataParser, BadMetric1) {
 TEST_F(PerfdataParser, ExtractPerfdataBrackets) {
   std::string perfdata(
       "'xx[aa a aa]'=2;3;7;1;9 '[a aa]'=12;25;50;0;118 'aa a]'=28;13;54;0;80");
-  auto lst{common::perfdata::parse_perfdata(0, 0, perfdata.c_str(), _logger)};
+  auto lst{common::perfdata::parse_perfdata(0, 0, perfdata, _logger)};
   auto it = lst.begin();
   ASSERT_NE(it, lst.end());
   ASSERT_EQ(it->name(), "xx[aa a aa]");
@@ -659,4 +662,232 @@ TEST_F(PerfdataParser, QuotedLabelWithEscapedQuote) {
   ++it;
   ASSERT_EQ(it->name(), "plain");
   ASSERT_EQ(it->value(), 2);
+}
+
+// The type prefixes are lowercase, and only when the name ends with ']'. This
+// is deliberate rather than an oversight: widening it to uppercase would rename
+// every metric a plugin emits as "C[foo]" from "C[foo]" to "foo", which is a
+// grammar change and not a bug fix. The test exists so that the decision is not
+// undone by accident.
+TEST_F(PerfdataParser, TypePrefixIsCaseSensitive) {
+  /* Four distinct labels on purpose: two metrics ending up with the same name
+   * would trip the duplicate detection and one of them would be dropped, which
+   * is not what this test is about. */
+  auto lst{common::perfdata::parse_perfdata(
+      0, 0, "g[one]=1 G[two]=2 c[three]=3 C[four]=4", _logger)};
+  ASSERT_EQ(lst.size(), 4u);
+  auto it = lst.begin();
+  ASSERT_EQ(it->name(), "one");
+  ASSERT_EQ(it->value_type(), common::perfdata::gauge);
+  ++it;
+  ASSERT_EQ(it->name(), "G[two]");
+  ASSERT_EQ(it->value_type(), common::perfdata::gauge);
+  ++it;
+  ASSERT_EQ(it->name(), "three");
+  ASSERT_EQ(it->value_type(), common::perfdata::counter);
+  ++it;
+  ASSERT_EQ(it->name(), "C[four]");
+  ASSERT_EQ(it->value_type(), common::perfdata::gauge);
+}
+
+// A type prefix with nothing inside leaves no name at all, and a metric without
+// a name is dropped. The one that follows is still read.
+TEST_F(PerfdataParser, TypePrefixWithEmptyLabel) {
+  auto lst{common::perfdata::parse_perfdata(0, 0, "g[]=1 kept=2", _logger)};
+  ASSERT_EQ(lst.size(), 1u);
+  ASSERT_EQ(lst.back().name(), "kept");
+  ASSERT_EQ(lst.back().value(), 2);
+}
+
+// Six fields is all the grammar defines. Anything after the sixth is ignored
+// rather than read as the beginning of another metric.
+TEST_F(PerfdataParser, MoreFieldsThanTheGrammarDefines) {
+  auto lst{
+      common::perfdata::parse_perfdata(0, 0, "a=1;2;3;4;5;6;7 b=8", _logger)};
+  ASSERT_EQ(lst.size(), 2u);
+  auto it = lst.begin();
+  ASSERT_EQ(it->name(), "a");
+  ASSERT_EQ(it->value(), 1);
+  ASSERT_EQ(it->warning(), 2);
+  ASSERT_EQ(it->critical(), 3);
+  ASSERT_EQ(it->min(), 4);
+  ASSERT_EQ(it->max(), 5);
+  ++it;
+  ASSERT_EQ(it->name(), "b");
+  ASSERT_EQ(it->value(), 8);
+}
+
+// An exponent belongs to the number when it is complete, and is the unit when
+// it is not: "12e" is twelve, in a unit called "e".
+TEST_F(PerfdataParser, Exponent) {
+  auto lst{common::perfdata::parse_perfdata(
+      0, 0, "full=12e5 negative=3E-2 truncated=12e signed=1.5e+3", _logger)};
+  ASSERT_EQ(lst.size(), 4u);
+  auto it = lst.begin();
+  ASSERT_EQ(it->value(), 1200000);
+  ASSERT_EQ(it->unit(), "");
+  ++it;
+  ASSERT_FLOAT_EQ(it->value(), 0.03);
+  ASSERT_EQ(it->unit(), "");
+  ++it;
+  ASSERT_EQ(it->value(), 12);
+  ASSERT_EQ(it->unit(), "e");
+  ++it;
+  ASSERT_FLOAT_EQ(it->value(), 1500);
+  ASSERT_EQ(it->unit(), "");
+}
+
+// The parser takes a view and must stop at its end, even when valid perf data
+// follows in the buffer: that is the whole contract of the std::string_view
+// signature, which a NUL-terminated string would not exercise.
+TEST_F(PerfdataParser, StopsAtTheEndOfTheView) {
+  const std::string buffer{"a=1 b=2"};
+  auto lst{common::perfdata::parse_perfdata(
+      0, 0, std::string_view(buffer).substr(0, 3), _logger)};
+  ASSERT_EQ(lst.size(), 1u);
+  ASSERT_EQ(lst.front().name(), "a");
+  ASSERT_EQ(lst.front().value(), 1);
+}
+
+// Nothing to read gives nothing, without an error.
+TEST_F(PerfdataParser, EmptyOrBlankOutput) {
+  ASSERT_TRUE(common::perfdata::parse_perfdata(0, 0, "", _logger).empty());
+  ASSERT_TRUE(
+      common::perfdata::parse_perfdata(0, 0, " \t \r\n", _logger).empty());
+}
+
+// A unit repeated on every threshold, as some plugins write it, does not shift
+// the fields: the thresholds, min and max are all read.
+TEST_F(PerfdataParser, UnitRepeatedOnThresholds) {
+  auto lst{common::perfdata::parse_perfdata(0, 0, "time=0.5s;1s;2s;0s;10s",
+                                            _logger)};
+  ASSERT_EQ(lst.size(), 1u);
+  const perfdata& p = lst.front();
+  ASSERT_FLOAT_EQ(p.value(), 0.5);
+  ASSERT_EQ(p.unit(), "s");
+  ASSERT_EQ(p.warning(), 1);
+  ASSERT_EQ(p.critical(), 2);
+  ASSERT_EQ(p.min(), 0);
+  ASSERT_EQ(p.max(), 10);
+}
+
+// '~' without ':' is a high bound of minus infinity, and the next field is the
+// critical threshold, not the minimum.
+TEST_F(PerfdataParser, TildeWithoutColon) {
+  auto lst{common::perfdata::parse_perfdata(0, 0, "a=1;~;5", _logger)};
+  ASSERT_EQ(lst.size(), 1u);
+  const perfdata& p = lst.front();
+  ASSERT_TRUE(std::isinf(p.warning()) && p.warning() < 0);
+  ASSERT_EQ(p.critical(), 5);
+  ASSERT_TRUE(std::isnan(p.min()));
+}
+
+// A separator alone is not a number: as a threshold it is no threshold, and
+// after a ':' it leaves the high bound at plus infinity.
+TEST_F(PerfdataParser, LoneSeparator) {
+  auto lst{common::perfdata::parse_perfdata(0, 0, "a=1;,;3 b=1;10:,", _logger)};
+  ASSERT_EQ(lst.size(), 2u);
+  ASSERT_TRUE(std::isnan(lst[0].warning()));
+  ASSERT_EQ(lst[0].critical(), 3);
+  ASSERT_EQ(lst[1].warning_low(), 10);
+  ASSERT_TRUE(std::isinf(lst[1].warning()) && lst[1].warning() > 0);
+}
+
+// The sixth field and beyond are ignored even when they look like a metric:
+// "b=7" here belongs to the fields of "a", separated by ';' and not by a blank.
+TEST_F(PerfdataParser, MetricAfterTheSixthField) {
+  auto lst{common::perfdata::parse_perfdata(0, 0, "a=1;2;3;4;5;b=7", _logger)};
+  ASSERT_EQ(lst.size(), 1u);
+  ASSERT_EQ(lst.front().name(), "a");
+  ASSERT_EQ(lst.front().max(), 5);
+}
+
+// Hexadecimal is not part of the grammar: "0x1F" is zero in a unit "x1F".
+TEST_F(PerfdataParser, HexadecimalIsNotANumber) {
+  auto lst{common::perfdata::parse_perfdata(0, 0, "a=0x1F", _logger)};
+  ASSERT_EQ(lst.size(), 1u);
+  ASSERT_EQ(lst.front().value(), 0);
+  ASSERT_EQ(lst.front().unit(), "x1F");
+}
+
+// A quote that is never closed swallows the rest of the output into the name,
+// which then has no '=' after it: nothing is read.
+TEST_F(PerfdataParser, UnterminatedQuote) {
+  auto lst{common::perfdata::parse_perfdata(0, 0, "'abc=1 b=2", _logger)};
+  ASSERT_TRUE(lst.empty());
+}
+
+// Bytes above 127 are kept as they are in a label.
+TEST_F(PerfdataParser, NonAsciiLabel) {
+  auto lst{common::perfdata::parse_perfdata(0, 0, "'débit réseau'=3 été=4",
+                                            _logger)};
+  ASSERT_EQ(lst.size(), 2u);
+  ASSERT_EQ(lst[0].name(), "débit réseau");
+  ASSERT_EQ(lst[0].value(), 3);
+  ASSERT_EQ(lst[1].name(), "été");
+  ASSERT_EQ(lst[1].value(), 4);
+}
+
+// The forms of number strtof accepted: explicit sign, no integer part, no
+// fractional part, decimal comma without integer part. A lone comma is no
+// number, and its metric is dropped.
+TEST_F(PerfdataParser, NumberForms) {
+  auto lst{common::perfdata::parse_perfdata(0, 0, "a=+5 b=.5 c=5. d=,5 e=,",
+                                            _logger)};
+  ASSERT_EQ(lst.size(), 4u);
+  ASSERT_EQ(lst[0].value(), 5);
+  ASSERT_FLOAT_EQ(lst[1].value(), 0.5);
+  ASSERT_EQ(lst[2].value(), 5);
+  ASSERT_FLOAT_EQ(lst[3].value(), 0.5);
+}
+
+// Numbers are computed by the parser itself when a float holds them exactly
+// enough, and by abseil otherwise. Both ways must give the nearest float, so
+// the comparison is exact, on each side of every limit between the two.
+TEST_F(PerfdataParser, NumbersAreTheNearestFloat) {
+  for (std::string_view number : {"0",
+                                  "-0.0",
+                                  "12.5",
+                                  "-12.5",
+                                  "0.1",
+                                  "1.05",
+                                  "0.001",
+                                  "007.250",
+                                  "16777216",
+                                  "16777217",
+                                  "1677721.6",
+                                  "1677721.7",
+                                  "1073741824.5",
+                                  "4294967296",
+                                  "0.0000000001",
+                                  "0.00000000001",
+                                  "9999999999999999999",
+                                  "18446744073709551616",
+                                  "123456789012345678901234567890",
+                                  "1e3",
+                                  "1.5e-3",
+                                  "-2E+2"}) {
+    float expected;
+    ASSERT_TRUE(absl::SimpleAtof(number, &expected)) << number;
+    auto lst{common::perfdata::parse_perfdata(
+        0, 0, fmt::format("a={}MB", number), _logger)};
+    ASSERT_EQ(lst.size(), 1u) << number;
+    ASSERT_EQ(lst.front().value(), expected) << number;
+    ASSERT_EQ(std::signbit(lst.front().value()), std::signbit(expected))
+        << number;
+    ASSERT_EQ(lst.front().unit(), "MB") << number;
+  }
+}
+
+// An exponent without digits belongs to the unit.
+TEST_F(PerfdataParser, IncompleteExponentIsAUnit) {
+  auto lst{
+      common::perfdata::parse_perfdata(0, 0, "a=12e b=12e+ c=1,5e2x", _logger)};
+  ASSERT_EQ(lst.size(), 3u);
+  ASSERT_EQ(lst[0].value(), 12);
+  ASSERT_EQ(lst[0].unit(), "e");
+  ASSERT_EQ(lst[1].value(), 12);
+  ASSERT_EQ(lst[1].unit(), "e+");
+  ASSERT_EQ(lst[2].value(), 150);
+  ASSERT_EQ(lst[2].unit(), "x");
 }

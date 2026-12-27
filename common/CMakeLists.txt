@@ -83,3 +83,8 @@ add_subdirectory(crypto)
 if(WITH_TESTING)
   add_subdirectory(tests)
 endif()
+
+# Benchmarks, Linux only: Google Benchmark is not installed on Windows.
+if(WITH_TESTING AND NOT ONLY_ROBOT_CMA AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_subdirectory(benchmark)
+endif()

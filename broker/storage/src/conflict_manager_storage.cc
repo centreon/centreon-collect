@@ -258,7 +258,7 @@ void conflict_manager::_storage_process_service_status(
       /* Parse perfdata. */
       _finish_action(-1, actions::metrics);
       std::vector<common::perfdata> pds{common::perfdata::parse_perfdata(
-          ss.host_id, ss.service_id, ss.perf_data.c_str(), _logger_storage)};
+          ss.host_id, ss.service_id, ss.perf_data, _logger_storage)};
 
       std::deque<std::shared_ptr<io::data>> to_publish;
       for (auto& pd : pds) {
