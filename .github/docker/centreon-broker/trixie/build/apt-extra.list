@@ -1,0 +1,4 @@
+# Image-only apt packages, added to the nfpm depends. One per line, `# reason`.
+ca-certificates                                          # TLS trust store (pip, TLS peers)
+python3-minimal                                          # log-tail.sh
+python3-venv                                             # api_control.py venv

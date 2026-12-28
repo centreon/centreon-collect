@@ -2,7 +2,7 @@
 # runs with GORGONE_WSS_UPSTREAM=gorgone-central:8087.
 # Usage:
 #   WEB_STACK_NETWORK=<network> WEB_STACK_DB_HOST=<db host> \
-#     docker compose -f docker-compose.central-poller-pullwss-e2e.yml -p central-pullwss-e2e up -d
+#     docker compose -f .github/docker/centreon-gorgone/tests/docker-compose.central-poller-pullwss-e2e.yml -p central-pullwss-e2e up -d
 services:
   gorgone-central:
     image: ${GORGONE_IMAGE}

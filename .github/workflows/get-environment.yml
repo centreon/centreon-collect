@@ -937,8 +937,8 @@ jobs:
               cmaMatrix = withArch(cmaMatrix);
             }
 
-            // Ensure trixie amd64+arm64 are packaged when the dockerize-engine-broker job is requested,
-            // otherwise the deb cache it restores does not exist and the job fails.
+            // Ensure trixie amd64+arm64 are packaged when the dockerize-engine/dockerize-broker jobs are requested,
+            // otherwise the deb cache they restore does not exist and the jobs fail.
             if (wantsDockerCollect) {
               collectMatrix.push({ operating_system: 'trixie', arch: 'amd64' });
               collectMatrix.push({ operating_system: 'trixie', arch: 'arm64' });

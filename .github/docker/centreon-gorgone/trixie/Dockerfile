@@ -7,21 +7,21 @@ FROM --platform=$BUILDPLATFORM mikefarah/yq:4.55.1@sha256:fa87b3ad7c976c0bed6490
 
 COPY gorgone/packaging/centreon-gorgone.yaml \
      perl-libs/packaging/centreon-perl-libs-common.yaml \
-     .github/docker/centreon-gorgone/trixie/packages.docker-extra \
-     .github/docker/centreon-gorgone/trixie/packages.docker-exclude \
+     .github/docker/centreon-gorgone/trixie/build/apt-extra.list \
+     .github/docker/centreon-gorgone/trixie/build/apt-exclude.list \
      /workdir/
 
 WORKDIR /workdir
 
-# nfpm depends (first alternative, no version) - docker-exclude + docker-extra
+# nfpm depends (first alternative, no version) - apt-exclude.list + apt-extra.list
 # hadolint ignore=DL4006
 RUN <<'EOF'
 set -euo pipefail
 strip() { sed -e '/^---$/d' -e 's/#.*//' -e 's/|.*//' -e 's/([^)]*)//g' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d'; }
 yq '... comments="" | .overrides.deb.depends[]' centreon-gorgone.yaml centreon-perl-libs-common.yaml \
   | strip | sort -u > /tmp/nfpm.list
-strip < packages.docker-exclude | sort -u > /tmp/exclude.list
-strip < packages.docker-extra | sort -u > /tmp/extra.list
+strip < apt-exclude.list | sort -u > /tmp/exclude.list
+strip < apt-extra.list | sort -u > /tmp/extra.list
 grep -vxF -f /tmp/exclude.list /tmp/nfpm.list | cat - /tmp/extra.list | sort -u > /tmp/packages.list
 test -s /tmp/packages.list
 echo "=== apt packages ===" && cat /tmp/packages.list
@@ -160,24 +160,22 @@ COPY --chown=centreon-gorgone:centreon-gorgone --chmod=775 \
 
 # Poller config: id/token/address/port come from env (load_env_config).
 COPY --chown=centreon-gorgone:centreon-gorgone --chmod=775 \
-     .github/docker/centreon-gorgone/trixie/config/40-gorgoned.yaml \
+     .github/docker/centreon-gorgone/trixie/rootfs/etc/centreon-gorgone/config.d/40-gorgoned.yaml \
      /etc/centreon-gorgone/config.d/40-gorgoned.yaml
 
 # TYPE=central config.d files are written at startup by container.d/10-create-config.sh.
 
-COPY --link --chmod=755 .github/docker/centreon-gorgone/trixie/systemctl /usr/bin/systemctl
-COPY --link --chmod=755 .github/docker/centreon-gorgone/trixie/grpc-signal.pl /usr/local/lib/centreon-gorgone/grpc-signal.pl
-COPY --link --chmod=755 .github/docker/centreon-gorgone/trixie/entrypoint /usr/local/lib/centreon-gorgone/
-COPY --link --chmod=600 .github/docker/centreon-gorgone/trixie/sudoers/centreon /etc/sudoers.d/centreon
+COPY --link --chmod=755 .github/docker/centreon-gorgone/trixie/rootfs/usr/bin/systemctl /usr/bin/systemctl
+COPY --link --chmod=755 .github/docker/centreon-gorgone/trixie/rootfs/usr/local/lib/centreon-gorgone/ /usr/local/lib/centreon-gorgone/
+COPY --link --chmod=600 .github/docker/centreon-gorgone/trixie/rootfs/etc/sudoers.d/centreon .github/docker/centreon-gorgone/trixie/rootfs/etc/sudoers.d/centreon-docker /etc/sudoers.d/
 COPY --link --chmod=600 gorgone/packaging/sudoers.d/centreon-gorgone /etc/sudoers.d/centreon-gorgone
-COPY --link --chmod=600 .github/docker/centreon-gorgone/trixie/sudoers/sudoersCentreon /etc/sudoers.d/centreon-docker
 COPY --link --chmod=755 gorgone/contrib/gorgone_install_plugins.pl /usr/bin/gorgone_install_plugins.pl
 
 ENV PERL5LIB=/usr/share/perl5:/usr/lib/perl5
 
 # Every shipped .pm must load: a missing apt dependency fails the build.
-RUN --mount=type=bind,source=.github/docker/centreon-gorgone/trixie/perl-modules-check.pl,target=/tmp/perl-modules-check.pl \
-    --mount=type=bind,source=.github/docker/centreon-gorgone/trixie/perl-modules-check.exclude,target=/tmp/perl-modules-check.exclude \
+RUN --mount=type=bind,source=.github/docker/centreon-gorgone/trixie/build/perl-modules-check.pl,target=/tmp/perl-modules-check.pl \
+    --mount=type=bind,source=.github/docker/centreon-gorgone/trixie/build/perl-modules-check.exclude,target=/tmp/perl-modules-check.exclude \
     bash -e <<'EOF'
 perl -c /usr/bin/gorgoned
 perl -c /usr/local/lib/centreon-gorgone/grpc-signal.pl
