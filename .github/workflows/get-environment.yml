@@ -8,6 +8,10 @@ on:
       nightly_manual_trigger:
         required: false
         type: boolean
+      labels:
+        required: false
+        type: string
+        default: ""
     outputs:
       latest_major_version:
         description: "latest major version"
@@ -106,6 +110,8 @@ jobs:
         env:
           IS_PR: ${{ contains(fromJSON('["pull_request", "pull_request_target"]') , github.event_name) }}
           WORKFLOW_NAME: ${{ github.workflow }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_LABELS: ${{ inputs.labels }}
         with:
           script: |
             let hasSkipLabel = false;
@@ -129,6 +135,11 @@ jobs:
               } catch (e) {
                 core.warning(`failed to list labels: ${e}`);
               }
+            } else if (process.env.EVENT_NAME === 'workflow_dispatch' && process.env.INPUT_LABELS.length > 0) {
+              labels = process.env.INPUT_LABELS
+                .split(',')
+                .map(label => label.trim())
+                .filter(label => label.length > 0);
             }
 
             core.setOutput('labels', labels);

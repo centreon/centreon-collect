@@ -19,6 +19,11 @@ on:
         required: false
         default: false
         type: boolean
+      labels:
+        description: "Labels to add to the run (comma separated)"
+        required: false
+        default: ""
+        type: string
   schedule:
     - cron: "0 1 * * 1-5"
   pull_request:
@@ -54,6 +59,7 @@ jobs:
     with:
       version_file: .version.centreon-gorgone
       nightly_manual_trigger: ${{ inputs.nightly_manual_trigger || false }}
+      labels: ${{ inputs.labels || '' }}
 
   package:
     needs: [get-environment]
