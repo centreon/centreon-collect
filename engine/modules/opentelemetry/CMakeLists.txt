@@ -54,6 +54,9 @@ add_custom_command(
     --proto_path=${CMAKE_SOURCE_DIR}/common/engine_conf
     --grpc_out=${SRC_DIR}/centreon_agent
     ${CMAKE_SOURCE_DIR}/agent/proto/agent.proto
+  WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+
+add_custom_command(
   DEPENDS ${CMAKE_SOURCE_DIR}/agent/proto/agent.proto
           ${CMAKE_SOURCE_DIR}/common/engine_conf/timeperiod.proto
   COMMENT

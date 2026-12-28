@@ -61,7 +61,7 @@ TEST_F(check_exec_test, echo) {
       [&]([[maybe_unused]] const std::shared_ptr<com::centreon::agent::check>&
               caller,
           int statuss,
-          [[maybe_unused]] const std::list<com::centreon::common::perfdata>&
+          [[maybe_unused]] const std::vector<com::centreon::common::perfdata>&
               perfdata,
           const std::list<std::string>& output) {
         {
@@ -73,7 +73,7 @@ TEST_F(check_exec_test, echo) {
       },
       std::make_shared<checks_statistics>(), nullptr,
       [](const std::string&,
-          const std::shared_ptr<com::centreon::agent::check>&) {});
+         const std::shared_ptr<com::centreon::agent::check>&) {});
   check->start_check(std::chrono::seconds(1));
 
   std::unique_lock l(mut);
@@ -94,7 +94,7 @@ TEST_F(check_exec_test, timeout) {
       [&]([[maybe_unused]] const std::shared_ptr<com::centreon::agent::check>&
               caller,
           int statuss,
-          [[maybe_unused]] const std::list<com::centreon::common::perfdata>&
+          [[maybe_unused]] const std::vector<com::centreon::common::perfdata>&
               perfdata,
           const std::list<std::string>& output) {
         status = statuss;
@@ -103,7 +103,7 @@ TEST_F(check_exec_test, timeout) {
       },
       std::make_shared<checks_statistics>(), nullptr,
       [](const std::string&,
-          const std::shared_ptr<com::centreon::agent::check>&) {});
+         const std::shared_ptr<com::centreon::agent::check>&) {});
   check->start_check(std::chrono::seconds(1));
 
   int pid = check->get_pid();
@@ -148,7 +148,7 @@ TEST_F(check_exec_test, bad_command) {
       [&]([[maybe_unused]] const std::shared_ptr<com::centreon::agent::check>&
               caller,
           int statuss,
-          [[maybe_unused]] const std::list<com::centreon::common::perfdata>&
+          [[maybe_unused]] const std::vector<com::centreon::common::perfdata>&
               perfdata,
           const std::list<std::string>& output) {
         {
@@ -162,7 +162,7 @@ TEST_F(check_exec_test, bad_command) {
       },
       std::make_shared<checks_statistics>(), nullptr,
       [](const std::string&,
-          const std::shared_ptr<com::centreon::agent::check>&) {});
+         const std::shared_ptr<com::centreon::agent::check>&) {});
   check->start_check(std::chrono::seconds(1));
 
   std::unique_lock l(mut);
@@ -187,7 +187,7 @@ TEST_F(check_exec_test, recurse_not_lock) {
       g_io_context, spdlog::default_logger(), {}, serv, serv.command_line(),
       engine_to_agent_request_ptr(),
       [&](const std::shared_ptr<com::centreon::agent::check>& caller, int,
-          [[maybe_unused]] const std::list<com::centreon::common::perfdata>&
+          [[maybe_unused]] const std::vector<com::centreon::common::perfdata>&
               perfdata,
           [[maybe_unused]] const std::list<std::string>& output) {
         if (!cpt) {
@@ -198,7 +198,7 @@ TEST_F(check_exec_test, recurse_not_lock) {
       },
       std::make_shared<checks_statistics>(), nullptr,
       [](const std::string&,
-          const std::shared_ptr<com::centreon::agent::check>&) {});
+         const std::shared_ptr<com::centreon::agent::check>&) {});
   check->start_check(std::chrono::seconds(1));
 
   std::mutex mut;
@@ -212,7 +212,7 @@ TEST_F(check_exec_test, echo_perfdata) {
 
   int status = -1;
   std::list<std::string> outputs;
-  std::list<com::centreon::common::perfdata> perfs;
+  std::vector<com::centreon::common::perfdata> perfs;
   std::mutex mut;
   std::condition_variable cond;
 
@@ -222,7 +222,7 @@ TEST_F(check_exec_test, echo_perfdata) {
       [&]([[maybe_unused]] const std::shared_ptr<com::centreon::agent::check>&
               caller,
           int statuss,
-          const std::list<com::centreon::common::perfdata>& perfdata,
+          const std::vector<com::centreon::common::perfdata>& perfdata,
           const std::list<std::string>& output) {
         {
           std::lock_guard l(mut);
@@ -234,7 +234,7 @@ TEST_F(check_exec_test, echo_perfdata) {
       },
       std::make_shared<checks_statistics>(), nullptr,
       [](const std::string&,
-          const std::shared_ptr<com::centreon::agent::check>&) {});
+         const std::shared_ptr<com::centreon::agent::check>&) {});
   check->start_check(std::chrono::seconds(1));
 
   std::unique_lock l(mut);

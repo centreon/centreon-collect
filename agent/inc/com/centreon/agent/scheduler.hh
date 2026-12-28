@@ -125,17 +125,17 @@ class scheduler : public std::enable_shared_from_this<scheduler> {
   void _check_handler(
       const check::pointer& check,
       unsigned status,
-      const std::list<com::centreon::common::perfdata>& perfdata,
+      const std::vector<common::perfdata>& perfdata,
       const std::list<std::string>& outputs);
   void _store_result_in_metrics(
       const check::pointer& check,
       unsigned status,
-      const std::list<com::centreon::common::perfdata>& perfdata,
+      const std::vector<common::perfdata>& perfdata,
       const std::list<std::string>& outputs);
   void _store_result_in_metrics_and_exemplars(
       const check::pointer& check,
       unsigned status,
-      const std::list<com::centreon::common::perfdata>& perfdata,
+      const std::vector<common::perfdata>& perfdata,
       const std::list<std::string>& outputs);
 
   scope_metric_request& _get_scope_metrics(const std::string& service);
@@ -146,7 +146,7 @@ class scheduler : public std::enable_shared_from_this<scheduler> {
 
   void _add_metric_to_scope(uint64_t check_start,
                             uint64_t now,
-                            const com::centreon::common::perfdata& perf,
+                            const common::perfdata& perf,
                             scope_metric_request& scope_metric);
 
   void _add_exemplar(

@@ -99,9 +99,9 @@ class drive_size_test : public ::testing::Test {
   static void TearDownTestCase() { check_drive_size::thread_kill(); }
 
   static void check_storage_perfs(
-      const std::list<com::centreon::common::perfdata>& perfs,
+      const std::vector<com::centreon::common::perfdata>& perfs,
       std::string_view threshold_metric,
-      std::list<com::centreon::common::perfdata>* legacy_perfs);
+      std::vector<com::centreon::common::perfdata>* legacy_perfs);
 };
 
 std::list<fs_stat> drive_size_test::compute(
@@ -134,9 +134,9 @@ std::list<fs_stat> drive_size_test::compute(
  * @param legacy_perfs filled with the used_ or free_ perfdata
  */
 void drive_size_test::check_storage_perfs(
-    const std::list<com::centreon::common::perfdata>& perfs,
+    const std::vector<com::centreon::common::perfdata>& perfs,
     std::string_view threshold_metric,
-    std::list<com::centreon::common::perfdata>* legacy_perfs) {
+    std::vector<com::centreon::common::perfdata>* legacy_perfs) {
   auto same_threshold = [](float left, float right) {
     return (std::isnan(left) && std::isnan(right)) || left == right;
   };
@@ -220,7 +220,7 @@ TEST_F(drive_size_test, test_fs_filter1) {
         "filter-type": "^other_format$"})"_json;
 
   absl::Mutex wait_m;
-  std::list<com::centreon::common::perfdata> perfs;
+  std::vector<com::centreon::common::perfdata> perfs;
   std::string output;
 
   auto is_complete = [&]() { return !perfs.empty(); };
@@ -232,7 +232,7 @@ TEST_F(drive_size_test, test_fs_filter1) {
       serv, check_args, nullptr,
       [&]([[maybe_unused]] const std::shared_ptr<check>& caller,
           [[maybe_unused]] int status,
-          [[maybe_unused]] const std::list<com::centreon::common::perfdata>&
+          [[maybe_unused]] const std::vector<com::centreon::common::perfdata>&
               perfdata,
           [[maybe_unused]] const std::list<std::string>& outputs) {
         absl::MutexLock lck(wait_m);
@@ -248,7 +248,7 @@ TEST_F(drive_size_test, test_fs_filter1) {
   wait_m.Await(absl::Condition(&is_complete));
 
   ASSERT_EQ(output, "WARNING: /run Total: 1G Used: 0G Free: 1G");
-  std::list<com::centreon::common::perfdata> legacy_perfs;
+  std::vector<com::centreon::common::perfdata> legacy_perfs;
   ASSERT_NO_FATAL_FAILURE(
       check_storage_perfs(perfs, "storage.space.usage.bytes", &legacy_perfs));
   ASSERT_EQ(legacy_perfs.size(), 6);
@@ -291,7 +291,7 @@ TEST_F(drive_size_test, test_fs_filter_percent) {
         "filter-type": "^other_format$"})"_json;
 
   absl::Mutex wait_m;
-  std::list<com::centreon::common::perfdata> perfs;
+  std::vector<com::centreon::common::perfdata> perfs;
   std::string output;
 
   auto is_complete = [&]() { return !perfs.empty(); };
@@ -303,7 +303,7 @@ TEST_F(drive_size_test, test_fs_filter_percent) {
       serv, check_args, nullptr,
       [&]([[maybe_unused]] const std::shared_ptr<check>& caller,
           [[maybe_unused]] int status,
-          [[maybe_unused]] const std::list<com::centreon::common::perfdata>&
+          [[maybe_unused]] const std::vector<com::centreon::common::perfdata>&
               perfdata,
           [[maybe_unused]] const std::list<std::string>& outputs) {
         absl::MutexLock lck(wait_m);
@@ -319,7 +319,7 @@ TEST_F(drive_size_test, test_fs_filter_percent) {
   wait_m.Await(absl::Condition(&is_complete));
 
   ASSERT_EQ(output, "WARNING: /run Total: 1G Used: 1.38% Free: 98.62%");
-  std::list<com::centreon::common::perfdata> legacy_perfs;
+  std::vector<com::centreon::common::perfdata> legacy_perfs;
   ASSERT_NO_FATAL_FAILURE(check_storage_perfs(
       perfs, "storage.space.usage.percentage", &legacy_perfs));
   ASSERT_EQ(legacy_perfs.size(), 6);
@@ -362,7 +362,7 @@ TEST_F(drive_size_test, test_fs_filter2) {
         "filter-type": "^(hrfsfat$|hrfsfat32)$"})"_json;
 
   absl::Mutex wait_m;
-  std::list<com::centreon::common::perfdata> perfs;
+  std::vector<com::centreon::common::perfdata> perfs;
   std::string output;
 
   auto is_complete = [&]() { return !perfs.empty(); };
@@ -374,7 +374,7 @@ TEST_F(drive_size_test, test_fs_filter2) {
       serv, check_args, nullptr,
       [&]([[maybe_unused]] const std::shared_ptr<check>& caller,
           [[maybe_unused]] int status,
-          [[maybe_unused]] const std::list<com::centreon::common::perfdata>&
+          [[maybe_unused]] const std::vector<com::centreon::common::perfdata>&
               perfdata,
           [[maybe_unused]] const std::list<std::string>& outputs) {
         absl::MutexLock lck(wait_m);
@@ -390,7 +390,7 @@ TEST_F(drive_size_test, test_fs_filter2) {
   wait_m.Await(absl::Condition(&is_complete));
 
   ASSERT_EQ(output, "CRITICAL: /data Total: 5G Used: 2G Free: 2G");
-  std::list<com::centreon::common::perfdata> legacy_perfs;
+  std::vector<com::centreon::common::perfdata> legacy_perfs;
   ASSERT_NO_FATAL_FAILURE(
       check_storage_perfs(perfs, "storage.space.usage.bytes", &legacy_perfs));
   ASSERT_EQ(legacy_perfs.size(), 2);
@@ -421,7 +421,7 @@ TEST_F(drive_size_test, test_fs_filter_percent_2) {
         "filter-type": "^other_format$", "filter-fs": "^tmp.*$"})"_json;
 
   absl::Mutex wait_m;
-  std::list<com::centreon::common::perfdata> perfs;
+  std::vector<com::centreon::common::perfdata> perfs;
   std::string output;
 
   auto is_complete = [&]() { return !perfs.empty(); };
@@ -433,7 +433,7 @@ TEST_F(drive_size_test, test_fs_filter_percent_2) {
       serv, check_args, nullptr,
       [&]([[maybe_unused]] const std::shared_ptr<check>& caller,
           [[maybe_unused]] int status,
-          [[maybe_unused]] const std::list<com::centreon::common::perfdata>&
+          [[maybe_unused]] const std::vector<com::centreon::common::perfdata>&
               perfdata,
           [[maybe_unused]] const std::list<std::string>& outputs) {
         absl::MutexLock lck(wait_m);
@@ -449,7 +449,7 @@ TEST_F(drive_size_test, test_fs_filter_percent_2) {
   wait_m.Await(absl::Condition(&is_complete));
 
   ASSERT_EQ(output, "WARNING: /run Total: 1G Used: 1.38% Free: 98.62%");
-  std::list<com::centreon::common::perfdata> legacy_perfs;
+  std::vector<com::centreon::common::perfdata> legacy_perfs;
   ASSERT_NO_FATAL_FAILURE(check_storage_perfs(
       perfs, "storage.space.usage.percentage", &legacy_perfs));
   ASSERT_EQ(legacy_perfs.size(), 5);
@@ -489,7 +489,7 @@ TEST_F(drive_size_test, test_fs_filter_percent_3) {
         "filter-type": "^other_format$", "filter-fs": "tmpfs", "filter-mountpoint":"^/run/.*$" })"_json;
 
   absl::Mutex wait_m;
-  std::list<com::centreon::common::perfdata> perfs;
+  std::vector<com::centreon::common::perfdata> perfs;
   std::string output;
 
   auto is_complete = [&]() { return !perfs.empty(); };
@@ -501,7 +501,7 @@ TEST_F(drive_size_test, test_fs_filter_percent_3) {
       serv, check_args, nullptr,
       [&]([[maybe_unused]] const std::shared_ptr<check>& caller,
           [[maybe_unused]] int status,
-          [[maybe_unused]] const std::list<com::centreon::common::perfdata>&
+          [[maybe_unused]] const std::vector<com::centreon::common::perfdata>&
               perfdata,
           [[maybe_unused]] const std::list<std::string>& outputs) {
         absl::MutexLock lck(wait_m);
@@ -517,7 +517,7 @@ TEST_F(drive_size_test, test_fs_filter_percent_3) {
   wait_m.Await(absl::Condition(&is_complete));
 
   ASSERT_EQ(output, "OK: All storages are ok");
-  std::list<com::centreon::common::perfdata> legacy_perfs;
+  std::vector<com::centreon::common::perfdata> legacy_perfs;
   ASSERT_NO_FATAL_FAILURE(check_storage_perfs(
       perfs, "storage.space.usage.percentage", &legacy_perfs));
   ASSERT_EQ(legacy_perfs.size(), 2);
@@ -551,7 +551,7 @@ TEST_F(drive_size_test, test_fs_filter_percent_4) {
         "filter-type": "^other_format$", "filter-fs": "tmpfs", "filter-mountpoint":"^/run.*$", "exclude-mountpoint": ".*lock.*" })"_json;
 
   absl::Mutex wait_m;
-  std::list<com::centreon::common::perfdata> perfs;
+  std::vector<com::centreon::common::perfdata> perfs;
   std::string output;
 
   auto is_complete = [&]() { return !perfs.empty(); };
@@ -563,7 +563,7 @@ TEST_F(drive_size_test, test_fs_filter_percent_4) {
       serv, check_args, nullptr,
       [&]([[maybe_unused]] const std::shared_ptr<check>& caller,
           [[maybe_unused]] int status,
-          [[maybe_unused]] const std::list<com::centreon::common::perfdata>&
+          [[maybe_unused]] const std::vector<com::centreon::common::perfdata>&
               perfdata,
           [[maybe_unused]] const std::list<std::string>& outputs) {
         absl::MutexLock lck(wait_m);
@@ -579,7 +579,7 @@ TEST_F(drive_size_test, test_fs_filter_percent_4) {
     wait_m.Await(absl::Condition(&is_complete));
 
     ASSERT_EQ(output, "WARNING: /run Total: 1G Used: 1.38% Free: 98.62%");
-    std::list<com::centreon::common::perfdata> legacy_perfs;
+    std::vector<com::centreon::common::perfdata> legacy_perfs;
     ASSERT_NO_FATAL_FAILURE(check_storage_perfs(
         perfs, "storage.space.usage.percentage", &legacy_perfs));
     ASSERT_EQ(legacy_perfs.size(), 2);
@@ -604,7 +604,7 @@ TEST_F(drive_size_test, test_fs_filter_percent_4) {
   }
   // recheck to validate filter cache
   std::string output_save = output;
-  std::list<com::centreon::common::perfdata> perfs_save = perfs;
+  std::vector<com::centreon::common::perfdata> perfs_save = perfs;
 
   absl::MutexLock lck(wait_m);
   wait_m.Await(absl::Condition(&is_complete));
@@ -620,7 +620,7 @@ TEST_F(drive_size_test, test_fs_filter_percent_5) {
          "exclude-fs": "tmpfs|[A-Z]:\\\\", "exclude-mountpoint":"/dev" })"_json;
 
   absl::Mutex wait_m;
-  std::list<com::centreon::common::perfdata> perfs;
+  std::vector<com::centreon::common::perfdata> perfs;
   std::string output;
 
   auto is_complete = [&]() { return !perfs.empty(); };
@@ -632,7 +632,7 @@ TEST_F(drive_size_test, test_fs_filter_percent_5) {
       serv, check_args, nullptr,
       [&]([[maybe_unused]] const std::shared_ptr<check>& caller,
           [[maybe_unused]] int status,
-          [[maybe_unused]] const std::list<com::centreon::common::perfdata>&
+          [[maybe_unused]] const std::vector<com::centreon::common::perfdata>&
               perfdata,
           [[maybe_unused]] const std::list<std::string>& outputs) {
         absl::MutexLock lck(wait_m);
@@ -650,7 +650,7 @@ TEST_F(drive_size_test, test_fs_filter_percent_5) {
   ASSERT_EQ(output,
             "WARNING: / Total: 322G Used: 39.54% Free: 60.46% CRITICAL: /data "
             "Total: 5G Used: 50.60% Free: 49.40%");
-  std::list<com::centreon::common::perfdata> legacy_perfs;
+  std::vector<com::centreon::common::perfdata> legacy_perfs;
   ASSERT_NO_FATAL_FAILURE(check_storage_perfs(
       perfs, "storage.space.usage.percentage", &legacy_perfs));
   ASSERT_EQ(legacy_perfs.size(), 3);
@@ -684,7 +684,7 @@ TEST_F(drive_size_test, test_fs_filter_percent_6) {
          "exclude-fs": "tmpfs|[A-Z]:\\\\", "exclude-mountpoint":"/dev" })"_json;
 
   absl::Mutex wait_m;
-  std::list<com::centreon::common::perfdata> perfs;
+  std::vector<com::centreon::common::perfdata> perfs;
   std::string output;
 
   auto is_complete = [&]() { return !perfs.empty(); };
@@ -696,7 +696,7 @@ TEST_F(drive_size_test, test_fs_filter_percent_6) {
       serv, check_args, nullptr,
       [&]([[maybe_unused]] const std::shared_ptr<check>& caller,
           [[maybe_unused]] int status,
-          [[maybe_unused]] const std::list<com::centreon::common::perfdata>&
+          [[maybe_unused]] const std::vector<com::centreon::common::perfdata>&
               perfdata,
           [[maybe_unused]] const std::list<std::string>& outputs) {
         absl::MutexLock lck(wait_m);
@@ -714,7 +714,7 @@ TEST_F(drive_size_test, test_fs_filter_percent_6) {
   ASSERT_EQ(output,
             "WARNING: / Total: 322G Used: 39.54% Free: 60.46% WARNING: /data "
             "Total: 5G Used: 50.60% Free: 49.40%");
-  std::list<com::centreon::common::perfdata> legacy_perfs;
+  std::vector<com::centreon::common::perfdata> legacy_perfs;
   ASSERT_NO_FATAL_FAILURE(check_storage_perfs(
       perfs, "storage.space.usage.percentage", &legacy_perfs));
   ASSERT_EQ(legacy_perfs.size(), 3);
@@ -748,7 +748,7 @@ TEST_F(drive_size_test, test_fs_filter_free_percent) {
          "exclude-fs": "tmpfs|[A-Z]:\\\\", "exclude-mountpoint":"/dev" })"_json;
 
   absl::Mutex wait_m;
-  std::list<com::centreon::common::perfdata> perfs;
+  std::vector<com::centreon::common::perfdata> perfs;
   std::string output;
 
   auto is_complete = [&]() { return !perfs.empty(); };
@@ -760,7 +760,7 @@ TEST_F(drive_size_test, test_fs_filter_free_percent) {
       serv, check_args, nullptr,
       [&]([[maybe_unused]] const std::shared_ptr<check>& caller,
           [[maybe_unused]] int status,
-          [[maybe_unused]] const std::list<com::centreon::common::perfdata>&
+          [[maybe_unused]] const std::vector<com::centreon::common::perfdata>&
               perfdata,
           [[maybe_unused]] const std::list<std::string>& outputs) {
         absl::MutexLock lck(wait_m);
@@ -778,7 +778,7 @@ TEST_F(drive_size_test, test_fs_filter_free_percent) {
   ASSERT_EQ(output,
             "WARNING: / Total: 322G Used: 39.54% Free: 60.46% CRITICAL: /data "
             "Total: 5G Used: 50.60% Free: 49.40%");
-  std::list<com::centreon::common::perfdata> legacy_perfs;
+  std::vector<com::centreon::common::perfdata> legacy_perfs;
   // no threshold on the new perfdata: there is no free percentage one
   ASSERT_NO_FATAL_FAILURE(check_storage_perfs(perfs, "", &legacy_perfs));
   ASSERT_EQ(legacy_perfs.size(), 3);
@@ -812,7 +812,7 @@ TEST_F(drive_size_test, test_fs_filter_free_bytes) {
         "free": true, "filter-type": "^(hrfsfat$|hrfsfat32)$"})"_json;
 
   absl::Mutex wait_m;
-  std::list<com::centreon::common::perfdata> perfs;
+  std::vector<com::centreon::common::perfdata> perfs;
   std::string output;
   e_status status = e_status::unknown;
 
@@ -823,7 +823,7 @@ TEST_F(drive_size_test, test_fs_filter_free_bytes) {
       serv, check_args, nullptr,
       [&]([[maybe_unused]] const std::shared_ptr<check>& caller,
           int check_status,
-          const std::list<com::centreon::common::perfdata>& perfdata,
+          const std::vector<com::centreon::common::perfdata>& perfdata,
           const std::list<std::string>& outputs) {
         absl::MutexLock lck(wait_m);
         status = static_cast<e_status>(check_status);
@@ -840,7 +840,7 @@ TEST_F(drive_size_test, test_fs_filter_free_bytes) {
 
   ASSERT_EQ(status, e_status::warning);
   ASSERT_EQ(output, "WARNING: /boot/efi Total: 0G Used: 0G Free: 0G");
-  std::list<com::centreon::common::perfdata> legacy_perfs;
+  std::vector<com::centreon::common::perfdata> legacy_perfs;
   ASSERT_NO_FATAL_FAILURE(
       check_storage_perfs(perfs, "storage.space.free.bytes", &legacy_perfs));
   ASSERT_EQ(legacy_perfs.size(), 2);
@@ -871,7 +871,7 @@ TEST_F(drive_size_test, test_fs_no_storage_found) {
         "filter-fs": "^no_such_fs$"})"_json;
 
   absl::Mutex wait_m;
-  std::list<com::centreon::common::perfdata> perfs;
+  std::vector<com::centreon::common::perfdata> perfs;
   std::string output;
   e_status status = e_status::unknown;
 
@@ -882,7 +882,7 @@ TEST_F(drive_size_test, test_fs_no_storage_found) {
       serv, check_args, nullptr,
       [&]([[maybe_unused]] const std::shared_ptr<check>& caller,
           int check_status,
-          const std::list<com::centreon::common::perfdata>& perfdata,
+          const std::vector<com::centreon::common::perfdata>& perfdata,
           const std::list<std::string>& outputs) {
         absl::MutexLock lck(wait_m);
         status = static_cast<e_status>(check_status);
@@ -912,7 +912,7 @@ TEST_F(drive_size_test, test_fs_format_filter) {
         "filter-type": "VBoxSharedFolderFs|ntfs"})"_json;
 
   absl::Mutex wait_m;
-  std::list<com::centreon::common::perfdata> perfs;
+  std::vector<com::centreon::common::perfdata> perfs;
   std::string output;
 
   auto is_complete = [&]() { return !perfs.empty(); };
@@ -924,7 +924,7 @@ TEST_F(drive_size_test, test_fs_format_filter) {
       serv, check_args, nullptr,
       [&]([[maybe_unused]] const std::shared_ptr<check>& caller,
           [[maybe_unused]] int status,
-          [[maybe_unused]] const std::list<com::centreon::common::perfdata>&
+          [[maybe_unused]] const std::vector<com::centreon::common::perfdata>&
               perfdata,
           [[maybe_unused]] const std::list<std::string>& outputs) {
         absl::MutexLock lck(wait_m);
@@ -943,7 +943,7 @@ TEST_F(drive_size_test, test_fs_format_filter) {
       output,
       "WARNING: c:\\ Total: 5G Used: 2G Free: 2G CRITICAL: Z:\\ Total: 100G "
       "Used: 30G Free: 70G");
-  std::list<com::centreon::common::perfdata> legacy_perfs;
+  std::vector<com::centreon::common::perfdata> legacy_perfs;
   ASSERT_NO_FATAL_FAILURE(
       check_storage_perfs(perfs, "storage.space.usage.bytes", &legacy_perfs));
   ASSERT_EQ(legacy_perfs.size(), 2);
@@ -957,7 +957,7 @@ TEST_F(drive_size_test, test_fs_empty_filters) {
         "exclude-fs": "", "filter-mountpoint": "", "exclude-mountpoint": ""})"_json;
 
   absl::Mutex wait_m;
-  std::list<com::centreon::common::perfdata> perfs;
+  std::vector<com::centreon::common::perfdata> perfs;
   std::string output;
 
   auto is_complete = [&]() { return !perfs.empty(); };
@@ -967,7 +967,7 @@ TEST_F(drive_size_test, test_fs_empty_filters) {
       serv, check_args, nullptr,
       [&]([[maybe_unused]] const std::shared_ptr<check>& caller,
           [[maybe_unused]] int status,
-          [[maybe_unused]] const std::list<com::centreon::common::perfdata>&
+          [[maybe_unused]] const std::vector<com::centreon::common::perfdata>&
               perfdata,
           [[maybe_unused]] const std::list<std::string>& outputs) {
         absl::MutexLock lck(wait_m);
@@ -988,7 +988,7 @@ TEST_F(drive_size_test, test_fs_empty_filters) {
             "Used: 127G Free: 194G CRITICAL: /data Total: 5G Used: 2G Free: 2G "
             "CRITICAL: c:\\ Total: 5G Used: 2G Free: 2G CRITICAL: Z:\\ Total: "
             "100G Used: 30G Free: 70G");
-  std::list<com::centreon::common::perfdata> legacy_perfs;
+  std::vector<com::centreon::common::perfdata> legacy_perfs;
   ASSERT_NO_FATAL_FAILURE(
       check_storage_perfs(perfs, "storage.space.usage.bytes", &legacy_perfs));
   ASSERT_EQ(legacy_perfs.size(), _samples.size());

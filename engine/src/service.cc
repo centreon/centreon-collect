@@ -1339,12 +1339,11 @@ int service::handle_async_check_result(
      * parse check output to get: (1) short output, (2) long output,
      * (3) perf data
      */
-    std::string output{queued_check_result.get_output()};
     std::string plugin_output;
     std::string long_plugin_output;
     std::string perf_data;
-    common::parse_check_output(output, plugin_output, long_plugin_output,
-                               perf_data, true, false);
+    common::parse_check_output(queued_check_result.get_output(), plugin_output,
+                               long_plugin_output, perf_data, true, false);
 
     set_long_plugin_output(long_plugin_output);
     set_perf_data(perf_data);

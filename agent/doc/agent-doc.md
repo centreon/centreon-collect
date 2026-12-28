@@ -102,7 +102,7 @@ That method need 4 arguments:
 * start_check_index: For long asynchronous operation, at the beginning, asynchronous job must store running_index and use it when he has to call check::on_completion(). It is useful for scheduler to check if it's the result of the last asynchronous job start. The new class can get running index with check::_get_running_check_index()
     An example, checks starts a first measure, the timeout expires, a second measure starts, the first measure ends,we don't take into account his result and we wait for the end off second one.
 * status: plugins status equivalent. Values are 0:Ok, 1: warning, 2: critical, 3: unknown (https://nagios-plugins.org/doc/guidelines.html#AEN41)
-* perfdata: a list of com::centreon::common::perfdata objects
+* perfdata: a vector of com::centreon::common::perfdata objects
 * outputs: equivalent of plugins output as "CPU 54% OK"
 
 A little example:
@@ -124,7 +124,7 @@ class dummy_check : public check {
         return;
       }
       on_completion(running_index, 1,
-                    std::list<com::centreon::common::perfdata>(),
+                    std::vector<com::centreon::common::perfdata>(),
                     {"output dummy_check of " + get_command_line()});
     });
   }

@@ -964,7 +964,7 @@ static std::shared_ptr<check> build_native_check(
       g_io_context, spdlog::default_logger(), std::chrono::system_clock::now(),
       cnf->services(cnf->services_size() - 1), conf,
       [](const std::shared_ptr<check>&, int,
-         const std::list<com::centreon::common::perfdata>&,
+         const std::vector<com::centreon::common::perfdata>&,
          const std::list<std::string>&) {},
       std::make_shared<checks_statistics>(), nullptr, "",
       [](const std::string&, const std::shared_ptr<check>&) {});
@@ -1044,7 +1044,7 @@ TEST_F(scheduler_test, custom_timeout_overrides_global) {
       g_io_context, spdlog::default_logger(), std::chrono::system_clock::now(),
       conf->config().services(0), conf, 0, std::chrono::milliseconds(3000),
       [&](const std::shared_ptr<check>&, int status,
-          const std::list<com::centreon::common::perfdata>&,
+          const std::vector<com::centreon::common::perfdata>&,
           const std::list<std::string>& outputs) {
         {
           std::lock_guard l(m);
@@ -1618,7 +1618,7 @@ class event_handler_test_check : public check {
         return;
       }
       on_completion(running_index, _status,
-                    std::list<com::centreon::common::perfdata>(),
+                    std::vector<com::centreon::common::perfdata>(),
                     {_label + " output"});
     });
   }
@@ -2149,7 +2149,7 @@ static std::shared_ptr<check> build_with_event_handler(
       g_io_context, spdlog::default_logger(), std::chrono::system_clock::now(),
       serv, nullptr,
       [](const std::shared_ptr<check>&, int,
-         const std::list<com::centreon::common::perfdata>&,
+         const std::vector<com::centreon::common::perfdata>&,
          const std::list<std::string>&) {},
       std::make_shared<checks_statistics>(), crypto, event_handler_cmd_line,
       std::move(executor));
