@@ -20,7 +20,7 @@
 
 #include <gtest/gtest.h>
 
-#include "com/centreon/broker/config/applier/state.hh"
+#include "com/centreon/broker/config/applier/broker_state.hh"
 
 using namespace com::centreon::broker;
 
@@ -31,7 +31,7 @@ using namespace com::centreon::broker;
  */
 TEST(init, init) {
   // First object.
-  config::applier::init(com::centreon::common::BROKER, 0, "test", 0);
+  config::applier::init<config::applier::broker_state>(0, "test", 0);
   ASSERT_NO_THROW(config::applier::deinit());
 }
 
@@ -41,7 +41,7 @@ class PollersConfigDir : public testing::Test {
 
  public:
   void SetUp() override {
-    config::applier::init(com::centreon::common::BROKER, 0, "test_broker", 0);
+    config::applier::init<config::applier::broker_state>(0, "test_broker", 0);
     _conf.poller_id(1);
     _conf.poller_name("test_poller");
     _conf.broker_name("test_broker");
@@ -60,7 +60,7 @@ class PollersConfigDir : public testing::Test {
  */
 TEST_F(PollersConfigDir, configured_directory_is_used) {
   _conf.set_pollers_config_dir("/tmp/ut_my_pollers");
-  auto& st = config::applier::state::instance();
+  auto& st = config::applier::broker_state::instance();
 
   st.apply(_conf, false);
   ASSERT_EQ(st.pollers_config_dir(), "/tmp/ut_my_pollers");
@@ -75,7 +75,7 @@ TEST_F(PollersConfigDir, configured_directory_is_used) {
  * Then the default directory is used both times.
  */
 TEST_F(PollersConfigDir, default_directory_is_kept_on_reload) {
-  auto& st = config::applier::state::instance();
+  auto& st = config::applier::broker_state::instance();
 
   st.apply(_conf, false);
   ASSERT_EQ(st.pollers_config_dir(),

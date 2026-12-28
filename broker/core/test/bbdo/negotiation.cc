@@ -20,13 +20,18 @@
 
 #include <condition_variable>
 #include <deque>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <thread>
 
-#include "broker/core/bbdo/stream.hh"
+#include "broker/core/bbdo/broker_stream.hh"
+#include "broker/core/bbdo/cbmod_stream.hh"
+#include "com/centreon/broker/config/applier/broker_state.hh"
 #include "com/centreon/broker/config/applier/init.hh"
 #include "com/centreon/broker/io/extension.hh"
 #include "com/centreon/broker/io/raw.hh"
+#include "com/centreon/broker/neb/internal.hh"
 
 using namespace com::centreon::broker;
 
@@ -121,12 +126,14 @@ negotiation_result negotiate(const extension_list& central_extensions,
   auto to_central = std::make_shared<channel>();
   auto to_poller = std::make_shared<channel>();
 
-  bbdo::stream central(true, false, central_extensions);
+  bbdo::broker_stream central(config::applier::broker_state::instance(), true,
+                              false, central_extensions);
   central.set_substream(std::make_shared<pipe_end>(to_central, to_poller));
   central.set_negotiate(central_negotiates);
   central.set_timeout(2);
 
-  bbdo::stream poller(false, false, poller_extensions);
+  bbdo::broker_stream poller(config::applier::broker_state::instance(), false,
+                             false, poller_extensions);
   poller.set_substream(std::make_shared<pipe_end>(to_poller, to_central));
   poller.set_timeout(2);
 
@@ -151,12 +158,104 @@ class BbdoNegotiation : public ::testing::Test {
  public:
   void SetUp() override {
     try {
-      config::applier::init(com::centreon::common::BROKER, 0, "broker_test", 0);
+      config::applier::init<config::applier::broker_state>(0, "broker_test", 0);
     } catch (const std::exception&) {
     }
   }
 
   void TearDown() override { config::applier::deinit(); }
+};
+
+/**
+ * @brief Negotiation of the Engine configuration between cbd and a poller: the
+ * poller sends the version of its configuration, cbd compares it with the one
+ * it knows.
+ */
+class EngineConfNegotiation : public BbdoNegotiation {
+ protected:
+  const std::filesystem::path _root{"/tmp/ut_engine_conf_negotiation"};
+  std::shared_ptr<spdlog::logger> _logger;
+  std::unique_ptr<config::applier::cbmod_state> _poller_state;
+
+  static void _write_conf(const std::filesystem::path& dir,
+                          const std::string& content) {
+    std::filesystem::create_directories(dir);
+    std::ofstream f(dir / "centengine.cfg");
+    f << content;
+  }
+
+  static config::state _make_conf(uint64_t poller_id, const std::string& name) {
+    config::state conf;
+    conf.poller_id(poller_id);
+    conf.poller_name(name);
+    conf.broker_name(name + "-broker");
+    conf.cache_directory("/tmp");
+    conf.set_bbdo_version(bbdo::bbdo_version(3, 0, 1));
+    return conf;
+  }
+
+ public:
+  void SetUp() override {
+    BbdoNegotiation::SetUp();
+    std::filesystem::remove_all(_root);
+    _logger = com::centreon::common::log_v2::log_v2::instance().get(
+        com::centreon::common::log_v2::log_v2::CORE);
+
+    config::state central = _make_conf(1, "central");
+    central.set_config_cache_dir(_root / "php");
+    central.set_pollers_config_dir(_root / "pollers");
+    config::applier::state::instance().apply(central, false);
+
+    config::state poller = _make_conf(2, "poller");
+    poller.set_engine_config_dir(_root / "engine");
+    _poller_state = std::make_unique<config::applier::cbmod_state>();
+    _poller_state->apply(poller, false);
+  }
+
+  void TearDown() override {
+    _poller_state.reset();
+    std::filesystem::remove_all(_root);
+    BbdoNegotiation::TearDown();
+  }
+
+  /**
+   * @brief Connect the poller to the central and send the instance event.
+   *
+   * @return true if the central asks for a new configuration.
+   */
+  bool central_needs_update() {
+    config::applier::modules modules(_logger);
+    modules.load_file("./broker/lib/10-neb.so");
+    auto to_central = std::make_shared<channel>();
+    auto to_poller = std::make_shared<channel>();
+
+    bbdo::broker_stream central(config::applier::broker_state::instance(),
+                                true);
+    central.set_substream(std::make_shared<pipe_end>(to_central, to_poller));
+    central.set_timeout(2);
+    bbdo::cbmod_stream poller(*_poller_state, false);
+    poller.set_substream(std::make_shared<pipe_end>(to_poller, to_central));
+    poller.set_timeout(2);
+
+    std::thread poller_side([&poller] {
+      try {
+        poller.negotiate(bbdo::stream::negotiate_first);
+        poller.write(std::make_shared<neb::pb_instance>());
+      } catch (const std::exception& e) {
+        ADD_FAILURE() << "poller: " << e.what();
+      }
+    });
+    try {
+      central.negotiate(bbdo::stream::negotiate_second);
+      std::shared_ptr<io::data> d;
+      central.read(d, time(nullptr) + 5);
+      EXPECT_TRUE(d && d->type() == neb::pb_instance::static_type());
+    } catch (const std::exception& e) {
+      ADD_FAILURE() << "central: " << e.what();
+    }
+    poller_side.join();
+    return _poller_state->broker_needs_update();
+  }
 };
 
 }  // namespace
@@ -210,4 +309,26 @@ TEST_F(BbdoNegotiation, CompressionYesAcceptsPeerWithoutCompression) {
       negotiate(make_extension("COMPRESSION", false, true), {});
   ASSERT_EQ(result.central_error, "");
   ASSERT_EQ(result.poller_error, "");
+}
+
+/**
+ * Given a central that knows the current Engine configuration of the poller
+ * When the poller connects and sends its instance event
+ * Then no update is needed.
+ */
+TEST_F(EngineConfNegotiation, KnownConfigurationNeedsNoUpdate) {
+  _write_conf(_root / "engine", "same");
+  _write_conf(_root / "pollers" / "2", "same");
+  ASSERT_FALSE(central_needs_update());
+}
+
+/**
+ * Given a central that knows an old Engine configuration of the poller
+ * When the poller connects and sends its instance event
+ * Then an update is needed.
+ */
+TEST_F(EngineConfNegotiation, OutdatedConfigurationNeedsUpdate) {
+  _write_conf(_root / "engine", "new");
+  _write_conf(_root / "pollers" / "2", "old");
+  ASSERT_TRUE(central_needs_update());
 }

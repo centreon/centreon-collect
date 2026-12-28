@@ -93,6 +93,8 @@ install(TARGETS "${NEB}" LIBRARY DESTINATION "${PREFIX_MODULES}")
 
 # Centreon Engine/Nagios module.
 add_library(cbmod SHARED ${SRC_DIR}/cbmod.cc
+                         ${PROJECT_SOURCE_DIR}/core/bbdo/cbmod_stream.cc
+                         ${PROJECT_SOURCE_DIR}/core/src/config/applier/cbmod_state.cc
                          ${PROJECT_SOURCE_DIR}/core/src/config/applier/init.cc)
 
 set_target_properties(cbmod PROPERTIES PREFIX "" POSITION_INDEPENDENT_CODE ON)

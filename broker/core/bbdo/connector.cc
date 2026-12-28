@@ -88,8 +88,8 @@ std::shared_ptr<io::stream> connector::_open(
   std::unique_ptr<bbdo::stream> bbdo_stream;
   if (stream) {
     // if _is_input, the stream is an input
-    bbdo_stream = std::make_unique<bbdo::stream>(_is_input, _grpc_serialized,
-                                                 _extensions);
+    bbdo_stream = config::applier::state::instance().new_bbdo_stream(
+        _is_input, _grpc_serialized, _extensions);
     bbdo_stream->set_substream(stream);
     bbdo_stream->set_coarse(_coarse);
     bbdo_stream->set_negotiate(_negotiate);

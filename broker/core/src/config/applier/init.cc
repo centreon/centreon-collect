@@ -43,7 +43,6 @@ namespace asio = boost::asio;
 #include "com/centreon/broker/multiplexing/engine.hh"
 #include "com/centreon/broker/sql/mysql_manager.hh"
 #include "com/centreon/broker/time/timezone_manager.hh"
-#include "com/centreon/common/pool.hh"
 #include "common/log_v2/log_v2.hh"
 
 using namespace com::centreon::broker;
@@ -52,16 +51,11 @@ using com::centreon::common::log_v2::log_v2;
 std::atomic<config::applier::applier_state> config::applier::mode{not_started};
 
 /**
- * @brief Load necessary structures. It initializes exactly the same structures
- * as init(const config::state& conf) just with detailed parameters.
+ * @brief Load the singletons needed once the applier state is loaded.
  *
- * @param n_thread number of threads in the pool.
- * @param name The broker name to give to this cbd instance.
+ * @param event_queues_total_size The maximum total size of the queue files.
  */
-void config::applier::init(const common::PeerType peer_type,
-                           size_t n_thread,
-                           const std::string&,
-                           size_t event_queues_total_size) {
+void config::applier::init_singletons(size_t event_queues_total_size) {
   /* Load singletons.
    * Why so many?
    * The stats::center is now embedded by each user. We could avoid the
@@ -73,8 +67,6 @@ void config::applier::init(const common::PeerType peer_type,
    * engine from stream thanks to the singleton. As this functionality is still
    * used, we must keep the singleton.
    */
-  com::centreon::common::pool::set_pool_size(n_thread);
-  config::applier::state::load(peer_type);
   mysql_manager::load();
   file::disk_accessor::load(event_queues_total_size);
   io::protocols::load();
@@ -103,15 +95,4 @@ void config::applier::deinit() {
   io::protocols::unload();
   mysql_manager::unload();
   file::disk_accessor::unload();
-}
-
-/**
- * @brief Load necessary structures.
- *
- * @param conf The configuration used to initialize the all.
- */
-void config::applier::init(const common::PeerType peer_type,
-                           const config::state& conf) {
-  init(peer_type, conf.pool_size(), conf.broker_name(),
-       conf.event_queues_total_size());
 }

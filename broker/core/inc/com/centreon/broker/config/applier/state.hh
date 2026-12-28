@@ -21,15 +21,21 @@
 
 #include "com/centreon/broker/config/applier/modules.hh"
 #include "com/centreon/broker/config/state.hh"
+#include "com/centreon/broker/io/extension.hh"
 #include "com/centreon/broker/stats/center.hh"
 #include "common.pb.h"
+
+namespace com::centreon::broker::bbdo {
+class stream;
+}
 
 namespace com::centreon::broker::config::applier {
 /**
  *  @class state state.hh "com/centreon/broker/config/applier/state.hh"
  *  @brief Apply a configuration.
  *
- *  Apply some configuration state.
+ *  Apply some configuration state. This class contains what cbd and cbmod have
+ *  in common, the rest is in broker_state and cbmod_state.
  */
 class state {
  public:
@@ -65,33 +71,13 @@ class state {
   std::string _broker_name;
   size_t _pool_size;
 
-  /* In a cbmod configuration, this string contains the directory containing
-   * the Engine configuration. */
-  std::filesystem::path _engine_config_dir;
-
-  /* Currently, this is the poller configurations known by this instance of
-   * Broker. It is updated during neb::instance and
-   * bbdo::pb_engine_configuration messages. And it is used in unified_sql
-   * stream when the neb::pb_instance_configuration is handled. */
-  absl::flat_hash_map<uint64_t, std::string> _engine_configuration
-      ABSL_GUARDED_BY(_connected_peers_m);
-
-  /* In a Broker configuration, this object contains the configuration cache
-   * directory used by php. We can find there all the pollers configurations. */
-  std::filesystem::path _config_cache_dir;
-
-  /* In a Broker configuration, this object contains the pollers configurations
-   * known by the Broker. These directories are copies from the
-   * _config_cache_dir and are copied once Broker has written them in the
-   * storage database. */
-  std::filesystem::path _pollers_config_dir;
-
   modules _modules;
 
   std::shared_ptr<com::centreon::broker::stats::center> _center;
 
   static stats _stats_conf;
 
+ protected:
   /* This map is indexed by the tuple {poller_id, poller_name, broker_name}. */
   absl::flat_hash_map<std::tuple<uint64_t, std::string, std::string>, peer>
       _connected_peers ABSL_GUARDED_BY(_connected_peers_m);
@@ -99,14 +85,24 @@ class state {
 
   state(common::PeerType peer_type,
         const std::shared_ptr<spdlog::logger>& logger);
-  ~state() noexcept = default;
+
+  /**
+   * @brief Set the configuration directories specific to cbd or to cbmod. It is
+   * called by apply() with BBDO 3, before modules and endpoints are applied.
+   *
+   * @param s The configuration to apply.
+   * @param cache_dir The cache directory of Broker.
+   */
+  virtual void _apply_config_dirs(const config::state& s,
+                                  const std::filesystem::path& cache_dir) = 0;
 
  public:
   static state& instance();
-  static void load(common::PeerType peer_type);
+  static void load(std::unique_ptr<state> st);
   static void unload();
   static bool loaded();
 
+  virtual ~state() noexcept = default;
   state(const state&) = delete;
   state& operator=(const state&) = delete;
   void apply(const config::state& s, bool run_mux = true);
@@ -122,12 +118,6 @@ class state {
   size_t pool_size() const noexcept;
   const std::string& broker_name() const noexcept;
   const std::string& poller_name() const noexcept;
-  const std::filesystem::path& engine_config_dir() const noexcept;
-  void set_engine_config_dir(const std::filesystem::path& dir);
-  const std::filesystem::path& config_cache_dir() const noexcept;
-  void set_config_cache_dir(const std::filesystem::path& engine_conf_dir);
-  const std::filesystem::path& pollers_config_dir() const noexcept;
-  void set_pollers_config_dir(const std::filesystem::path& pollers_conf_dir);
   modules& get_modules();
   void add_peer(uint64_t poller_id,
                 const std::string& poller_name,
@@ -146,21 +136,21 @@ class state {
   std::vector<peer> connected_peers() const
       ABSL_LOCKS_EXCLUDED(_connected_peers_m);
   common::PeerType peer_type() const;
-  std::string get_engine_conf_from_cache(uint64_t poller_id);
-  void set_broker_needs_update(uint64_t poller_id,
-                               const std::string& poller_name,
-                               const std::string& broker_name,
-                               common::PeerType peer_type,
-                               bool need_update)
-      ABSL_LOCKS_EXCLUDED(_connected_peers_m);
-  void set_peers_ready() ABSL_LOCKS_EXCLUDED(_connected_peers_m);
-  bool broker_needs_update(uint64_t poller_id,
-                           const std::string& poller_name,
-                           const std::string& broker_name) const;
-  bool broker_needs_update() const;
-  void set_engine_configuration(uint64_t poller_id, const std::string& conf);
-  std::string engine_configuration(uint64_t poller_id) const;
   std::shared_ptr<com::centreon::broker::stats::center> center() const;
+
+  /**
+   * @brief Create the BBDO stream of cbd or the one of cbmod.
+   *
+   * @param is_input true if we receive bbdo events such as broker input
+   * @param grpc_serialized true if serialization is done by grpc stream only
+   * @param extensions The extensions the stream can negotiate.
+   *
+   * @return The new stream.
+   */
+  virtual std::unique_ptr<bbdo::stream> new_bbdo_stream(
+      bool is_input,
+      bool grpc_serialized,
+      const std::list<std::shared_ptr<io::extension>>& extensions) = 0;
 };
 }  // namespace com::centreon::broker::config::applier
 

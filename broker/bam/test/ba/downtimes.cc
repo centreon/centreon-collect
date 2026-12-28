@@ -28,6 +28,7 @@
 #include "com/centreon/broker/bam/kpi_service.hh"
 #include "com/centreon/broker/bam/service_book.hh"
 #include "com/centreon/broker/bbdo2_to_bbdo3.hh"
+#include "com/centreon/broker/config/applier/broker_state.hh"
 #include "com/centreon/broker/config/applier/init.hh"
 #include "com/centreon/broker/config/applier/state.hh"
 #include "com/centreon/broker/neb/downtime.hh"
@@ -116,7 +117,7 @@ class BamDowntimes : public ::testing::Test {
  public:
   void SetUp() override {
     _logger = log_v2::instance().get(log_v2::BAM);
-    config::applier::init(com::centreon::common::BROKER, 0, "test_broker", 0);
+    config::applier::init<config::applier::broker_state>(0, "test_broker", 0);
     _book = std::make_unique<bam::service_book>(_logger);
     _visitor = std::make_unique<test_visitor>("test-visitor");
   }
@@ -269,7 +270,7 @@ class BamDowntimesReload : public ::testing::Test {
  public:
   void SetUp() override {
     _logger = log_v2::instance().get(log_v2::BAM);
-    config::applier::init(com::centreon::common::BROKER, 0, "test_broker", 0);
+    config::applier::init<config::applier::broker_state>(0, "test_broker", 0);
     _applier = std::make_unique<bam::configuration::applier::state>(_logger);
     _visitor = std::make_unique<test_visitor>("test-visitor");
   }

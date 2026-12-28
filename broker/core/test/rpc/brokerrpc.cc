@@ -18,6 +18,7 @@
  */
 
 #include "com/centreon/broker/brokerrpc.hh"
+#include "com/centreon/broker/config/applier/broker_state.hh"
 #include "com/centreon/broker/config/applier/state.hh"
 
 #include <gtest/gtest.h>
@@ -34,7 +35,8 @@ using namespace com::centreon::broker;
 class BrokerRpc : public ::testing::Test {
  public:
   void SetUp() override {
-    config::applier::state::load(common::PeerType::BROKER);
+    config::applier::state::load(
+        std::make_unique<config::applier::broker_state>());
     io::protocols::load();
     io::events::load();
   }

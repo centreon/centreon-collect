@@ -49,6 +49,7 @@ using namespace com::centreon;
 
 #include "com/centreon/broker/brokerrpc.hh"
 #include "com/centreon/broker/cache/global_cache.hh"
+#include "com/centreon/broker/config/applier/broker_state.hh"
 #include "com/centreon/broker/config/applier/init.hh"
 #include "com/centreon/broker/config/applier/state.hh"
 #include "com/centreon/broker/config/parser.hh"
@@ -340,7 +341,7 @@ int main(int argc, char* argv[]) {
 
         if (n_thread > 0 && n_thread < 100)
           conf.pool_size(n_thread);
-        config::applier::init(common::BROKER, conf);
+        config::applier::init<config::applier::broker_state>(conf);
 
         // Apply resulting configuration totally or partially.
         config::applier::state::instance().apply(conf, !check);

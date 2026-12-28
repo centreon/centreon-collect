@@ -101,6 +101,9 @@ add_executable(
   ut_broker
   main.cc
   test_server.cc
+  # cbmod side of the BBDO negotiation.
+  ${PROJECT_SOURCE_DIR}/core/bbdo/cbmod_stream.cc
+  ${PROJECT_SOURCE_DIR}/core/src/config/applier/cbmod_state.cc
   # Module sources.
   ${TESTS_SOURCES})
 

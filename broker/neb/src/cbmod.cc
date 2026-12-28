@@ -16,6 +16,7 @@
  * For more information : contact@centreon.com
  */
 #include "com/centreon/broker/neb/cbmod.hh"
+#include "com/centreon/broker/config/applier/cbmod_state.hh"
 #include "com/centreon/broker/config/applier/init.hh"
 #include "com/centreon/broker/config/applier/state.hh"
 #include "com/centreon/broker/config/parser.hh"
@@ -56,8 +57,7 @@ cbmod::cbmod(const std::string& config_file)
   /* This is a little hack to avoid to replace the log file set by
    * centengine */
   s.mut_log_conf().allow_only_atomic_changes(true);
-  com::centreon::broker::config::applier::init(com::centreon::common::ENGINE,
-                                               s);
+  config::applier::init<config::applier::cbmod_state>(s);
   try {
     log_v2::instance().apply(s.log_conf());
   } catch (const std::exception& e) {
@@ -81,8 +81,7 @@ cbmod::cbmod()
   com::centreon::broker::config::state s;
   s.poller_id(1);
   s.poller_name("test");
-  com::centreon::broker::config::applier::init(com::centreon::common::ENGINE,
-                                               s);
+  config::applier::init<config::applier::cbmod_state>(s);
   _use_protobuf =
       config::applier::state::instance().get_bbdo_version().major_v > 2;
 
