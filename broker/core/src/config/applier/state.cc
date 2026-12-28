@@ -139,7 +139,7 @@ void state::apply(const com::centreon::broker::config::state& s, bool run_mux) {
 
     // Pollers configuration directory (for Broker).
     // If not provided in the configuration, use a default directory.
-    if (!s.config_cache_dir().empty() && _pollers_config_dir.empty())
+    if (!s.config_cache_dir().empty() && s.pollers_config_dir().empty())
       set_pollers_config_dir(cache_dir / "pollers-configuration/");
     else
       set_pollers_config_dir(s.pollers_config_dir());
