@@ -29,8 +29,6 @@ on:
       - ".version.centreon-common"
       - "packaging/centreon-common/**"
       - "selinux/centreon-common/**"
-    tags:
-      - "centreon-common-*"
 
 jobs:
   dependency-scan:

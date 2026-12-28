@@ -90,8 +90,6 @@ on:
       - selinux/centreon-broker/**
       - selinux/centreon-engine/**
       - tests/**
-    tags:
-      - "centreon-collect-*"
 
 jobs:
   dependency-scan:

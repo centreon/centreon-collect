@@ -67,8 +67,6 @@ on:
       - CMakeListsWindows.txt
       - vcpkg.json
       - tests/**/cma*.robot
-    tags:
-      - "centreon-monitoring-agent-*"
 
 jobs:
   dependency-scan:

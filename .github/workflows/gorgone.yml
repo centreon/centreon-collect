@@ -48,8 +48,6 @@ on:
       - "perl-libs/**"
       - ".github/docker/centreon-gorgone/**"
       - ".github/scripts/gorgone-docker-*"
-    tags:
-      - "centreon-gorgone-*"
 
 env:
   base_directory: gorgone
