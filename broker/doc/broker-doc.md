@@ -5,6 +5,11 @@
 - [Broker documentation {#mainpage}](#broker-documentation-mainpage)
   - [Table of content](#table-of-content)
   - [BBDO events](#BbdoEvents)
+  - [BBDO stream and applier state](#bbdo-stream-and-applier-state)
+    - [Applier state](#applier-state)
+    - [BBDO stream](#bbdo-stream)
+    - [Who creates what](#who-creates-what)
+    - [Exchange of the Engine configuration version](#exchange-of-the-engine-configuration-version)
   - [Multiplexing](#Multiplexing)
     - [Muxer](#Muxer)
     - [Engine](#Engine)
@@ -56,6 +61,138 @@ Events are divided by categories, they are:
   * *local:* That is an internal category. **Events here can not pass through
     network**. They stay inside the generator software.
   * *internal:* Others cops events. They are very few.
+
+## BBDO stream and applier state
+
+The core is compiled once and linked into two programs: `cbd`, and `cbmod` which runs inside `centengine`. Two of its classes behave differently in each program: `config::applier::state`, which applies the configuration, and `bbdo::stream`, which talks with the peer. Each one is a base class with what the two programs share, and one derived class per program.
+
+### Applier state
+
+`state` holds what describes the running instance (poller ID and name, broker name, BBDO version, cache directory), the loaded modules and the list of the connected peers.
+
+```mermaid
+classDiagram
+    class state {
+        <<abstract>>
+        -PeerType _peer_type
+        -uint64_t _poller_id
+        -string _poller_name
+        -string _broker_name
+        -bbdo_version _bbdo_version
+        #flat_hash_map _connected_peers
+        +apply(config::state s, bool run_mux)
+        +add_peer(...)
+        +remove_peer(...)
+        +new_bbdo_stream(...)* unique_ptr~stream~
+        #_apply_config_dirs(...)*
+    }
+    class broker_state {
+        -path _config_cache_dir
+        -path _pollers_config_dir
+        -flat_hash_map _engine_configuration
+        +engine_configuration(uint64_t poller_id) string
+    }
+    class cbmod_state {
+        -path _engine_config_dir
+        +broker_needs_update() bool
+        +set_peers_ready()
+    }
+    state <|-- broker_state
+    state <|-- cbmod_state
+```
+
+* `broker_state` knows where the configurations of the pollers are: the directory written by PHP (`cache_config_directory`), the one maintained by Broker (`pollers_config_directory`), and the configuration version of each poller.
+* `cbmod_state` knows where the Engine configuration is, and which Brokers need it.
+
+### BBDO stream
+
+A BBDO stream has three uses: `cbd` talks with a peer, `cbmod` talks with a Broker, and the retention files store events without any peer.
+
+```mermaid
+classDiagram
+    class basic_stream {
+        +read(...)
+        +write(...)
+        #_handle_bbdo_event(...)
+    }
+    class stream {
+        <<abstract>>
+        -list _extensions
+        #uint64_t _poller_id
+        #string _poller_name
+        #string _broker_name
+        #PeerType _peer_type
+        #bool _extended_negotiation
+        +negotiate(negotiation_type neg)
+        #_supports_extended_negotiation()* bool
+    }
+    class broker_stream {
+        -broker_state& _broker_state
+        +check_poller_configuration(...) bool
+        #_handle_bbdo_event(...)
+    }
+    class cbmod_stream {
+        -cbmod_state& _cbmod_state
+        +write(...)
+        -_negotiate_engine_conf()
+    }
+    basic_stream <|-- stream
+    stream <|-- broker_stream
+    stream <|-- cbmod_stream
+```
+
+* `basic_stream` serializes the events, reads and writes the packets and handles the acknowledgements. `persistent_file` and `persistent_cache` use it directly.
+* `stream` adds the negotiation. Its `_poller_id`, `_poller_name`, `_broker_name` and `_peer_type` describe the **peer**, whereas the members of `state` with the same names describe **our** instance.
+* `broker_stream` and `cbmod_stream` add the exchange of the Engine configuration version, each on its side.
+
+### Who creates what
+
+The program chooses its state once, at startup, with `config::applier::init<State>()`. The common code then gets the right stream from the state, without knowing which program it runs in.
+
+```mermaid
+flowchart LR
+    subgraph cbd
+        M["main.cc"] -- "init&lt;broker_state&gt;()" --> BS["broker_state"]
+        BS -- "new_bbdo_stream()" --> BST["broker_stream"]
+    end
+    subgraph centengine
+        C["cbmod.cc"] -- "init&lt;cbmod_state&gt;()" --> CS["cbmod_state"]
+        CS -- "new_bbdo_stream()" --> CST["cbmod_stream"]
+    end
+    A["bbdo::acceptor<br/>bbdo::connector<br/>(common code)"] -. "state::instance()" .-> BS
+    A -. "state::instance()" .-> CS
+```
+
+`broker_state.cc` and `broker_stream.cc` are compiled in `roker`, linked into `cbd`; `cbmod_state.cc` and `cbmod_stream.cc` are compiled in `cbmod`. The common code must therefore only use `state` and `bbdo::stream`. When it needs a different behaviour in each program, add a virtual method to one of these two classes. A module loaded only by `cbd` can use `broker_state::instance()`.
+
+### Exchange of the Engine configuration version
+
+With a BBDO version higher than 3.0.0, the peers introduce themselves with a `pb_welcome` message, which carries among others `poller_id`, `poller_name`, `broker_name`, `peer_type` and `extended_negotiation`. This last field is true when the program knows its configuration directory: `cache_config_directory` for `cbd`, the Engine configuration directory for `cbmod`. The receiver does not read it yet: it considers that a peer giving its `peer_type` supports the extended negotiation.
+
+Then, just before `cbmod` sends its instance event:
+
+```mermaid
+sequenceDiagram
+    participant E as cbmod_stream
+    participant B as broker_stream
+
+    E->>B: pb_welcome
+    B->>E: pb_welcome
+    note over E: write(pb_instance)
+    alt Engine configuration directory known,<br/>extended negotiation supported by the peer
+        E->>B: pb_engine_configuration (hash of the directory)
+        note over B: check_poller_configuration():<br/>compares it with the hash of the directory<br/>of this poller in pollers_config_directory
+        B->>E: pb_engine_configuration (need_update)
+        note over E: set_broker_needs_update()
+    else otherwise
+        note over E: set_peers_ready()
+    end
+    E->>B: pb_instance
+```
+
+Here `cbmod` opens the connection; when `cbd` opens it, only the order of the two `pb_welcome` changes. `cbmod` waits at most 5 seconds for the answer, then goes on without it.
+
+**This exchange is not active yet**: nothing gives its configuration directory to `cbmod`, so the second branch is always taken. Only the unit tests (`broker/core/test/bbdo/negotiation.cc`) run the first one.
 
 ## Multiplexing
 ### Muxer
