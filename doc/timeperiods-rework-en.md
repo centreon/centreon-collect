@@ -223,6 +223,6 @@ The `Engine` tests (`ut_engine`, filters `*imeperiod*` and `*configuration*`) an
 ## 10. Known limits
 
 - **The agent** still uses `common/timeperiod_utils`, hence the original algorithm and its defects (§7). Moving it to the library is a separate piece of work.
-- **Time zones**: `absl::LoadTimeZone` only knows IANA names. A POSIX string (`CET-1CEST`), which the original code accepted through `setenv`, gives the daemon's local time zone, without any message. The local time zone is resolved on first use: a change of `/etc/localtime` is only seen after a restart.
+- **Time zones**: `absl::LoadTimeZone` only knows IANA names. A POSIX string (`CET-1CEST`), which the original code accepted through `setenv`, gives the daemon's local time zone; `Engine` reports it as a configuration warning for the host, service or contact concerned. The local time zone is resolved on first use: a change of `/etc/localtime` is only seen after a restart.
 - **BAM exceptions**: since version 23.04, nothing feeds the tables `mod_bam_reporting_timeperiods_exceptions` and `_exclusions` any more. The BAM computation can handle exceptions, but it receives none.
-- **Exclusion chains**: the cost grows fast with depth (2.5 µs at depth 2, 41 µs at 8, 375 µs at 16), because each level runs its own day-by-day search.
+- **Exclusion chains**: the cost grows fast with depth (2.3 µs at depth 2, 37 µs at 8, 331 µs at 16), because each level runs its own day-by-day search.

@@ -223,6 +223,6 @@ Les tests d'`Engine` (`ut_engine`, filtres `*imeperiod*` et `*configuration*`) e
 ## 10. Limites connues
 
 - **L'agent** utilise encore `common/timeperiod_utils`, donc l'ancien algorithme et ses défauts (§7). Le faire passer à la bibliothèque est un travail à part.
-- **Fuseaux** : `absl::LoadTimeZone` ne connaît que les noms IANA. Une chaîne POSIX (`CET-1CEST`), que l'ancien code acceptait via `setenv`, donne le fuseau local du démon, sans message. Le fuseau local est résolu au premier usage : un changement de `/etc/localtime` n'est vu qu'au redémarrage.
+- **Fuseaux** : `absl::LoadTimeZone` ne connaît que les noms IANA. Une chaîne POSIX (`CET-1CEST`), que l'ancien code acceptait via `setenv`, donne le fuseau local du démon ; `Engine` le signale par un avertissement de configuration pour l'hôte, le service ou le contact concerné. Le fuseau local est résolu au premier usage : un changement de `/etc/localtime` n'est vu qu'au redémarrage.
 - **Exceptions BAM** : depuis la version 23.04, plus rien n'alimente les tables `mod_bam_reporting_timeperiods_exceptions` et `_exclusions`. Le calcul BAM sait traiter les exceptions, mais il n'en reçoit pas.
-- **Chaînes d'exclusions** : le coût croît vite avec la profondeur (2,5 µs à la profondeur 2, 41 µs à 8, 375 µs à 16), car chaque niveau refait sa propre recherche jour par jour.
+- **Chaînes d'exclusions** : le coût croît vite avec la profondeur (2,3 µs à la profondeur 2, 37 µs à 8, 331 µs à 16), car chaque niveau refait sa propre recherche jour par jour.
