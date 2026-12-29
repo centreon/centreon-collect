@@ -12,6 +12,10 @@
     "rapidjson",
     "gtest",
     {
+      "name": "benchmark",
+      "platform": "linux"
+    },
+    {
       "name": "libssh2",
       "platform": "linux"
     },

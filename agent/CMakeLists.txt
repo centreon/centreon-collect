@@ -99,6 +99,9 @@ add_custom_command(
     --proto_path=${PROJECT_SOURCE_DIR}/proto --proto_path=${CMAKE_SOURCE_DIR}/opentelemetry-proto
     --proto_path=${CMAKE_SOURCE_DIR}/common/engine_conf
     --grpc_out=${SRC_DIR} ${PROJECT_SOURCE_DIR}/proto/agent.proto
+  WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+
+add_custom_command(
   DEPENDS ${PROJECT_SOURCE_DIR}/proto/agent.proto
           ${CMAKE_SOURCE_DIR}/common/engine_conf/timeperiod.proto
   COMMENT "Generating interface files from the conf centagent proto file (protobuf)"

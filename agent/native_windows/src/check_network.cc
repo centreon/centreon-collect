@@ -493,7 +493,7 @@ void check_network::_measure_timer_handler(
   }
 
   std::string output;
-  std::list<common::perfdata> perfs;
+  std::vector<common::perfdata> perfs;
   e_status status;
   try {
     std::unique_ptr<network_snapshot> second_measure = measure();
@@ -529,7 +529,7 @@ void check_network::_on_timeout() {
 e_status check_network::compute(const network_snapshot& first_measure,
                                 const network_snapshot& second_measure,
                                 std::string* output,
-                                std::list<common::perfdata>* perfs) const {
+                                std::vector<common::perfdata>* perfs) const {
   const double elapsed =
       std::chrono::duration<double>(second_measure.get_time() -
                                     first_measure.get_time())

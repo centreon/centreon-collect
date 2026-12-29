@@ -34,6 +34,9 @@ add_custom_command(
     --proto_path=${CMAKE_SOURCE_DIR}/engine/enginerpc
     --proto_path=${CMAKE_SOURCE_DIR}/common/process_stat
     --grpc_out="${CMAKE_CURRENT_BINARY_DIR}" ${CMAKE_SOURCE_DIR}/engine/enginerpc/engine.proto
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/engine/enginerpc)
+
+add_custom_command(
   DEPENDS engine.proto
   COMMENT "Generating interface files of the proto file (protobuf)"
   OUTPUT engine.pb.cc engine.pb.h
