@@ -953,12 +953,11 @@ int anomalydetection::run_async_check(int check_options,
  */
 int anomalydetection::handle_async_check_result(
     const check_result& queued_check_result) {
-  std::string output{queued_check_result.get_output()};
   std::string plugin_output;
   std::string long_plugin_output;
   std::string perf_data;
-  common::parse_check_output(output, plugin_output, long_plugin_output,
-                             perf_data, true, false);
+  common::parse_check_output(queued_check_result.get_output(), plugin_output,
+                             long_plugin_output, perf_data, true, false);
 
   perf_data = string::extract_perfdata(perf_data, _metric_name);
 

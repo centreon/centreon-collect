@@ -2188,6 +2188,46 @@ TEST_F(LuaTest, ParsePerfdata5) {
   RemoveFile("/tmp/log");
 }
 
+// Given a script calling broker.parse_perfdata() without a string
+// When the argument is nil, a table or missing
+// Then a Lua error is raised, that the script can catch, and Broker does not
+// crash
+// And a number is still accepted, since Lua converts it to a string.
+TEST_F(LuaTest, ParsePerfdataNotAString) {
+  std::map<std::string, misc::variant> conf;
+  std::string filename("/tmp/parse_perfdata.lua");
+  CreateScript(filename,
+               "local function test_perf(label, ...)\n"
+               "  local ok, err = pcall(broker.parse_perfdata, ...)\n"
+               "  broker_log:info(1, label .. ': ' .. tostring(ok) .. ' ' .. "
+               "tostring(err))\n"
+               "end\n\n"
+               "function init(conf)\n"
+               "  broker_log:set_parameters(3, '/tmp/log')\n"
+               "  test_perf('nil', nil)\n"
+               "  test_perf('table', {})\n"
+               "  test_perf('missing')\n"
+               "  test_perf('number', 12)\n"
+               "end\n\n"
+               "function write(d)\n"
+               "end\n");
+  auto binding{std::make_unique<luabinding>(filename, conf)};
+  std::string lst(ReadFile("/tmp/log"));
+  RemoveFile(filename);
+  RemoveFile("/tmp/log");
+
+  /* The end of the message depends on the Lua version. */
+  for (std::string_view label : {"nil", "table", "missing"}) {
+    size_t pos = lst.find(fmt::format("{}: false ", label));
+    ASSERT_NE(pos, std::string::npos) << label << " in: " << lst;
+    ASSERT_NE(
+        lst.substr(pos, lst.find('\n', pos) - pos).find("string expected"),
+        std::string::npos)
+        << label << " in: " << lst;
+  }
+  ASSERT_NE(lst.find("number: true "), std::string::npos) << lst;
+}
+
 // Given a script requiring another one with the same path.
 // When the first script call a function defined in the second one
 // Then the call works.

@@ -1,5 +1,5 @@
 /**
- * Copyright 2018-2021 Centreon
+ * Copyright 2018-2026 Centreon
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -641,11 +641,16 @@ static auto l_stacktrace = [](lua_State* L) -> void {
  * @return 1
  */
 static int l_broker_parse_perfdata(lua_State* L) {
-  char const* perf_data(lua_tostring(L, 1));
+  /* luaL_checklstring and not lua_tostring: the latter returns NULL for nil or
+   * a table, which the parser cannot take, whereas the former raises a Lua
+   * error the script can see. It also gives the length. */
+  size_t perf_data_len;
+  char const* perf_data(luaL_checklstring(L, 1, &perf_data_len));
   int full(lua_toboolean(L, 2));
   auto logger = log_v2::instance().get(log_v2::LUA);
-  std::list<com::centreon::common::perfdata> pds{
-      com::centreon::common::perfdata::parse_perfdata(0, 0, perf_data, logger)};
+  std::vector<com::centreon::common::perfdata> pds{
+      com::centreon::common::perfdata::parse_perfdata(
+          0, 0, std::string_view(perf_data, perf_data_len), logger)};
   lua_createtable(L, 0, pds.size());
   for (auto& pd : pds) {
     pd.resize_name(com::centreon::common::adjust_size_utf8(

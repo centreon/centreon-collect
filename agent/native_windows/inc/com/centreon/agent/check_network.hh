@@ -191,7 +191,7 @@ class check_network : public check {
   e_status compute(const check_network_detail::network_snapshot& first_measure,
                    const check_network_detail::network_snapshot& second_measure,
                    std::string* output,
-                   std::list<common::perfdata>* perfs) const;
+                   std::vector<common::perfdata>* perfs) const;
 
   static void help(std::ostream& help_stream);
 };

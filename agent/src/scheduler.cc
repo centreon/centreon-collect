@@ -517,7 +517,7 @@ void scheduler::update(const engine_to_agent_request_ptr& conf) {
             _io_context, _logger, next, serv, conf,
             [me = shared_from_this()](
                 const std::shared_ptr<check>& check, unsigned status,
-                const std::list<com::centreon::common::perfdata>& perfdata,
+                const std::vector<com::centreon::common::perfdata>& perfdata,
                 const std::list<std::string>& outputs) {
               me->_check_handler(check, status, perfdata, outputs);
             },
@@ -634,7 +634,7 @@ void scheduler::_start_check(const check::pointer& check) {
 void scheduler::_check_handler(
     const check::pointer& check,
     unsigned status,
-    const std::list<com::centreon::common::perfdata>& perfdata,
+    const std::vector<com::centreon::common::perfdata>& perfdata,
     const std::list<std::string>& outputs) {
   // conf has changed => no repush for next check
   if (check->get_conf() != _conf) {
@@ -723,7 +723,8 @@ void scheduler::stop() {
 void scheduler::_store_result_in_metrics(
     [[maybe_unused]] const check::pointer& check,
     [[maybe_unused]] unsigned status,
-    [[maybe_unused]] const std::list<com::centreon::common::perfdata>& perfdata,
+    [[maybe_unused]] const std::vector<com::centreon::common::perfdata>&
+        perfdata,
     [[maybe_unused]] const std::list<std::string>& outputs) {
   // auto scope_metrics =
   //     get_scope_metrics(check->get_host(), check->get_service_description());
@@ -758,7 +759,7 @@ void scheduler::_store_result_in_metrics(
 void scheduler::_store_result_in_metrics_and_exemplars(
     const check::pointer& check,
     unsigned status,
-    const std::list<com::centreon::common::perfdata>& perfdata,
+    const std::vector<com::centreon::common::perfdata>& perfdata,
     const std::list<std::string>& outputs) {
   // we don't want to erase existing previous metrics, so we send right now
   auto exist = _serv_to_scope_metrics.find(check->get_service_description());
@@ -1215,7 +1216,7 @@ void scheduler::_run_event_handler(const std::string& command_line,
         service->get_conf(),
         [me = weak_from_this()](
             const check::pointer& checker, unsigned status,
-            const std::list<com::centreon::common::perfdata>&,
+            const std::vector<com::centreon::common::perfdata>&,
             const std::list<std::string>& outputs) {
           auto sched = me.lock();
           if (!sched)

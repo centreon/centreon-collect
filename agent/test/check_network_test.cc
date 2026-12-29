@@ -88,7 +88,7 @@ std::vector<std::string> names(const network_snapshot& snap) {
   return ret;
 }
 
-const perfdata* find_perf(const std::list<perfdata>& perfs,
+const perfdata* find_perf(const std::vector<perfdata>& perfs,
                           std::string_view name) {
   for (const perfdata& perf : perfs) {
     if (perf.name() == name) {
@@ -106,12 +106,12 @@ struct completion_result {
   std::condition_variable cv;
   bool done = false;
   int status = -1;
-  std::list<perfdata> perfs;
+  std::vector<perfdata> perfs;
   std::list<std::string> outputs;
 
   check::completion_handler handler() {
     return [this](const std::shared_ptr<check>&, int stat,
-                  const std::list<perfdata>& perfdata,
+                  const std::vector<perfdata>& perfdata,
                   const std::list<std::string>& outs) {
       std::lock_guard l(protect);
       status = stat;
@@ -167,7 +167,7 @@ class check_network_test : public testing::Test {
         com::centreon::common::rapidjson_helper::read_from_string(json_args);
     if (!handler) {
       handler = [](const std::shared_ptr<check>&, int,
-                   const std::list<perfdata>&,
+                   const std::vector<perfdata>&,
                    const std::list<std::string>&) {};
     }
     return std::make_shared<check_network>(
@@ -271,7 +271,7 @@ TEST_F(check_network_test, non_ascii_names_are_utf8) {
             "Contrôleur Ethernet");
 
   std::string output;
-  std::list<perfdata> perfs;
+  std::vector<perfdata> perfs;
   checker->compute(first, second, &output, &perfs);
   EXPECT_NE(
       find_perf(perfs, "Connexion réseau#interface.traffic.in.bitspersecond"),
@@ -298,7 +298,7 @@ TEST_F(check_network_test, empty_arguments_are_ignored) {
   network_snapshot second(t0 + 1s, rows, checker->get_filter(), logger);
 
   std::string output;
-  std::list<perfdata> perfs;
+  std::vector<perfdata> perfs;
   EXPECT_EQ(checker->compute(first, second, &output, &perfs), e_status::ok);
   EXPECT_EQ(output.substr(0, output.find('\n')), "OK: 1 interface: 1 down");
   for (const perfdata& perf : perfs) {
@@ -337,7 +337,7 @@ TEST_F(check_network_test, rates_and_perfdata) {
                           logger);
 
   std::string output;
-  std::list<perfdata> perfs;
+  std::vector<perfdata> perfs;
   EXPECT_EQ(checker->compute(first, second, &output, &perfs), e_status::ok);
   EXPECT_EQ(output,
             "OK: 1 interface: 1 up\n"
@@ -393,7 +393,7 @@ TEST_F(check_network_test, unknown_speed_has_no_percentage) {
   network_snapshot second(t0 + 1s, rows, checker->get_filter(), logger);
 
   std::string output;
-  std::list<perfdata> perfs;
+  std::vector<perfdata> perfs;
   // the percentage threshold can't trigger without a speed
   EXPECT_EQ(checker->compute(first, second, &output, &perfs), e_status::ok);
   EXPECT_EQ(output,
@@ -428,7 +428,7 @@ TEST_F(check_network_test, metric_thresholds) {
                           logger);
 
   std::string output;
-  std::list<perfdata> perfs;
+  std::vector<perfdata> perfs;
   EXPECT_EQ(checker->compute(first, second, &output, &perfs),
             e_status::critical);
   EXPECT_EQ(output.substr(0, output.find('\n')),
@@ -467,7 +467,7 @@ TEST_F(check_network_test, warning_only_output) {
   network_snapshot second(t0 + 1s, rows, checker->get_filter(), logger);
 
   std::string output;
-  std::list<perfdata> perfs;
+  std::vector<perfdata> perfs;
   EXPECT_EQ(checker->compute(first, second, &output, &perfs),
             e_status::warning);
   EXPECT_EQ(output.substr(0, output.find('\n')),
@@ -487,7 +487,7 @@ TEST_F(check_network_test, state_thresholds) {
   network_snapshot second(t0 + 1s, rows, checker->get_filter(), logger);
 
   std::string output;
-  std::list<perfdata> perfs;
+  std::vector<perfdata> perfs;
   EXPECT_EQ(checker->compute(first, second, &output, &perfs),
             e_status::critical);
   EXPECT_EQ(output.substr(0, output.find('\n')),
@@ -508,7 +508,7 @@ TEST_F(check_network_test, no_interface_is_unknown) {
   network_snapshot second(t0 + 1s, {}, checker->get_filter(), logger);
 
   std::string output;
-  std::list<perfdata> perfs;
+  std::vector<perfdata> perfs;
   EXPECT_EQ(checker->compute(first, second, &output, &perfs),
             e_status::unknown);
   EXPECT_EQ(output, "UNKNOWN: no network interface matches the filters");
@@ -521,7 +521,7 @@ TEST_F(check_network_test, no_elapsed_time_is_unknown) {
   network_snapshot first(t0, std::span(&row, 1), checker->get_filter(), logger);
 
   std::string output;
-  std::list<perfdata> perfs;
+  std::vector<perfdata> perfs;
   EXPECT_EQ(checker->compute(first, first, &output, &perfs), e_status::unknown);
   EXPECT_EQ(output, "UNKNOWN: no time elapsed between the two measures");
 }
@@ -534,7 +534,7 @@ TEST_F(check_network_test, interface_appearing_during_measure_is_ignored) {
   network_snapshot second(t0 + 1s, rows, checker->get_filter(), logger);
 
   std::string output;
-  std::list<perfdata> perfs;
+  std::vector<perfdata> perfs;
   EXPECT_EQ(checker->compute(first, second, &output, &perfs), e_status::ok);
   EXPECT_EQ(output.substr(0, output.find('\n')), "OK: 1 interface: 1 up");
   for (const perfdata& perf : perfs) {
@@ -552,7 +552,7 @@ TEST_F(check_network_test, counter_reset_uses_counts_since_reset) {
                           logger);
 
   std::string output;
-  std::list<perfdata> perfs;
+  std::vector<perfdata> perfs;
   checker->compute(first, second, &output, &perfs);
   const perfdata* traffic_in =
       find_perf(perfs, "Ethernet#interface.traffic.in.bitspersecond");
