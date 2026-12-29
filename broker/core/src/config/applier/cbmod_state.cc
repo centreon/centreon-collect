@@ -52,9 +52,11 @@ std::unique_ptr<bbdo::stream> cbmod_state::new_bbdo_stream(
  * @brief Set the Engine configuration directory.
  *
  * @param s The configuration to apply.
+ * @param cache_dir The cache directory of Broker, not used by cbmod.
  */
 void cbmod_state::_apply_config_dirs(const config::state& s,
-                                     const std::filesystem::path&) {
+                                     const std::filesystem::path& cache_dir
+                                     [[maybe_unused]]) {
   if (!s.engine_config_dir().empty())
     set_engine_config_dir(s.engine_config_dir());
 }
@@ -71,7 +73,7 @@ const std::filesystem::path& cbmod_state::engine_config_dir() const noexcept {
 /**
  * @brief Set the Engine configuration directory.
  *
- * @param engine_conf_dir The Engine configuration directory.
+ * @param dir The Engine configuration directory.
  */
 void cbmod_state::set_engine_config_dir(const std::filesystem::path& dir) {
   _engine_config_dir = dir;
@@ -82,7 +84,8 @@ void cbmod_state::set_engine_config_dir(const std::filesystem::path& dir) {
  * to receive data.
  *
  * @param poller_id The poller id.
- * @param broker_name The poller name.
+ * @param poller_name The poller name.
+ * @param broker_name The broker name.
  * @param peer_type The peer type.
  * @param need_update true if the broker needs an update, false otherwise.
  */
@@ -98,7 +101,8 @@ void cbmod_state::set_broker_needs_update(uint64_t poller_id,
     found->second.ready = true;
   } else {
     auto logger = log_v2::instance().get(log_v2::CORE);
-    logger->warn(
+    SPDLOG_LOGGER_WARN(
+        logger,
         "Poller '{}' with id {} and type '{}' not found in connected peers",
         broker_name, poller_id,
         common::PeerType_descriptor()->FindValueByNumber(peer_type)->name());
@@ -107,7 +111,7 @@ void cbmod_state::set_broker_needs_update(uint64_t poller_id,
 
 /**
  * @brief Set all the connected peers as ready to receive data (no extended
- * negociation available).
+ * negotiation available).
  */
 void cbmod_state::set_peers_ready() {
   absl::MutexLock lck(_connected_peers_m);
@@ -119,8 +123,8 @@ void cbmod_state::set_peers_ready() {
  * @brief Check if a broker needs an update.
  *
  * @param poller_id The poller id.
- * @param broker_name The poller name.
- * @param peer_type The peer type.
+ * @param poller_name The poller name.
+ * @param broker_name The broker name.
  *
  * @return true if the broker needs an update, false otherwise.
  */

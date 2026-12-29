@@ -113,30 +113,30 @@ bool broker_stream::check_poller_configuration(
       _broker_state.pollers_config_dir();
   if (!std::filesystem::is_directory(pollers_conf_dir, ec)) {
     if (ec)
-      _logger->error("Cannot access directory '{}': {}",
-                     pollers_conf_dir.string(), ec.message());
+      SPDLOG_LOGGER_ERROR(_logger, "Cannot access directory '{}': {}",
+                          pollers_conf_dir.string(), ec.message());
     std::filesystem::create_directories(pollers_conf_dir, ec);
     if (ec) {
-      _logger->error("Cannot create directory '{}': {}",
-                     pollers_conf_dir.string(), ec.message());
+      SPDLOG_LOGGER_ERROR(_logger, "Cannot create directory '{}': {}",
+                          pollers_conf_dir.string(), ec.message());
       return false;
     }
   }
   auto poller_dir = pollers_conf_dir / fmt::to_string(poller_id);
   if (!std::filesystem::is_directory(poller_dir, ec)) {
     if (ec)
-      _logger->error("Cannot access directory '{}': {}", poller_dir.string(),
-                     ec.message());
+      SPDLOG_LOGGER_ERROR(_logger, "Cannot access directory '{}': {}",
+                          poller_dir.string(), ec.message());
     std::filesystem::create_directories(poller_dir, ec);
     if (ec)
-      _logger->error("Cannot create directory '{}': {}", poller_dir.string(),
-                     ec.message());
+      SPDLOG_LOGGER_ERROR(_logger, "Cannot create directory '{}': {}",
+                          poller_dir.string(), ec.message());
     return false;
   }
   std::string current = common::hash_directory(poller_dir, ec);
   if (ec) {
-    _logger->error("Cannot access directory '{}': {}", poller_dir.string(),
-                   ec.message());
+    SPDLOG_LOGGER_ERROR(_logger, "Cannot access directory '{}': {}",
+                        poller_dir.string(), ec.message());
     return false;
   }
   _broker_state.set_engine_configuration(poller_id, current);

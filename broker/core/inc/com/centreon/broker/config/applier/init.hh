@@ -51,7 +51,7 @@ void init(size_t n_thread,
  * @brief Load necessary structures.
  *
  * @tparam State The applier state: broker_state for cbd, cbmod_state for cbmod.
- * @param conf The configuration used to initialize the all.
+ * @param conf The configuration used for the initialization.
  */
 template <typename State>
 void init(const config::state& conf) {

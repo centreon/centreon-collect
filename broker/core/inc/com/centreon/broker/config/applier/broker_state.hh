@@ -58,7 +58,7 @@ class broker_state : public state {
       bool grpc_serialized,
       const std::list<std::shared_ptr<io::extension>>& extensions) override;
   const std::filesystem::path& config_cache_dir() const noexcept;
-  void set_config_cache_dir(const std::filesystem::path& engine_conf_dir);
+  void set_config_cache_dir(const std::filesystem::path& config_cache_dir);
   const std::filesystem::path& pollers_config_dir() const noexcept;
   void set_pollers_config_dir(const std::filesystem::path& pollers_conf_dir);
   void set_engine_configuration(uint64_t poller_id, const std::string& conf);

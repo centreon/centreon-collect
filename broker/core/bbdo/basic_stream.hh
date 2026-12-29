@@ -32,7 +32,7 @@ namespace com::centreon::broker::bbdo {
  *  events in a file. To talk with a peer, see bbdo::stream.
  *
  *  It is a little tricky around acknowledgements.
- *  This steam is able to read, to write and to flush.
+ *  This stream is able to read, to write and to flush.
  *
  *  * write() serializes an event and writes it to the substream. It returns how
  * many events can be acknowledged. But this count is not directly accessible,

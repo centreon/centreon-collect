@@ -93,7 +93,7 @@ const std::filesystem::path& broker_state::config_cache_dir() const noexcept {
 /**
  * @brief Set the configuration cache directory.
  *
- * @param engine_conf_dir The configuration cache directory.
+ * @param config_cache_dir The configuration cache directory.
  */
 void broker_state::set_config_cache_dir(
     const std::filesystem::path& config_cache_dir) {

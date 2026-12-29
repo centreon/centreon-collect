@@ -75,12 +75,13 @@ void cbmod_stream::_negotiate_engine_conf() {
     const std::string config_version =
         common::hash_directory(_cbmod_state.engine_config_dir(), ec);
     if (ec) {
-      _logger->error("BBDO: cannot access directory '{}': {}",
-                     _cbmod_state.engine_config_dir().string(), ec.message());
+      SPDLOG_LOGGER_ERROR(_logger, "BBDO: cannot access directory '{}': {}",
+                          _cbmod_state.engine_config_dir().string(),
+                          ec.message());
     }
     obj.set_engine_config_version(config_version);
-    _logger->info(
-        "BBDO: engine configuration sent to peer '{}' with version {}",
+    SPDLOG_LOGGER_INFO(
+        _logger, "BBDO: engine configuration sent to peer '{}' with version {}",
         _broker_name, config_version);
     _write(engine_conf);
     std::shared_ptr<io::data> d;
@@ -88,19 +89,21 @@ void cbmod_stream::_negotiate_engine_conf() {
     bool found = _wait_for_bbdo_event(pb_engine_configuration::static_type(), d,
                                       deadline);
     if (!found) {
-      _logger->warn(
+      SPDLOG_LOGGER_WARN(
+          _logger,
           "BBDO: no engine configuration received from peer '{}' as "
           "response",
           _broker_name);
       if (d) {
-        _logger->info(
-            "BBDO: received message of type {:x} instead of "
-            "pb_engine_configuration",
-            d->type());
+        SPDLOG_LOGGER_INFO(_logger,
+                           "BBDO: received message of type {:x} instead of "
+                           "pb_engine_configuration",
+                           d->type());
       } else
-        _logger->info("BBDO: no message received");
+        SPDLOG_LOGGER_INFO(_logger, "BBDO: no message received");
     } else {
-      _logger->debug(
+      SPDLOG_LOGGER_DEBUG(
+          _logger,
           "BBDO: engine configuration from peer '{}' received as expected",
           _broker_name);
       const EngineConfiguration& ec =
@@ -121,7 +124,7 @@ void cbmod_stream::_negotiate_engine_conf() {
       }
     }
   } else {
-    /* Legacy negociation */
+    /* Legacy negotiation */
     _cbmod_state.set_peers_ready();
   }
 }
