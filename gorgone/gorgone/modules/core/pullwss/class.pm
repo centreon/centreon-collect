@@ -30,7 +30,6 @@ use gorgone::standard::misc;
 use Mojo::UserAgent;
 use Mojo::IOLoop::Signal;
 use IO::Socket::SSL;
-use IO::Handle;
 use JSON::XS;
 use EV;
 use HTML::Entities;
@@ -237,7 +236,8 @@ sub run {
     $self->wss_connect();
 
     my $socket_fd = gorgone::standard::library::zmq_getfd(socket => $self->{internal_socket});
-    my $socket = IO::Handle->new_from_fd($socket_fd, 'r');
+    # ZMQ_FD belongs to libzmq and its reaper thread still uses it after close(): give perl its own copy to close at exit.
+    open(my $socket, '<&', $socket_fd) or die "[pullwss] cannot dup zmq fd $socket_fd: $!";
     Mojo::IOLoop->singleton->reactor->io($socket => sub {
         $connector->read_zmq_events();
     });
