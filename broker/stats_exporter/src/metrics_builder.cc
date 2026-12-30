@@ -101,16 +101,17 @@ class scope_writer {
   }
 
   /**
-   * @brief A new datapoint of a cumulative histogram counted since the start
-   * of Broker.
+   * @brief A new datapoint of a cumulative histogram counted since since, or
+   * since the start of Broker when since is 0.
    */
   HistogramDataPoint* histogram(std::string_view name,
                                 std::string_view description,
-                                std::string_view unit) {
+                                std::string_view unit,
+                                time_t since = 0) {
     auto* h = _metric(name, description, unit)->mutable_histogram();
     h->set_aggregation_temporality(AGGREGATION_TEMPORALITY_CUMULATIVE);
     HistogramDataPoint* p = h->add_data_points();
-    p->set_start_time_unix_nano(_start_ns);
+    p->set_start_time_unix_nano(since ? since * k_ns : _start_ns);
     p->set_time_unix_nano(_now_ns);
     ++_points;
     return p;
@@ -382,18 +383,16 @@ void add_broker_metrics(scope_writer& w, const broker_snapshot& s) {
     }
   }
 
-  for (int i = 0; i < s.sql.connections_size(); ++i) {
-    const SqlConnectionStats& c = s.sql.connections(i);
+  for (const SqlConnectionStats& c : s.sql.connections()) {
+    const int64_t id = c.id();
     p = w.gauge("centreon.broker.sql.connection.waiting_tasks",
                 "Tasks waiting on the SQL connection", "{task}");
-    set_attribute(p->add_attributes(), "centreon.sql.connection.id",
-                  static_cast<int64_t>(i));
+    set_attribute(p->add_attributes(), "centreon.sql.connection.id", id);
     p->set_as_int(c.waiting_tasks());
 
     p = w.gauge("centreon.broker.sql.connection.activity",
                 "Share of the time the SQL connection is working", "1");
-    set_attribute(p->add_attributes(), "centreon.sql.connection.id",
-                  static_cast<int64_t>(i));
+    set_attribute(p->add_attributes(), "centreon.sql.connection.id", id);
     p->set_as_double(c.activity_percent() / 100.0);
 
     const std::array<std::pair<std::string_view,
@@ -407,9 +406,8 @@ void add_broker_metrics(scope_writer& w, const broker_snapshot& s) {
       auto* h = w.histogram("centreon.broker.sql.query.duration",
                             "Duration of the queries or statements of the "
                             "SQL connection",
-                            "s");
-      set_attribute(h->add_attributes(), "centreon.sql.connection.id",
-                    static_cast<int64_t>(i));
+                            "s", c.created_at());
+      set_attribute(h->add_attributes(), "centreon.sql.connection.id", id);
       set_attribute(h->add_attributes(), "kind", kind);
       set_histogram(h, *durations);
     }
@@ -417,9 +415,8 @@ void add_broker_metrics(scope_writer& w, const broker_snapshot& s) {
     for (const auto& [type, count] : c.errors()) {
       p = w.counter("centreon.broker.sql.errors",
                     "Errors returned by the database on the SQL connection",
-                    "{error}");
-      set_attribute(p->add_attributes(), "centreon.sql.connection.id",
-                    static_cast<int64_t>(i));
+                    "{error}", c.created_at());
+      set_attribute(p->add_attributes(), "centreon.sql.connection.id", id);
       set_attribute(p->add_attributes(), "error.type", type);
       p->set_as_int(static_cast<int64_t>(count));
     }

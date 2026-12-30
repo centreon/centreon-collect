@@ -76,7 +76,9 @@ Resource: `service.name` = `centreon-broker`, `service.namespace` = `centreon`, 
 | `centreon.poller.info` | Gauge, always 1 | same, plus `centreon.engine.version` |
 | `centreon.pollers` | Gauge, `{poller}` | `state` = `ok`, `stale`, `disconnected`, `stopped` (all four, 0 included) |
 
-The cumulative sums carry the time they count from in `start_time_unix_nano`: the creation of the stats_exporter output (the start of Broker, or a reload that changes its configuration, which also restarts `process.uptime`), except the endpoint counters (creation of the endpoint, or connection of the client for an acceptor) and the RRD and Lua counters (opening of the stream, which a reconnection renews). A connection or a stream that starts again starts its counters again.
+The cumulative sums carry the time they count from in `start_time_unix_nano`: the creation of the stats_exporter output (the start of Broker, or a reload that changes its configuration, which also restarts `process.uptime`), except the endpoint counters (creation of the endpoint, or connection of the client for an acceptor), the RRD and Lua counters (opening of the stream, which a reconnection renews) and the SQL counters and histograms (creation of the SQL connection). A connection or a stream that starts again starts its counters again.
+
+`centreon.sql.connection.id` stays the same as long as the connection lives. Outputs with the same database settings share their connections, so the id does not name an output. A connection created later takes the smallest free id, with a new start time.
 
 ## Alerting
 

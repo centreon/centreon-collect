@@ -602,6 +602,7 @@ if(WITH_TESTING AND NOT ONLY_ROBOT_CMA)
     ${TEST_DIR}/processing/failover.cc
     ${TEST_DIR}/processing/feeder.cc
     ${TEST_DIR}/processing/stat_visitable.cc
+    ${TEST_DIR}/stats/center.cc
     ${TEST_DIR}/time/timerange.cc
     ${TEST_DIR}/rpc/brokerrpc.cc
     ${TEST_DIR}/bbdo2_to_bbdo3_test.cc

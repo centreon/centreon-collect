@@ -271,6 +271,36 @@ TEST_F(stats_exporter_metrics_builder_test, sql_errors_by_type) {
             1);
 }
 
+TEST_F(stats_exporter_metrics_builder_test, sql_connection_has_its_own_start) {
+  /* The connection 0 was removed: 3 is now the first of the list. */
+  for (uint32_t id : {3u, 1u}) {
+    auto* c = snapshot.sql.add_connections();
+    c->set_id(id);
+    c->set_created_at(k_start + 10 * id);
+    c->mutable_statement_durations()->set_count(id);
+    (*c->mutable_errors())["other"] = id;
+  }
+  build();
+
+  const Metric* duration = metric("centreon.broker.sql.query.duration");
+  ASSERT_NE(duration, nullptr);
+  ASSERT_EQ(duration->histogram().data_points_size(), 2);
+  for (const auto& h : duration->histogram().data_points()) {
+    EXPECT_EQ(attributes(h.attributes())["centreon.sql.connection.id"],
+              std::to_string(h.count()));
+    EXPECT_EQ(h.start_time_unix_nano(),
+              (k_start + 10 * h.count()) * 1000000000ull);
+  }
+  for (uint32_t id : {3u, 1u}) {
+    auto errors = points("centreon.broker.sql.errors",
+                         {{"centreon.sql.connection.id", std::to_string(id)}});
+    ASSERT_EQ(errors.size(), 1u);
+    EXPECT_EQ(errors[0]->as_int(), id);
+    EXPECT_EQ(errors[0]->start_time_unix_nano(),
+              (k_start + 10 * id) * 1000000000ull);
+  }
+}
+
 TEST_F(stats_exporter_metrics_builder_test, sql_connection_is_an_attribute) {
   auto* c = snapshot.sql.add_connections();
   c->set_waiting_tasks(5);
@@ -282,7 +312,7 @@ TEST_F(stats_exporter_metrics_builder_test, sql_connection_is_an_attribute) {
     q->add_bucket_counts(n);
   q->set_count(8);
   q->set_sum(4.5);
-  snapshot.sql.add_connections();
+  snapshot.sql.add_connections()->set_id(1);
   build();
 
   const absl::flat_hash_map<std::string, std::string> first{

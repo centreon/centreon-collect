@@ -433,9 +433,9 @@ Gaps: no retry or backoff, no export at shutdown, no metric for skipped exports 
 
 **INV-008 — Counter start times**
 
-- Guarantee: each cumulative datapoint carries the time its count starts: endpoint creation (`created_at`) or client connection for endpoint counters, `last_connection_success` for RRD and Lua counters, otherwise `snapshot.start_time`.
-- Enforcement mechanism: `scope_writer::counter`; metrics builder tests.
-- Note (verified): `snapshot.start_time` is `connector::_start_time`, the creation of the stats_exporter endpoint, not the start of `cbd`. Both are equal at start-up; after a reload that rebuilds this output, `process.uptime` restarts and the SQL counters keep counting from their own origin while carrying the new start time.
+- Guarantee: each cumulative datapoint carries the time its count starts: endpoint creation (`created_at`) or client connection for endpoint counters, `last_connection_success` for RRD and Lua counters, `SqlConnectionStats.created_at` for SQL counters and histograms, otherwise `snapshot.start_time`.
+- Enforcement mechanism: `scope_writer::counter`, `scope_writer::histogram`; metrics builder tests.
+- Note (verified): `snapshot.start_time` is `connector::_start_time`, the creation of the stats_exporter endpoint, not the start of `cbd`. Both are equal at start-up; after a reload that rebuilds this output, `process.uptime` restarts.
 
 **INV-009 — The registry is the only cross-stream state, and it is thread safe**
 
