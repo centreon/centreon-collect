@@ -20,10 +20,10 @@
 
 #include <gtest/gtest.h>
 
-#include "com/centreon/broker/neb/internal.hh"
 #include "com/centreon/broker/exceptions/shutdown.hh"
 #include "com/centreon/broker/file/disk_accessor.hh"
 #include "com/centreon/broker/io/events.hh"
+#include "com/centreon/broker/neb/internal.hh"
 #include "com/centreon/broker/persistent_cache.hh"
 #include "common/log_v2/log_v2.hh"
 
@@ -62,10 +62,10 @@ class fake_exporter : public exporter_base {
 
   void export_async(ExportRequest&& request,
                     uint64_t nb_data,
-                    export_callback cb) override {
-    calls.push_back({std::move(request), nb_data, cb});
+                    export_callback&& cb) override {
+    calls.push_back({std::move(request), nb_data, std::move(cb)});
     if (auto_complete)
-      cb(::grpc::Status::OK, ExportResponse{}, nb_data);
+      calls.back().cb(::grpc::Status::OK, ExportResponse{}, nb_data);
   }
 
   void cancel_exports() override {}
@@ -249,9 +249,9 @@ TEST_F(StreamTest, host_info_is_acknowledged_and_stored) {
   EXPECT_EQ(s->write(service_event(1, 1, "rta=250ms")), 1);
   s->stop();
   ASSERT_EQ(exporter->calls.size(), 1u);
-  EXPECT_EQ(resource_attr(exporter->calls[0].request.resource_metrics(0),
-                          "host.id"),
-            "m1");
+  EXPECT_EQ(
+      resource_attr(exporter->calls[0].request.resource_metrics(0), "host.id"),
+      "m1");
 }
 
 /* the host information is saved when it is received, not only when the

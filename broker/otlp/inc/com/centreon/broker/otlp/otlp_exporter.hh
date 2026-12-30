@@ -52,7 +52,7 @@ class exporter_base {
    */
   virtual void export_async(ExportRequest&& request,
                             uint64_t nb_data,
-                            export_callback cb) = 0;
+                            export_callback&& cb) = 0;
 
   /**
    * @brief Cancel the calls in flight without waiting: their callbacks run
@@ -110,7 +110,7 @@ class otlp_exporter : public exporter_base,
    */
   void export_async(ExportRequest&& request,
                     uint64_t nb_data,
-                    export_callback cb) override;
+                    export_callback&& cb) override;
   void cancel_exports() override;
 };
 

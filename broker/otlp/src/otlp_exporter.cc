@@ -53,11 +53,11 @@ otlp_exporter::otlp_exporter(
  *
  * @param request batch to send, moved into the pending call
  * @param nb_data number of datapoints of the batch, passed back to cb
- * @param cb completion callback
+ * @param cb completion callback, moved into the completion lambda
  */
 void otlp_exporter::export_async(ExportRequest&& request,
                                  uint64_t nb_data,
-                                 export_callback cb) {
+                                 export_callback&& cb) {
   auto call = std::make_shared<pending_call>();
   call->request = std::move(request);
   call->nb_data = nb_data;

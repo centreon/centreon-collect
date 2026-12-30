@@ -49,15 +49,15 @@ class fake_exporter : public otlp::exporter_base {
 
   void export_async(ExportRequest&& request,
                     uint64_t nb_data,
-                    export_callback cb) override {
+                    export_callback&& cb) override {
     if (throw_on_export)
       throw std::bad_alloc();
     /* Each callback runs once, whether the test or cancel_exports() ends the
      * call first. */
     auto done = std::make_shared<std::atomic_bool>(false);
-    export_callback once = [done, cb](const ::grpc::Status& status,
-                                      const ExportResponse& response,
-                                      uint64_t n) {
+    export_callback once = [done, cb = std::move(cb)](
+                               const ::grpc::Status& status,
+                               const ExportResponse& response, uint64_t n) {
       if (!done->exchange(true))
         cb(status, response, n);
     };
