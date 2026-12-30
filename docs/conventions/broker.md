@@ -94,3 +94,6 @@ The code below predates these conventions. Do not use it as a model, and fix it 
 | Many files (`modules.cc`, `cbmod.cc`, `engine.cc`...) | `_logger->info(...)` method calls instead of `SPDLOG_LOGGER_*` macros |
 | `broker/stats_exporter/` | Not in the build, while `config::parser` adds `15-stats_exporter.so` |
 | `broker/CMakeLists.txt` | `add_broker_module(DUMP OFF)` without a `broker/dump/` directory |
+| `config::parser::_parse_endpoint` (`broker/core/src/config/parser.cc`) | Accepted: JSON booleans and numbers are also taken for endpoint keys and stored in `cfg.params` as their text (`true`, `5670`), because Centreon Web writes some of them unquoted |
+| `otlp::stream::write` (`broker/otlp/src/stream.cc`) | Accepted: events are acknowledged on receipt, before the export; a failed export only increments `_stat_export_errors` and its datapoints are lost. Not a model for an output that must not lose events |
+| `bbdo/neb.proto` `Service` | Accepted: field 88 was `string command_line` in 25.11, then reused as `int32 instance_id` and retyped to `uint64`. Removed fields are not declared `reserved`. The number is released: never change it again |
