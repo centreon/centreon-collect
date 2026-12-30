@@ -32,6 +32,7 @@
 #include "com/centreon/broker/bam/ba_worst.hh"
 #include "com/centreon/broker/bam/kpi_service.hh"
 #include "com/centreon/broker/bam/service_book.hh"
+#include "com/centreon/broker/config/applier/broker_state.hh"
 #include "com/centreon/broker/config/applier/init.hh"
 #include "com/centreon/broker/config/applier/state.hh"
 #include "com/centreon/broker/neb/internal.hh"
@@ -131,7 +132,7 @@ class BamDowntimeInstances : public ::testing::Test {
  public:
   void SetUp() override {
     _logger = log_v2::instance().get(log_v2::BAM);
-    config::applier::init(com::centreon::common::BROKER, 0, "test_broker", 0);
+    config::applier::init<config::applier::broker_state>(0, "test_broker", 0);
     poller = config::applier::state::instance().poller_id();
     _book = std::make_unique<bam::service_book>(_logger);
     _visitor = std::make_unique<test_visitor>("test-visitor");

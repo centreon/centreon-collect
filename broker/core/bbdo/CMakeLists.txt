@@ -18,7 +18,7 @@
 
 include_directories(${CMAKE_BINARY_DIR}/bbdo)
 
-add_library(bbdo STATIC acceptor.cc connector.cc factory.cc
+add_library(bbdo STATIC acceptor.cc basic_stream.cc connector.cc factory.cc
                         internal.cc stream.cc)
 
 add_dependencies(bbdo pb_bbdo_lib pb_extcmd_lib process_stat

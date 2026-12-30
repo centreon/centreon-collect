@@ -129,21 +129,8 @@ void state::apply(const com::centreon::broker::config::state& s, bool run_mux) {
 
   _cache_dir = cache_dir.string() + "/" + s.broker_name();
 
-  if (s.get_bbdo_version().major_v >= 3) {
-    // Engine configuration directory (for cbmod).
-    if (!s.engine_config_dir().empty())
-      set_engine_config_dir(s.engine_config_dir());
-
-    // Configuration cache directory (for broker, from php).
-    set_config_cache_dir(s.config_cache_dir());
-
-    // Pollers configuration directory (for Broker).
-    // If not provided in the configuration, use a default directory.
-    if (!s.config_cache_dir().empty() && _pollers_config_dir.empty())
-      set_pollers_config_dir(cache_dir / "pollers-configuration/");
-    else
-      set_pollers_config_dir(s.pollers_config_dir());
-  }
+  if (s.get_bbdo_version().major_v >= 3)
+    _apply_config_dirs(s, cache_dir);
 
   // Apply modules configuration.
   _modules.apply(s.module_list(), s.module_directory(), &s);
@@ -203,11 +190,13 @@ state& state::instance() {
 }
 
 /**
- *  Load singleton.
+ * @brief Load the singleton. Nothing is done if it is already loaded.
+ *
+ * @param st The state to use, a broker_state or a cbmod_state.
  */
-void state::load(common::PeerType peer_type) {
+void state::load(std::unique_ptr<state> st) {
   if (!gl_state)
-    gl_state = new state(peer_type, log_v2::instance().get(log_v2::CONFIG));
+    gl_state = st.release();
 }
 
 /**
@@ -355,184 +344,12 @@ std::vector<state::peer> state::connected_peers() const {
 }
 
 /**
- * @brief Get the Engine configuration directory.
- *
- * @return The Engine configuration directory.
- */
-const std::filesystem::path& state::engine_config_dir() const noexcept {
-  return _engine_config_dir;
-}
-
-/**
- * @brief Set the Engine configuration directory.
- *
- * @param engine_conf_dir The Engine configuration directory.
- */
-void state::set_engine_config_dir(const std::filesystem::path& dir) {
-  _engine_config_dir = dir;
-}
-
-/**
- * @brief Get the configuration cache directory used by php to write
- * pollers' configurations.
- *
- * @return The configuration cache directory.
- */
-const std::filesystem::path& state::config_cache_dir() const noexcept {
-  return _config_cache_dir;
-}
-
-/**
- * @brief Set the configuration cache directory.
- *
- * @param engine_conf_dir The configuration cache directory.
- */
-void state::set_config_cache_dir(
-    const std::filesystem::path& config_cache_dir) {
-  _config_cache_dir = config_cache_dir;
-}
-
-/**
- * @brief Get the pollers configurations directory.
- *
- * @return The pollers configurations directory.
- */
-const std::filesystem::path& state::pollers_config_dir() const noexcept {
-  return _pollers_config_dir;
-}
-
-/**
- * @brief Set the pollers configurations directory.
- *
- * @param pollers_config_dir The pollers configurations directory.
- */
-void state::set_pollers_config_dir(
-    const std::filesystem::path& pollers_config_dir) {
-  _pollers_config_dir = pollers_config_dir;
-}
-
-/**
  * @brief Get the type of peer this state is defined for.
  *
  * @return A PeerType enum.
  */
 com::centreon::common::PeerType state::peer_type() const {
   return _peer_type;
-}
-
-/**
- * @brief Specify if a broker needs an update. And then set the broker as ready
- * to receive data.
- *
- * @param poller_id The poller id.
- * @param broker_name The poller name.
- * @param peer_type The peer type.
- * @param need_update true if the broker needs an update, false otherwise.
- */
-void state::set_broker_needs_update(uint64_t poller_id,
-                                    const std::string& poller_name,
-                                    const std::string& broker_name,
-                                    common::PeerType peer_type,
-                                    bool need_update) {
-  absl::MutexLock lck(_connected_peers_m);
-  auto found = _connected_peers.find({poller_id, poller_name, broker_name});
-  if (found != _connected_peers.end()) {
-    found->second.needs_update = need_update;
-    found->second.ready = true;
-  } else {
-    auto logger = log_v2::instance().get(log_v2::CORE);
-    logger->warn(
-        "Poller '{}' with id {} and type '{}' not found in connected peers",
-        broker_name, poller_id,
-        common::PeerType_descriptor()->FindValueByNumber(peer_type)->name());
-  }
-}
-
-/**
- * @brief Set all the connected peers as ready to receive data (no extended
- * negociation available).
- */
-void state::set_peers_ready() {
-  absl::MutexLock lck(_connected_peers_m);
-  for (auto& p : _connected_peers)
-    p.second.ready = true;
-}
-
-/**
- * @brief Check if a broker needs an update.
- *
- * @param poller_id The poller id.
- * @param broker_name The poller name.
- * @param peer_type The peer type.
- *
- * @return true if the broker needs an update, false otherwise.
- */
-bool state::broker_needs_update(uint64_t poller_id,
-                                const std::string& poller_name,
-                                const std::string& broker_name) const {
-  auto found = _connected_peers.find({poller_id, poller_name, broker_name});
-  if (found != _connected_peers.end())
-    return found->second.needs_update;
-  else
-    return false;
-}
-
-/**
- * @brief Wait for 20 seconds for all Brokers to be ready and then check if at
- * least one broker needs an update.
- *
- * @return true if at least one broker needs an update, false otherwise.
- */
-bool state::broker_needs_update() const {
-  auto brokers_ready = [this] {
-    for (auto& p : _connected_peers) {
-      if (p.second.peer_type == common::BROKER && !p.second.ready)
-        return false;
-    }
-    return true;
-  };
-
-  absl::MutexLock lck(_connected_peers_m);
-  // Let's wait for at most 20 seconds for all brokers to be ready.
-  _connected_peers_m.AwaitWithTimeout(absl::Condition(&brokers_ready),
-                                      absl::Seconds(20));
-
-  // Now, we can check if they need some updates.
-  for (auto& p : _connected_peers) {
-    if (p.second.peer_type == common::BROKER && p.second.needs_update)
-      return true;
-  }
-  return false;
-}
-
-/**
- * @brief The peer with the given poller_id has its engine configuration version
- * set to the given one.
- *
- * @param poller_id Poller ID concerned by the modification.
- * @param version The version to set.
- */
-void state::set_engine_configuration(uint64_t poller_id,
-                                     const std::string& version) {
-  absl::MutexLock lck(_connected_peers_m);
-  _engine_configuration[poller_id] = version;
-}
-
-/**
- * @brief Get the engine configuration for a poller. On error an empty string is
- * returned.
- *
- * @param poller_id The poller id.
- *
- * @return The engine configuration as a string.
- */
-std::string state::engine_configuration(uint64_t poller_id) const {
-  absl::MutexLock lck(_connected_peers_m);
-  auto found = _engine_configuration.find(poller_id);
-  if (found != _engine_configuration.end())
-    return found->second;
-  else
-    return "";
 }
 
 /**

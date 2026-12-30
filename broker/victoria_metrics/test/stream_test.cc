@@ -30,6 +30,7 @@ using time_point = system_clock::time_point;
 using duration = system_clock::duration;
 
 #include "com/centreon/broker/cache/global_cache.hh"
+#include "com/centreon/broker/config/applier/broker_state.hh"
 #include "com/centreon/broker/config/applier/state.hh"
 #include "com/centreon/broker/file/disk_accessor.hh"
 #include "com/centreon/broker/victoria_metrics/stream.hh"
@@ -46,7 +47,8 @@ extern std::shared_ptr<asio::io_context> g_io_context;
 class victoria_stream_test : public ::testing::Test {
  public:
   static void SetUpTestSuite() {
-    config::applier::state::load(com::centreon::common::BROKER);
+    config::applier::state::load(
+        std::make_unique<config::applier::broker_state>());
     file::disk_accessor::load(1000);
     cache::global_cache::load(g_io_context, "/tmp/test_victoria");
   }

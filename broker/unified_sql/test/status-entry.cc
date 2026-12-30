@@ -21,7 +21,8 @@
 #include <gtest/gtest.h>
 
 #include "bbdo/storage/status.hh"
-#include "broker/core/bbdo/stream.hh"
+#include "broker/core/bbdo/broker_stream.hh"
+#include "com/centreon/broker/config/applier/broker_state.hh"
 #include "com/centreon/broker/config/applier/init.hh"
 #include "com/centreon/broker/io/protocols.hh"
 #include "com/centreon/broker/misc/string.hh"
@@ -68,7 +69,7 @@ class UnifiedSqlEntryTest : public ::testing::Test {
   void SetUp() override {
     io::data::broker_id = 0;
     try {
-      config::applier::init(com::centreon::common::BROKER, 0, "test_broker", 0);
+      config::applier::init<config::applier::broker_state>(0, "test_broker", 0);
     } catch (std::exception const& e) {
       (void)e;
     }
@@ -103,7 +104,7 @@ TEST_F(UnifiedSqlEntryTest, WriteStatus) {
       12345, 123456789123456789, 34567, false, 789789, 2)};
 
   std::shared_ptr<into_memory> memory_stream(std::make_shared<into_memory>());
-  bbdo::stream stm(true);
+  bbdo::broker_stream stm(config::applier::broker_state::instance(), true);
   stm.set_substream(memory_stream);
   stm.set_coarse(false);
   stm.set_negotiate(false);

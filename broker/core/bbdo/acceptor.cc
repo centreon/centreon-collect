@@ -93,7 +93,7 @@ std::shared_ptr<io::stream> acceptor::open() {
     if (u) {
       assert(!_coarse);
       // if _is_output, the stream is an output
-      auto my_bbdo = std::make_unique<bbdo::stream>(
+      auto my_bbdo = config::applier::state::instance().new_bbdo_stream(
           !_is_output, _grpc_serialized, _extensions);
       my_bbdo->set_substream(u);
       my_bbdo->set_coarse(_coarse);

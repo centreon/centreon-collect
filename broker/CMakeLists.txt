@@ -394,7 +394,13 @@ target_link_libraries(
   ctncrypto
   process_stat)
 
-add_library(roker STATIC ${SRC_DIR}/config/applier/init.cc)
+# What is specific to cbd. The equivalent for cbmod is in the cbmod target.
+add_library(roker STATIC
+  ${PROJECT_SOURCE_DIR}/core/bbdo/broker_stream.cc
+  ${SRC_DIR}/config/applier/broker_state.cc
+  ${SRC_DIR}/config/applier/init.cc)
+set_target_properties(roker PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_precompile_headers(roker REUSE_FROM multiplexing)
 target_link_libraries(roker PRIVATE rokerbase crypto ssl pthread dl)
 
 # Standalone binary.

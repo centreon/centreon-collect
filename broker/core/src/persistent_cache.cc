@@ -22,7 +22,7 @@
 
 #include <cerrno>
 
-#include "broker/core/bbdo/stream.hh"
+#include "broker/core/bbdo/basic_stream.hh"
 #include "com/centreon/broker/exceptions/shutdown.hh"
 #include "com/centreon/broker/file/opener.hh"
 #include "common/log_v2/log_v2.hh"
@@ -115,7 +115,7 @@ void persistent_cache::transaction() {
   opnr.set_auto_delete(false);
   opnr.set_max_size(0);
   std::shared_ptr<io::stream> fs(opnr.open());
-  std::shared_ptr<bbdo::stream> bs{std::make_shared<bbdo::stream>(true)};
+  auto bs = std::make_shared<bbdo::basic_stream>(true);
   bs->set_substream(fs);
   bs->set_coarse(true);
   _write_file = std::static_pointer_cast<io::stream>(bs);
@@ -170,7 +170,7 @@ void persistent_cache::_open() {
   std::shared_ptr<io::stream> fs(opnr.open());
 
   // Create BBDO layer.
-  std::shared_ptr<bbdo::stream> bs(new bbdo::stream(true));
+  auto bs = std::make_shared<bbdo::basic_stream>(true);
   bs->set_substream(fs);
   bs->set_coarse(true);
 

@@ -18,6 +18,7 @@
  */
 #include <gtest/gtest.h>
 
+#include "com/centreon/broker/config/applier/broker_state.hh"
 #include "com/centreon/broker/config/applier/state.hh"
 #include "com/centreon/broker/io/events.hh"
 #include "com/centreon/broker/io/protocols.hh"
@@ -35,7 +36,8 @@ class CentreonBrokerEnvironment : public testing::Environment {
  public:
   void SetUp() override {
     com::centreon::broker::config::applier::state::load(
-        com::centreon::common::BROKER);
+        std::make_unique<
+            com::centreon::broker::config::applier::broker_state>());
     com::centreon::broker::io::protocols::load();
     com::centreon::broker::io::events::load();
   }

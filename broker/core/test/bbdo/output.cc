@@ -20,7 +20,8 @@
 #include <arpa/inet.h>
 #include <gtest/gtest.h>
 
-#include "broker/core/bbdo/stream.hh"
+#include "broker/core/bbdo/broker_stream.hh"
+#include "com/centreon/broker/config/applier/broker_state.hh"
 #include "com/centreon/broker/config/applier/init.hh"
 #include "com/centreon/broker/config/applier/modules.hh"
 #include "com/centreon/broker/misc/string.hh"
@@ -72,7 +73,7 @@ class OutputTest : public ::testing::Test {
     _logger = log_v2::instance().get(log_v2::CORE);
     io::data::broker_id = 0;
     try {
-      config::applier::init(com::centreon::common::BROKER, 0, "broker_test", 0);
+      config::applier::init<config::applier::broker_state>(0, "broker_test", 0);
     } catch (std::exception const& e) {
       (void)e;
     }
@@ -102,7 +103,7 @@ TEST_F(OutputTest, WriteService) {
   svc->last_time_ok = timestamp(0x55667788);  // 0x1cbe991a83
 
   std::shared_ptr<into_memory> memory_stream(std::make_shared<into_memory>());
-  bbdo::stream stm(true);
+  bbdo::broker_stream stm(config::applier::broker_state::instance(), true);
   stm.set_substream(memory_stream);
   stm.set_coarse(false);
   stm.set_negotiate(false);
@@ -153,7 +154,7 @@ TEST_F(OutputTest, WriteLongService) {
 
   std::shared_ptr<io::stream> stream;
   std::shared_ptr<into_memory> memory_stream(new into_memory());
-  bbdo::stream stm(true);
+  bbdo::broker_stream stm(config::applier::broker_state::instance(), true);
   stm.set_substream(memory_stream);
   stm.set_coarse(false);
   stm.set_negotiate(false);
@@ -212,7 +213,7 @@ TEST_F(OutputTest, WriteReadService) {
   svc->last_time_ok = timestamp(0x55667788);  // 0x1cbe991a83
 
   std::shared_ptr<into_memory> memory_stream(new into_memory());
-  bbdo::stream stm(true);
+  bbdo::broker_stream stm(config::applier::broker_state::instance(), true);
   stm.set_substream(memory_stream);
   stm.set_coarse(false);
   stm.set_negotiate(false);
@@ -330,7 +331,7 @@ TEST_F(OutputTest, WriteReadBadChksum) {
   svc->last_time_ok = timestamp(0x55667788);  // 0x1cbe991a83
 
   std::shared_ptr<into_memory> memory_stream(std::make_shared<into_memory>());
-  bbdo::stream stm(true);
+  bbdo::broker_stream stm(config::applier::broker_state::instance(), true);
   stm.set_substream(memory_stream);
   stm.set_coarse(false);
   stm.set_negotiate(false);
@@ -370,7 +371,7 @@ TEST_F(OutputTest, ServiceTooShort) {
 
   std::shared_ptr<io::stream> stream;
   std::shared_ptr<into_memory> memory_stream(std::make_shared<into_memory>());
-  bbdo::stream stm(true);
+  bbdo::broker_stream stm(config::applier::broker_state::instance(), true);
   stm.set_substream(memory_stream);
   stm.set_coarse(false);
   stm.set_negotiate(false);
@@ -416,7 +417,7 @@ TEST_F(OutputTest, ServiceTooShortAndAGoodOne) {
 
   std::shared_ptr<io::stream> stream;
   std::shared_ptr<into_memory> memory_stream(std::make_shared<into_memory>());
-  bbdo::stream stm(true);
+  bbdo::broker_stream stm(config::applier::broker_state::instance(), true);
   stm.set_substream(memory_stream);
   stm.set_coarse(false);
   stm.set_negotiate(false);

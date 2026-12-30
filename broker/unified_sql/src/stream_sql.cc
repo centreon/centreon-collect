@@ -21,6 +21,7 @@
 #include <rapidjson/writer.h>
 #include <boost/preprocessor/seq/for_each.hpp>
 #include "bbdo/storage/index_mapping.hh"
+#include "com/centreon/broker/config/applier/broker_state.hh"
 #include "com/centreon/broker/misc/string.hh"
 #include "com/centreon/broker/multiplexing/publisher.hh"
 #include "com/centreon/broker/neb/events.hh"
@@ -1756,16 +1757,17 @@ void stream::_process_pb_instance_configuration(
       "unified_sql: processing Pb instance configuration (poller {})",
       obj.poller_id());
   std::string current_version =
-      config::applier::state::instance().engine_configuration(obj.poller_id());
+      config::applier::broker_state::instance().engine_configuration(
+          obj.poller_id());
   /* The instance configuration message is only interesting with extended
    * negociation. */
   if (!current_version.empty() &&
-      !config::applier::state::instance().config_cache_dir().empty()) {
+      !config::applier::broker_state::instance().config_cache_dir().empty()) {
     std::filesystem::path poller_dir =
-        config::applier::state::instance().pollers_config_dir() /
+        config::applier::broker_state::instance().pollers_config_dir() /
         fmt::to_string(obj.poller_id());
     std::filesystem::path cache_dir =
-        config::applier::state::instance().config_cache_dir() /
+        config::applier::broker_state::instance().config_cache_dir() /
         fmt::to_string(obj.poller_id());
     if (!std::filesystem::exists(cache_dir)) {
       _logger_sql->error(
@@ -1785,7 +1787,7 @@ void stream::_process_pb_instance_configuration(
       _logger_sql->debug(
           "unified_sql: New engine configuration, broker directories updated");
       std::filesystem::path pollers_dir =
-          config::applier::state::instance().pollers_config_dir();
+          config::applier::broker_state::instance().pollers_config_dir();
       if (!std::filesystem::exists(pollers_dir)) {
         _logger_sql->trace(
             "unified_sql: Broker poller directory '{}' does not exist, "
@@ -1803,7 +1805,7 @@ void stream::_process_pb_instance_configuration(
       }
       std::filesystem::copy(cache_dir, poller_dir,
                             std::filesystem::copy_options::recursive);
-      config::applier::state::instance().set_engine_configuration(
+      config::applier::broker_state::instance().set_engine_configuration(
           obj.poller_id(), new_version);
       _logger_sql->info("SQL: Poller {} configuration updated in '{}'",
                         obj.poller_id(), poller_dir.string());
