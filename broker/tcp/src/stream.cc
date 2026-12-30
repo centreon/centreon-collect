@@ -138,14 +138,14 @@ bool stream::read(std::shared_ptr<io::data>& d, time_t deadline) {
   }
 
   if (_connection->is_closed()) {
-    d.reset(new io::raw);
+    d = std::make_shared<io::raw>();
     throw msg_fmt("Connection lost");
   }
 
   bool timeout = false;
-  d.reset(new io::raw(_connection->read(deadline, &timeout)));
-  std::shared_ptr<io::raw> data{std::static_pointer_cast<io::raw>(d)};
-  _logger->trace("TCP Read done : {} bytes", data->get_buffer().size());
+  auto data = std::make_shared<io::raw>(_connection->read(deadline, &timeout));
+  SPDLOG_LOGGER_TRACE(_logger, "TCP Read done : {} bytes", data->size());
+  d = std::move(data);
   return !timeout;
 }
 

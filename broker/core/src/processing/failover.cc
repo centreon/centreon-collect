@@ -626,11 +626,12 @@ void failover::_launch_failover() {
 }
 
 /**
- *  Update status message.
+ *  Update status message. It is called with literals at each turn of the
+ *  failover loop: with a view, no temporary string is built.
  *
  *  @param[in] status New status.
  */
-void failover::_update_status(const std::string& status) {
+void failover::_update_status(std::string_view status) {
   std::lock_guard<std::mutex> lock(_status_m);
   _status = status;
 }
