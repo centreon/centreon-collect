@@ -99,6 +99,9 @@ void stream::_on_timer(const boost::system::error_code& ec) {
     _registry->save(k_save_interval);
   } catch (const std::exception& e) {
     SPDLOG_LOGGER_ERROR(_logger, "stats_exporter: export failed: {}", e.what());
+  } catch (...) {
+    SPDLOG_LOGGER_ERROR(_logger,
+                        "stats_exporter: export failed: unknown exception");
   }
   absl::MutexLock l(_protect);
   _ticking = false;

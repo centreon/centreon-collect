@@ -413,8 +413,8 @@ Gaps: no retry or backoff, no export at shutdown, no metric for skipped exports 
 
 **INV-004 — No exception leaves an asynchronous handler**
 
-- Guarantee: `_on_timer` catches `std::exception`; `_on_exported` only updates counters under `_protect`. An escaping exception would end a pool thread for good (Broker architecture, Known limits).
-- Enforcement mechanism: code only. `_on_timer` does not catch exceptions outside `std::exception` (assumption: none is thrown).
+- Guarantee: `_on_timer` catches every exception; `_on_exported` only updates counters under `_protect`. An escaping exception would end a pool thread for good (Broker architecture, Known limits).
+- Enforcement mechanism: code; test `unknown_exception_keeps_the_timer`.
 
 **INV-005 — No lock of the stream is held across a call that can re-enter it**
 

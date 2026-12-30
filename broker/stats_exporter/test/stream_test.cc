@@ -294,6 +294,41 @@ TEST_F(stats_exporter_stream_test, timer_exports_every_interval) {
   io_context->run_for(std::chrono::milliseconds(100));
 }
 
+namespace {
+/* Throws once something that is not a std::exception. */
+class throwing_source : public fake_source {
+  mutable bool _thrown = false;
+
+ public:
+  size_t pool_size() const override {
+    if (!_thrown) {
+      _thrown = true;
+      throw 42;
+    }
+    return 3;
+  }
+};
+}  // namespace
+
+TEST_F(stats_exporter_stream_test, unknown_exception_keeps_the_timer) {
+  auto conf = std::make_shared<exporter_config>();
+  conf->export_interval = 1;
+  auto timed = std::make_shared<stream>(
+      conf, registry, std::make_shared<throwing_source>(), exporter, io_context,
+      log_v2::instance().get(log_v2::STATS), std::time(nullptr));
+  timed->start();
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  EXPECT_NO_THROW({
+    while (exporter->calls.empty() &&
+           std::chrono::steady_clock::now() < deadline)
+      io_context->run_one_for(std::chrono::milliseconds(100));
+  });
+  EXPECT_EQ(exporter->calls.size(), 1u) << "the tick after the failure exports";
+  timed->stop();
+  io_context->run_for(std::chrono::milliseconds(100));
+}
+
 TEST_F(stats_exporter_stream_test, stop_waits_for_the_export_in_flight) {
   exporter->auto_complete = false;
   exporter->cancel_completes = false;
