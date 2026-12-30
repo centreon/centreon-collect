@@ -605,9 +605,8 @@ jobs:
   # major, including the cloud ones the nightly builds.
   # Nightly: deliver the installer once built, even if other jobs failed; those jobs keep the run red.
   deliver-windows-pulp:
-    # [TO REVERT] e2e: never runs (no promotion, no publication)
+    # [TO REVERT] e2e: runs so the bundle status sees it succeed; its Pulp step below stays off
     if: |
-      false && (
       needs.changes.outputs.trigger_delivery == 'true' &&
       needs.get-environment.outputs.skip_workflow == 'false' &&
       contains(fromJson('["unstable", "testing"]'), needs.get-environment.outputs.stability) &&
@@ -617,7 +616,6 @@ jobs:
       ((needs.get-environment.outputs.is_nightly == 'true' && needs.build-and-test-agent-windows.result == 'success') ||
       (! contains(needs.*.result, 'failure') && ! contains(needs.*.result, 'cancelled'))) &&
       github.repository == 'centreon/centreon-collect'
-      )
 
     needs: [get-environment, changes, build-and-test-agent-windows, robot-test]
     runs-on: centreon-ubuntu-26.04-small
