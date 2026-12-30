@@ -38,25 +38,26 @@ sequenceDiagram
 
 | Step | Code |
 |---|---|
-| Logger, then thread pool | [main.cc:215-217](../../../../broker/core/src/main.cc#L215-L217) |
-| Signal handler armed before anything else | [main.cc:220-224](../../../../broker/core/src/main.cc#L220-L224) |
-| Options `-s/-c/-D/-v/-h` | [main.cc:236-261](../../../../broker/core/src/main.cc#L236-L261), table at [main.cc:83-88](../../../../broker/core/src/main.cc#L83-L88) |
-| Parse config | [main.cc:319-320](../../../../broker/core/src/main.cc#L319-L320) |
-| Apply log conf **before threads** | [main.cc:322-328](../../../../broker/core/src/main.cc#L322-L328) |
-| AES key file for credentials | `reload_engine_context()` [main.cc:95-116](../../../../broker/core/src/main.cc#L95-L116) |
-| Load singletons | [main.cc:337](../../../../broker/core/src/main.cc#L337) → [init.cc:61](../../../../broker/core/src/config/applier/init.cc#L61) |
-| Apply configuration | [main.cc:340](../../../../broker/core/src/main.cc#L340) → [state.cc:65](../../../../broker/core/src/config/applier/state.cc#L65) |
-| gRPC admin/stats server | [main.cc:353-360](../../../../broker/core/src/main.cc#L353-L360) |
-| Idle loop | [main.cc:365-367](../../../../broker/core/src/main.cc#L365-L367) |
+| Logger, then thread pool | [main.cc:222-224](../../../../broker/core/src/main.cc#L222-L224) |
+| Signal handler armed before anything else | [main.cc:227-231](../../../../broker/core/src/main.cc#L227-L231) |
+| Options `-s/-c/-D/-v/-h` | [main.cc:243-268](../../../../broker/core/src/main.cc#L243-L268), table at [main.cc:85-90](../../../../broker/core/src/main.cc#L85-L90) |
+| Parse config | [main.cc:326-327](../../../../broker/core/src/main.cc#L326-L327) |
+| Apply log conf **before threads** | [main.cc:329-335](../../../../broker/core/src/main.cc#L329-L335) |
+| AES key file for credentials | `reload_engine_context()` [main.cc:97-118](../../../../broker/core/src/main.cc#L97-L118) |
+| Load singletons | [main.cc:344](../../../../broker/core/src/main.cc#L344) → [init.hh:41-48](../../../../broker/core/inc/com/centreon/broker/config/applier/init.hh#L41-L48) |
+| Apply configuration | [main.cc:347](../../../../broker/core/src/main.cc#L347) → [state.cc:66](../../../../broker/core/src/config/applier/state.cc#L66) |
+| gRPC admin/stats server | [main.cc:360-367](../../../../broker/core/src/main.cc#L360-L367) |
+| Idle loop | [main.cc:372-374](../../../../broker/core/src/main.cc#L372-L374) |
 
 ## What `applier::init()` actually loads
 
-[init.cc:61-85](../../../../broker/core/src/config/applier/init.cc#L61-L85) — order matters, each singleton is a
+[init.hh:41-48](../../../../broker/core/inc/com/centreon/broker/config/applier/init.hh#L41-L48), then
+[init.cc:58-77](../../../../broker/core/src/config/applier/init.cc#L58-L77) — order matters, each singleton is a
 dependency of the next:
 
 ```mermaid
 flowchart LR
-    A["pool::set_pool_size(n)"] --> B["applier::state::load(peer_type)"]
+    A["pool::set_pool_size(n)"] --> B["applier::state::load(broker_state)"]
     B --> C["mysql_manager::load()"]
     C --> D["file::disk_accessor::load(<br/>event_queues_total_size)"]
     D --> E["io::protocols::load()"]
@@ -72,25 +73,25 @@ flowchart LR
 
 ## What `applier::state::apply()` does
 
-[state.cc:65-173](../../../../broker/core/src/config/applier/state.cc#L65-L173), in order:
+[state.cc:66-162](../../../../broker/core/src/config/applier/state.cc#L66-L162), in order:
 
 1. **BBDO 3 sanity check** — refuses `80-sql.so` / `20-storage.so`, `unified_sql` is mandatory
-   ([state.cc:69-83](../../../../broker/core/src/config/applier/state.cc#L69-L83)).
+   ([state.cc:70-84](../../../../broker/core/src/config/applier/state.cc#L70-L84)).
 2. **Name validation** — `poller_id`, `poller_name`, `broker_name`, every endpoint name
-   ([state.cc:85-106](../../../../broker/core/src/config/applier/state.cc#L85-L106)).
+   ([state.cc:86-107](../../../../broker/core/src/config/applier/state.cc#L86-L107)).
 3. **Identity** — `io::data::broker_id`, poller id/name, bbdo version, pool size, cache dir
-   ([state.cc:108-144](../../../../broker/core/src/config/applier/state.cc#L108-L144)).
+   ([state.cc:109-133](../../../../broker/core/src/config/applier/state.cc#L109-L133)).
 4. **Modules** — `_modules.apply(module_list, module_directory, &s)`
-   ([state.cc:147](../../../../broker/core/src/config/applier/state.cc#L147)); each `.so` is `dlopen`ed with
+   ([state.cc:136](../../../../broker/core/src/config/applier/state.cc#L136)); each `.so` is `dlopen`ed with
    `RTLD_LAZY | RTLD_GLOBAL` ([modules.cc:168](../../../../broker/core/src/config/applier/modules.cc#L168)) and its
    `broker_module_init()` registers itself into `io::protocols` and `io::events`.
 5. **Queue limit** — `muxer::event_queue_max_size(conf)`
-   ([state.cc:162-163](../../../../broker/core/src/config/applier/state.cc#L162-L163)).
+   ([state.cc:151-152](../../../../broker/core/src/config/applier/state.cc#L151-L152)).
 6. **Endpoints** — `endpoint::instance().apply(...)`
-   ([state.cc:168](../../../../broker/core/src/config/applier/state.cc#L168)) — see
+   ([state.cc:157](../../../../broker/core/src/config/applier/state.cc#L157)) — see
    [layer 2](02-configuration-and-endpoints.md).
 7. **Start multiplexing** — `engine::start()` if `run_mux`
-   ([state.cc:171-172](../../../../broker/core/src/config/applier/state.cc#L171-L172)).
+   ([state.cc:160-161](../../../../broker/core/src/config/applier/state.cc#L160-L161)).
 
 `engine::start()` ([engine.cc:163-206](../../../../broker/core/multiplexing/src/engine.cc#L163-L206)) is where the
 **cache file written at the previous shutdown is replayed**: events are read back from
@@ -98,7 +99,7 @@ flowchart LR
 
 ## Reload (`SIGHUP`)
 
-[main.cc:135-182](../../../../broker/core/src/main.cc#L135-L182). Not a restart — a re-apply, with rollback:
+[main.cc:137-184](../../../../broker/core/src/main.cc#L137-L184). Not a restart — a re-apply, with rollback:
 
 ```mermaid
 flowchart TB
@@ -111,15 +112,15 @@ flowchart TB
     R --> W
 ```
 
-Note the handler re-arms itself at [main.cc:188-192](../../../../broker/core/src/main.cc#L188-L192) — but only for
-`SIGHUP`. `SIGTERM` returns early at [main.cc:130-134](../../../../broker/core/src/main.cc#L130-L134) without
+Note the handler re-arms itself at [main.cc:190-194](../../../../broker/core/src/main.cc#L190-L194) — but only for
+`SIGHUP`. `SIGTERM` returns early at [main.cc:132-136](../../../../broker/core/src/main.cc#L132-L136) without
 re-arming, so a second `SIGTERM` gets the default disposition.
 
 ## Shutdown
 
 `SIGTERM` sets `gl_term`; the main loop exits and calls `applier::deinit()`
-([main.cc:373](../../../../broker/core/src/main.cc#L373)). Teardown order is the reverse of init
-([init.cc:90-106](../../../../broker/core/src/config/applier/init.cc#L90-L106)):
+([main.cc:380](../../../../broker/core/src/main.cc#L380)). Teardown order is the reverse of init
+([init.cc:82-98](../../../../broker/core/src/config/applier/init.cc#L82-L98)):
 
 ```mermaid
 flowchart LR
@@ -129,7 +130,7 @@ flowchart LR
     D --> E["io::events / io::protocols::unload()"]
     E --> F["mysql_manager::unload()"]
     F --> G["disk_accessor::unload()"]
-    G --> H["global_cache::unload()<br/>main.cc:387"]
+    G --> H["global_cache::unload()<br/>main.cc:394"]
 ```
 
 Endpoints are stopped **feeders first**, waiting up to 5 s per feeder for pending events to be

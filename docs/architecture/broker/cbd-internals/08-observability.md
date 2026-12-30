@@ -39,7 +39,7 @@ component ([center.cc](../../../../broker/core/src/stats/center.cc)).
 | processing threads | `get_processing_stats()` | [center.cc:218](../../../../broker/core/src/stats/center.cc#L218) |
 
 Muxer stats are refreshed at most once per second, under the lock the muxer already holds
-(`_update_stats()` [muxer.cc:721-731](../../../../broker/core/multiplexing/src/muxer.cc#L721-L731)) — cheap enough
+(`_update_stats()` [muxer.cc:725-735](../../../../broker/core/multiplexing/src/muxer.cc#L725-L735)) — cheap enough
 to be called from the hot path.
 
 Endpoint-level stats come from a different mechanism: `stat_visitable::stats()` walks each
@@ -51,7 +51,7 @@ what a stream exposes.
 ## The gRPC API
 
 Started unconditionally in `main()` on `listen_address:51000 + broker_id` (or `grpc.rpc_port`)
-([main.cc:345-360](../../../../broker/core/src/main.cc#L345-L360)), implemented by
+([main.cc:352-367](../../../../broker/core/src/main.cc#L352-L367)), implemented by
 [`brokerrpc`](../../../../broker/core/src/brokerrpc.cc#L35) + [`broker_impl`](../../../../broker/core/src/broker_impl.cc).
 Service definition: [`core/src/broker.proto`](../../../../broker/core/src/broker.proto#L10).
 
@@ -108,9 +108,9 @@ subsystem: `core`, `config`, `sql`, `processing`, `perfdata`, `bbdo`, `tcp`, `tl
 Two things to know:
 
 1. **The log configuration is applied before any thread starts**
-   ([main.cc:322-328](../../../../broker/core/src/main.cc#L322-L328)); on `SIGHUP` only *atomic* changes are
-   allowed ([main.cc:143-144](../../../../broker/core/src/main.cc#L143-L144)), and `failover::_run()` asserts on
-   `not_threadsafe_configuration()` ([failover.cc:308](../../../../broker/core/src/processing/failover.cc#L308)).
+   ([main.cc:329-335](../../../../broker/core/src/main.cc#L329-L335)); on `SIGHUP` only *atomic* changes are
+   allowed ([main.cc:145-146](../../../../broker/core/src/main.cc#L145-L146)), and `failover::_run()` asserts on
+   `not_threadsafe_configuration()` ([failover.cc:310](../../../../broker/core/src/processing/failover.cc#L310)).
 2. **Levels are changeable at runtime** with `SetLogLevel`
    ([broker_impl.cc:351](../../../../broker/core/src/broker_impl.cc#L351)) — no restart needed to get `trace` on a
    single subsystem.
@@ -120,8 +120,8 @@ The most useful trace lines when following one event through the pipeline:
 | Logger | Message | Emitted at |
 |---|---|---|
 | `processing` | `feeder '<name>': sending 1 event <type> from stream to muxer` | [feeder.cc:342-348](../../../../broker/core/src/processing/feeder.cc#L342-L348) |
-| `core` | `muxer <ptr>:publish on muxer '<name>': N events` | [muxer.cc:350](../../../../broker/core/multiplexing/src/muxer.cc#L350) |
-| `core` | `engine::_send_to_subscribers send N events to M muxers` | [engine.cc:403-405](../../../../broker/core/multiplexing/src/engine.cc#L403-L405) |
-| `core` | `multiplexing: acknowledging N events from <name>` | [muxer.cc:229-237](../../../../broker/core/multiplexing/src/muxer.cc#L229-L237) |
+| `core` | `muxer <ptr>:publish on muxer '<name>': N events` | [muxer.cc:354](../../../../broker/core/multiplexing/src/muxer.cc#L354) |
+| `core` | `engine::_send_to_subscribers send N events to M muxers` | [engine.cc:408-410](../../../../broker/core/multiplexing/src/engine.cc#L408-L410) |
+| `core` | `multiplexing: acknowledging N events from <name>` | [muxer.cc:233-241](../../../../broker/core/multiplexing/src/muxer.cc#L233-L241) |
 | `sql` | `unified sql: write event category:C, element:E` | [unified_sql/src/stream.cc:715-717](../../../../broker/unified_sql/src/stream.cc#L715-L717) |
-| `bbdo` | `BBDO: serialized event of type X to N bytes` | [bbdo/stream.cc:1614-1616](../../../../broker/core/bbdo/stream.cc#L1614-L1616) |
+| `bbdo` | `BBDO: serialized event of type X to N bytes` | [bbdo/basic_stream.cc:1167-1169](../../../../broker/core/bbdo/basic_stream.cc#L1167-L1169) |

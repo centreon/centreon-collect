@@ -29,21 +29,21 @@ key. Notable keys:
 
 | Key | Effect | Code |
 |---|---|---|
-| `broker_id`, `broker_name`, `poller_id`, `poller_name` | identity, validated later by the state applier | [parser.cc:188-191](../../../../broker/core/src/config/parser.cc#L188-L191) |
-| `bbdo_version` | `"3.0.1"` → major/minor/patch triplet | [parser.cc:215-233](../../../../broker/core/src/config/parser.cc#L215-L233) |
-| `grpc.rpc_port`, `grpc.listen_address` | the admin/stats gRPC server | [parser.cc:192-214](../../../../broker/core/src/config/parser.cc#L192-L214) |
-| `event_queue_max_size` | per-muxer in-memory limit | [parser.cc:305](../../../../broker/core/src/config/parser.cc#L305) |
-| `event_queues_total_size` | global disk budget for retention (`disk_accessor`) | [parser.cc:308-311](../../../../broker/core/src/config/parser.cc#L308-L311) |
-| `output` | one `config::endpoint(io_type::output)` per entry | [parser.cc:312-344](../../../../broker/core/src/config/parser.cc#L312-L344) |
-| `input` | one `config::endpoint(io_type::input)` per entry | [parser.cc:345-377](../../../../broker/core/src/config/parser.cc#L345-L377) |
-| `log` | loggers, levels, flush period | [parser.cc:378](../../../../broker/core/src/config/parser.cc#L378) |
+| `broker_id`, `broker_name`, `poller_id`, `poller_name` | identity, validated later by the state applier | [parser.cc:187-190](../../../../broker/core/src/config/parser.cc#L187-L190) |
+| `bbdo_version` | `"3.0.1"` → major/minor/patch triplet | [parser.cc:214-232](../../../../broker/core/src/config/parser.cc#L214-L232) |
+| `grpc.rpc_port`, `grpc.listen_address` | the admin/stats gRPC server | [parser.cc:191-213](../../../../broker/core/src/config/parser.cc#L191-L213) |
+| `event_queue_max_size` | per-muxer in-memory limit | [parser.cc:303](../../../../broker/core/src/config/parser.cc#L303) |
+| `event_queues_total_size` | global disk budget for retention (`disk_accessor`) | [parser.cc:306-309](../../../../broker/core/src/config/parser.cc#L306-L309) |
+| `output` | one `config::endpoint(io_type::output)` per entry | [parser.cc:310-342](../../../../broker/core/src/config/parser.cc#L310-L342) |
+| `input` | one `config::endpoint(io_type::input)` per entry | [parser.cc:343-375](../../../../broker/core/src/config/parser.cc#L343-L375) |
+| `log` | loggers, levels, flush period | [parser.cc:376](../../../../broker/core/src/config/parser.cc#L376) |
 
 Filter defaults differ by direction, and this is the anti-ping-pong rule:
 
 - an **output** starts with `read_filters = {all}` **and** `write_filters = {all}`
-  ([parser.cc:316-318](../../../../broker/core/src/config/parser.cc#L316-L318));
+  ([parser.cc:314-316](../../../../broker/core/src/config/parser.cc#L314-L316));
 - an **input** starts with `read_filters = {all}` only — no write filters
-  ([parser.cc:349-352](../../../../broker/core/src/config/parser.cc#L349-L352)), so events are not sent back out
+  ([parser.cc:347-350](../../../../broker/core/src/config/parser.cc#L347-L350)), so events are not sent back out
   the way they came in.
 
 `_parse_endpoint()` ([parser.cc:578](../../../../broker/core/src/config/parser.cc#L578)) fills the remaining

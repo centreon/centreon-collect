@@ -9,7 +9,7 @@ An output is just an `io::stream` at the end of a `failover`. It must honour one
 > That number becomes `muxer::ack_events(n)` and is what releases memory and retention.
 
 Returning 0 is legal and means "not committed yet" — the failover will call `flush()` later
-([failover.cc:433-447](../../../../broker/core/src/processing/failover.cc#L433-L447)).
+([failover.cc:434-448](../../../../broker/core/src/processing/failover.cc#L434-L448)).
 
 ---
 
@@ -41,7 +41,7 @@ even reaches the queue.
 ### One event, end to end
 
 Taking `pb_service_status`
-([stream_sql.cc:4570](../../../../broker/unified_sql/src/stream_sql.cc#L4570)):
+([stream_sql.cc:4572](../../../../broker/unified_sql/src/stream_sql.cc#L4572)):
 
 ```mermaid
 %%{init: {"sequence": {"useMaxWidth": false, "actorFontSize": 15, "messageFontSize": 14, "noteFontSize": 13}}}%%
@@ -55,26 +55,26 @@ sequenceDiagram
     participant db as MariaDB
 
     fo->>us: write(pb_service_status)
-    us->>us: _host_instance_known(host_id)?<br/>drop if unknown poller — stream_sql.cc:4584
+    us->>us: _host_instance_known(host_id)?<br/>drop if unknown poller — stream_sql.cc:4586
     us->>us: conn = choose_connection_by_instance(<br/>_cache_host_instance[host_id])
-    us->>bb: bind row (state, output, perfdata, …)<br/>stream_sql.cc:4608-4644
+    us->>bb: bind row (state, output, perfdata, …)<br/>stream_sql.cc:4610-4646
     tm->>us: _check_queues() every 5s
-    us->>my: run_statement(*_sscr_update, conn) when bind is ready<br/>stream_storage.cc:830-838
+    us->>my: run_statement(*_sscr_update, conn) when bind is ready<br/>stream_storage.cc:852-860
     my->>db: bulk INSERT .. ON DUPLICATE KEY UPDATE
     us->>us: write(): now >= _next_loop_timeout (10s)<br/>or _count >= _max_pending_queries → _finish_actions()
     us-->>fo: return _ack
 ```
 
 - **unknown host → event dropped**, with a warning
-  ([stream_sql.cc:4584-4590](../../../../broker/unified_sql/src/stream_sql.cc#L4584-L4590)). This is the usual
+  ([stream_sql.cc:4586-4592](../../../../broker/unified_sql/src/stream_sql.cc#L4586-L4592)). This is the usual
   reason "the poller sends but nothing appears in the DB".
 - **connection sharding is `instance_id % connections_count()`**
   ([mysql.cc:371-373](../../../../broker/core/sql/src/mysql.cc#L371-L373)) — per-poller ordering is preserved
   because a poller's events always land on the same connection.
 - **stale results are skipped**: a passive check, a `next_check` newer than `now - 5 min`, or an
-  initial state ([stream_sql.cc:4592-4594](../../../../broker/unified_sql/src/stream_sql.cc#L4592-L4594)).
+  initial state ([stream_sql.cc:4594-4596](../../../../broker/unified_sql/src/stream_sql.cc#L4594-L4596)).
 - **two independent flush triggers**: the 5 s `_queues_timer`
-  ([stream_storage.cc:988-994](../../../../broker/unified_sql/src/stream_storage.cc#L988-L994)) which sends *ready*
+  ([stream_storage.cc:1010-1016](../../../../broker/unified_sql/src/stream_storage.cc#L1010-L1016)) which sends *ready*
   bulk binds, and the counter/timeout in `write()`
   ([stream.cc:762-767](../../../../broker/unified_sql/src/stream.cc#L762-L767)) which **commits**.
 
@@ -98,14 +98,14 @@ in the muxer queue — and past `event_queue_max_size`, on disk.
 ### The second hop: perfdata → RRD
 
 `unified_sql` does not only write; it **republishes**. While processing a service status with
-perfdata ([stream_storage.cc:72](../../../../broker/unified_sql/src/stream_storage.cc#L72)):
+perfdata ([stream_storage.cc:69](../../../../broker/unified_sql/src/stream_storage.cc#L69)):
 
 - a `storage::pb_status` per index
-  ([stream_storage.cc:116-125](../../../../broker/unified_sql/src/stream_storage.cc#L116-L125));
+  ([stream_storage.cc:138-147](../../../../broker/unified_sql/src/stream_storage.cc#L138-L147));
 - a `storage::pb_metric` per metric, batched and published in one call
-  ([stream_storage.cc:336-366](../../../../broker/unified_sql/src/stream_storage.cc#L336-L366));
+  ([stream_storage.cc:358-388](../../../../broker/unified_sql/src/stream_storage.cc#L358-L388));
 - rows appended to the `data_bin` multi-insert
-  ([stream_storage.cc:325-330](../../../../broker/unified_sql/src/stream_storage.cc#L325-L330)).
+  ([stream_storage.cc:340-352](../../../../broker/unified_sql/src/stream_storage.cc#L340-L352)).
 
 They go back into the engine through `multiplexing::publisher()`, where the **RRD muxer** picks them
 up. That is why RRD graphs stop updating when `unified_sql` is stuck: the RRD output is downstream
@@ -120,7 +120,7 @@ flowchart LR
 ```
 
 A metric belonging to a locked index is deliberately **not** republished
-([stream_storage.cc:357-362](../../../../broker/unified_sql/src/stream_storage.cc#L357-L362)) — that is how a
+([stream_storage.cc:379-384](../../../../broker/unified_sql/src/stream_storage.cc#L379-L384)) — that is how a
 rebuild in progress avoids concurrent writes to the same `.rrd`.
 
 ## The MySQL layer
@@ -133,7 +133,7 @@ flowchart LR
     S["unified_sql::stream"] -->|"run_statement(stmt, conn)"| M["mysql facade<br/>mysql.cc"]
     M -->|"choose_connection_by_instance()<br/>or choose_best_connection()"| C1["mysql_connection #0<br/>_tasks_list"]
     M --> C2["mysql_connection #1<br/>_tasks_list"]
-    C1 --> T1["thread _run()<br/>mysql_connection.cc:857"]
+    C1 --> T1["thread _run()<br/>mysql_connection.cc:918"]
     C2 --> T2["thread _run()"]
     T1 --> DB[("MariaDB")]
     T2 --> DB
@@ -141,11 +141,11 @@ flowchart LR
 
 | Element | Line |
 |---|---|
-| task pushed to a connection | [mysql_connection.cc:1203](../../../../broker/core/sql/src/mysql_connection.cc#L1203) |
-| worker thread creation | [mysql_connection.cc:1172](../../../../broker/core/sql/src/mysql_connection.cc#L1172) |
-| worker loop, swaps `_tasks_list` out under lock | [mysql_connection.cc:932-943](../../../../broker/core/sql/src/mysql_connection.cc#L932-L943) |
-| reconnect loop with 10 s backoff | [mysql_connection.cc:945-962](../../../../broker/core/sql/src/mysql_connection.cc#L945-L962) |
-| connect + SSL options | [mysql_connection.cc:869-910](../../../../broker/core/sql/src/mysql_connection.cc#L869-L910) |
+| task pushed to a connection | [mysql_connection.cc:1279](../../../../broker/core/sql/src/mysql_connection.cc#L1279) |
+| worker thread creation | [mysql_connection.cc:1247](../../../../broker/core/sql/src/mysql_connection.cc#L1247) |
+| worker loop, swaps `_tasks_list` out under lock | [mysql_connection.cc:1007-1018](../../../../broker/core/sql/src/mysql_connection.cc#L1007-L1018) |
+| reconnect loop with 10 s backoff | [mysql_connection.cc:1020-1037](../../../../broker/core/sql/src/mysql_connection.cc#L1020-L1037) |
+| connect + SSL options | [mysql_connection.cc:930-985](../../../../broker/core/sql/src/mysql_connection.cc#L930-L985) |
 | explicit `commit()` | [mysql.cc:72](../../../../broker/core/sql/src/mysql.cc#L72) |
 | load balancing by pending count | `choose_best_connection()` [mysql.cc:316](../../../../broker/core/sql/src/mysql.cc#L316) |
 
@@ -184,11 +184,11 @@ Two streams from the same module:
 | `monitoring_stream` | [bam/src/monitoring_stream.cc](../../../../broker/bam/src/monitoring_stream.cc) | computes BA/KPI states in real time |
 | `reporting_stream` | [bam/src/reporting_stream.cc](../../../../broker/bam/src/reporting_stream.cc) | writes BA/KPI events to the reporting DB |
 
-`monitoring_stream::write()` ([monitoring_stream.cc:383](../../../../broker/bam/src/monitoring_stream.cc#L383))
+`monitoring_stream::write()` ([monitoring_stream.cc:422](../../../../broker/bam/src/monitoring_stream.cc#L422))
 feeds service/host statuses, acks and downtimes into `_applier.book_service().update(...)`
-([:417-507](../../../../broker/bam/src/monitoring_stream.cc#L417-L507)), which recomputes the impacted BAs and
+([:459-537](../../../../broker/bam/src/monitoring_stream.cc#L459-L537)), which recomputes the impacted BAs and
 emits `pb_ba_status` / `KpiStatus` events through an `event_cache_visitor` before they are published.
 
-`update()` ([monitoring_stream.cc:341-349](../../../../broker/bam/src/monitoring_stream.cc#L341-L349)) is called by
+`update()` ([monitoring_stream.cc:350-385](../../../../broker/bam/src/monitoring_stream.cc#L350-L385)) is called by
 the failover on a config change: it re-reads the BAM configuration from the DB, re-applies it, and
 rebuilds — which is why a BAM reload does not need a `cbd` restart.

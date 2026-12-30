@@ -74,12 +74,12 @@ number of dedicated threads.
 
 | Thread | Count | Created at | Job |
 |---|---|---|---|
-| main | 1 | — | `sleep(1)` loop until `gl_term` ([main.cc:365](../../../../broker/core/src/main.cc#L365)) |
-| asio pool | `pool_size` | [`pool::load()`](../../../../broker/core/src/main.cc#L217) | feeder read timers, muxer fan-out, gRPC, TCP I/O |
+| main | 1 | — | `sleep(1)` loop until `gl_term` ([main.cc:372](../../../../broker/core/src/main.cc#L372)) |
+| asio pool | `pool_size` | [`pool::load()`](../../../../broker/core/src/main.cc#L224) | feeder read timers, muxer fan-out, gRPC, TCP I/O |
 | `proc_acceptor` | 1 per acceptor endpoint | [acceptor.cc:188](../../../../broker/core/src/processing/acceptor.cc#L188) | blocking `accept()` loop |
-| failover | 1 per output endpoint | [failover.cc:649](../../../../broker/core/src/processing/failover.cc#L649) | read muxer → write stream, reconnect |
-| `mysql_connection` | `connections_count` | [mysql_connection.cc:1172](../../../../broker/core/sql/src/mysql_connection.cc#L1172) | executes SQL tasks asynchronously |
-| gRPC server | grpc-managed | [main.cc:355](../../../../broker/core/src/main.cc#L355) | `brokerrpc` stats/admin API |
+| failover | 1 per output endpoint | [failover.cc:650](../../../../broker/core/src/processing/failover.cc#L650) | read muxer → write stream, reconnect |
+| `mysql_connection` | `connections_count` | [mysql_connection.cc:1247](../../../../broker/core/sql/src/mysql_connection.cc#L1247) | executes SQL tasks asynchronously |
+| gRPC server | grpc-managed | [main.cc:362](../../../../broker/core/src/main.cc#L362) | `brokerrpc` stats/admin API |
 
 ## Five invariants worth remembering
 
@@ -91,8 +91,8 @@ number of dedicated threads.
    [muxer.hh:38-48](../../../../broker/core/multiplexing/inc/com/centreon/broker/multiplexing/muxer.hh#L38-L48).
 3. **Nothing is dropped before it is acknowledged.** An event leaves a muxer queue only when the
    destination returns a positive count from `write()`/`flush()`, which lands in
-   `muxer::ack_events()` ([muxer.cc:227](../../../../broker/core/multiplexing/src/muxer.cc#L227)).
+   `muxer::ack_events()` ([muxer.cc:231](../../../../broker/core/multiplexing/src/muxer.cc#L231)).
 4. **Overflow goes to disk, not to `/dev/null`.** Past `event_queue_max_size`, `muxer::publish()`
-   spills to a retention file ([muxer.cc:402-410](../../../../broker/core/multiplexing/src/muxer.cc#L402-L410)).
+   spills to a retention file ([muxer.cc:406-414](../../../../broker/core/multiplexing/src/muxer.cc#L406-L414)).
 5. **Every wire is an OSI stack.** Endpoints are built bottom-up from the `io::protocols`
    registry, layer 1→7 ([endpoint.cc:473-541](../../../../broker/core/src/config/applier/endpoint.cc#L473-L541)).

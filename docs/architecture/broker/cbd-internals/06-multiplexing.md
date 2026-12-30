@@ -66,20 +66,20 @@ queued while `not_started`, sent while `running`, written to the persistent cach
 
 ### Fan-out
 
-`_send_to_subscribers()` ([engine.cc:378-450](../../../../broker/core/multiplexing/src/engine.cc#L378-L450)):
+`_send_to_subscribers()` ([engine.cc:378-468](../../../../broker/core/multiplexing/src/engine.cc#L378-L468)):
 
 1. a `compare_exchange_strong` on `_sending_to_subscribers` makes it **single-flight** — a second
    caller returns immediately ([engine.cc:380-383](../../../../broker/core/multiplexing/src/engine.cc#L380-L383));
 2. `_kiew` is swapped out under the lock, so producers keep publishing during the send
-   ([engine.cc:407-408](../../../../broker/core/multiplexing/src/engine.cc#L407-L408));
+   ([engine.cc:412-413](../../../../broker/core/multiplexing/src/engine.cc#L412-L413));
 3. **`global_cache` is fed first** — outputs may need it
-   ([engine.cc:410-416](../../../../broker/core/multiplexing/src/engine.cc#L410-L416));
+   ([engine.cc:415-421](../../../../broker/core/multiplexing/src/engine.cc#L415-L421));
 4. the first muxer is served on the calling thread, all the others via `asio::post`
-   ([engine.cc:429-448](../../../../broker/core/multiplexing/src/engine.cc#L429-L448)); exceptions inside a posted
+   ([engine.cc:434-453](../../../../broker/core/multiplexing/src/engine.cc#L434-L453)); exceptions inside a posted
    lambda are caught so a pool thread cannot die
-   ([engine.cc:437-445](../../../../broker/core/multiplexing/src/engine.cc#L437-L445));
+   ([engine.cc:442-450](../../../../broker/core/multiplexing/src/engine.cc#L442-L450));
 5. a shared `callback_caller` fires when the last muxer is done and resets the single-flight flag
-   ([engine.cc:418-422](../../../../broker/core/multiplexing/src/engine.cc#L418-L422)).
+   ([engine.cc:423-427](../../../../broker/core/multiplexing/src/engine.cc#L423-L427)).
 
 The same batch (`shared_ptr<deque>`) is handed to every muxer — events are shared, not copied.
 
@@ -100,9 +100,9 @@ Read the class doc first:
 
 | Method | Called by | Effect |
 |---|---|---|
-| `write()` [muxer.cc:574](../../../../broker/core/multiplexing/src/muxer.cc#L574) / [:599](../../../../broker/core/multiplexing/src/muxer.cc#L599) | feeder / failover | applies `_read_filter`, then `engine::publish()` — **does not enqueue** |
-| `publish()` [muxer.cc:349](../../../../broker/core/multiplexing/src/muxer.cc#L349) | engine only | applies `_write_filter`, enqueues or spills to disk |
-| `read()` [muxer.cc:450](../../../../broker/core/multiplexing/src/muxer.cc#L450) | failover | returns `*_pos`, advances the cursor |
+| `write()` [muxer.cc:578](../../../../broker/core/multiplexing/src/muxer.cc#L578) / [:603](../../../../broker/core/multiplexing/src/muxer.cc#L603) | feeder / failover | applies `_read_filter`, then `engine::publish()` — **does not enqueue** |
+| `publish()` [muxer.cc:353](../../../../broker/core/multiplexing/src/muxer.cc#L353) | engine only | applies `_write_filter`, enqueues or spills to disk |
+| `read()` [muxer.cc:454](../../../../broker/core/multiplexing/src/muxer.cc#L454) | failover | returns `*_pos`, advances the cursor |
 
 That asymmetry is the whole trick: **input muxers push up to the engine, output muxers buffer down
 to their stream.**
@@ -125,25 +125,25 @@ flowchart LR
     NACK["nack_events() → _pos = begin()<br/>re-send e1..e5"] -.-> A
 ```
 
-- `_push_to_queue()` ([muxer.cc:703](../../../../broker/core/multiplexing/src/muxer.cc#L703)) appends and, if the
+- `_push_to_queue()` ([muxer.cc:707](../../../../broker/core/multiplexing/src/muxer.cc#L707)) appends and, if the
   cursor had reached the end, points it at the new event and signals `_no_event_cv`.
-- `ack_events(n)` ([muxer.cc:227](../../../../broker/core/multiplexing/src/muxer.cc#L227)) pops `n` events from the
+- `ack_events(n)` ([muxer.cc:231](../../../../broker/core/multiplexing/src/muxer.cc#L231)) pops `n` events from the
   front, **refuses to cross `_pos`** (logs *"attempt to acknowledge more events than available"*),
   then refills memory from the retention file up to `event_queue_max_size`.
-- `nack_events()` ([muxer.cc:527](../../../../broker/core/multiplexing/src/muxer.cc#L527)) rewinds `_pos` to the
+- `nack_events()` ([muxer.cc:531](../../../../broker/core/multiplexing/src/muxer.cc#L531)) rewinds `_pos` to the
   head — used by `failover` on every reconnection.
 - `read()` blocks on `_no_event_cv` only when `deadline == -1`; with `deadline == 0` it returns
-  immediately ([muxer.cc:456-472](../../../../broker/core/multiplexing/src/muxer.cc#L456-L472)), which is what the
+  immediately ([muxer.cc:460-476](../../../../broker/core/multiplexing/src/muxer.cc#L460-L476)), which is what the
   failover loop uses.
 
 ### Push mode (feeders)
 
 Instead of polling, a feeder registers itself with `set_action_on_new_data()`
-([muxer.cc:786](../../../../broker/core/multiplexing/src/muxer.cc#L786)). `publish()` then calls
-`_execute_reader_if_needed()` ([muxer.cc:310-342](../../../../broker/core/multiplexing/src/muxer.cc#L310-L342)),
+([muxer.cc:790](../../../../broker/core/multiplexing/src/muxer.cc#L790)). `publish()` then calls
+`_execute_reader_if_needed()` ([muxer.cc:314-346](../../../../broker/core/multiplexing/src/muxer.cc#L314-L346)),
 which posts a task on the asio pool that reads everything available, calls `on_events()`, and
 acknowledges what was written. If the handler cannot write everything, the muxer **unregisters the
-handler** ([muxer.cc:331-337](../../../../broker/core/multiplexing/src/muxer.cc#L331-L337)) rather than looping.
+handler** ([muxer.cc:335-341](../../../../broker/core/multiplexing/src/muxer.cc#L335-L341)) rather than looping.
 
 ### Retention
 
@@ -151,8 +151,8 @@ Two different files, both under `cache_dir`:
 
 | File | Name | Written when |
 |---|---|---|
-| queue file | `<cache_dir>.queue.<muxer name>` ([muxer.cc:692](../../../../broker/core/multiplexing/src/muxer.cc#L692)) | the in-memory queue is full ([muxer.cc:402-410](../../../../broker/core/multiplexing/src/muxer.cc#L402-L410)) |
-| memory file | `<cache_dir>.memory.<muxer name>` ([muxer.cc:679](../../../../broker/core/multiplexing/src/muxer.cc#L679)) | at destruction, if `persistent` ([muxer.cc:628-642](../../../../broker/core/multiplexing/src/muxer.cc#L628-L642)) |
+| queue file | `<cache_dir>.queue.<muxer name>` ([muxer.cc:696](../../../../broker/core/multiplexing/src/muxer.cc#L696)) | the in-memory queue is full ([muxer.cc:406-414](../../../../broker/core/multiplexing/src/muxer.cc#L406-L414)) |
+| memory file | `<cache_dir>.memory.<muxer name>` ([muxer.cc:683](../../../../broker/core/multiplexing/src/muxer.cc#L683)) | at destruction, if `persistent` ([muxer.cc:632-646](../../../../broker/core/multiplexing/src/muxer.cc#L632-L646)) |
 
 Both are read back in the constructor
 ([muxer.cc:95-135](../../../../broker/core/multiplexing/src/muxer.cc#L95-L135)): first the memory file (the whole
@@ -168,7 +168,7 @@ deletes its queue files on stop ([feeder.cc:247](../../../../broker/core/src/pro
 
 ### Muxer reuse across reloads
 
-`muxer::create()` ([muxer.cc:161-198](../../../../broker/core/multiplexing/src/muxer.cc#L161-L198)) keeps a static
+`muxer::create()` ([muxer.cc:161-202](../../../../broker/core/multiplexing/src/muxer.cc#L161-L202)) keeps a static
 `_running_muxers` map keyed by name. On `SIGHUP`, an endpoint that keeps its name **gets its
 existing muxer back with its queue intact** — only the filters are replaced. This is why renaming
 an endpoint in the config silently orphans its retention file.
@@ -190,8 +190,8 @@ Filtering happens twice, deliberately:
 [`core/cache/src/global_cache.cc`](../../../../broker/core/cache/src/global_cache.cc) — a
 boost-interprocess `managed_mapped_file` ([global_cache.cc:297](../../../../broker/core/cache/src/global_cache.cc#L297))
 holding host/service names, metric mappings and similar lookups. It is fed by the engine **before**
-any muxer sees the batch ([engine.cc:410-416](../../../../broker/core/multiplexing/src/engine.cc#L410-L416)), so an
+any muxer sees the batch ([engine.cc:415-421](../../../../broker/core/multiplexing/src/engine.cc#L415-L421)), so an
 output that needs a name can resolve it while processing the very event that created it. The file
 grows by remapping when full ([global_cache.cc:447-452](../../../../broker/core/cache/src/global_cache.cc#L447-L452)),
 and is unloaded last, after `applier::deinit()`
-([main.cc:387](../../../../broker/core/src/main.cc#L387)).
+([main.cc:394](../../../../broker/core/src/main.cc#L394)).

@@ -101,19 +101,19 @@ lifecycle *and* the read/write loop.
 ```mermaid
 %%{init: {"flowchart": {"useMaxWidth": false}}}%%
 flowchart TB
-    ST["start() → thread(_run)<br/>failover.cc:644-649"] --> OP["_endpoint->open()<br/>failover.cc:224"]
+    ST["start() → thread(_run)<br/>failover.cc:645-650"] --> OP["_endpoint->open()<br/>failover.cc:224"]
     OP -->|"null / throws"| EX["on_exception_handler:<br/>ack pending, reset stream,<br/>exponential backoff, _launch_failover()<br/>failover.cc:191-210"]
     EX --> OP
-    OP --> BUF["buffering_timeout wait<br/>failover.cc:243-257"]
-    BUF --> SEC["open secondary endpoints<br/>failover.cc:259-283"]
-    SEC --> KILL["shut down our own failover<br/>if it was launched<br/>failover.cc:286-294"]
-    KILL --> NACK["_muxer->nack_events()<br/>failover.cc:299"]
+    OP --> BUF["buffering_timeout wait<br/>failover.cc:245-259"]
+    BUF --> SEC["open secondary endpoints<br/>failover.cc:261-285"]
+    SEC --> KILL["shut down our own failover<br/>if it was launched<br/>failover.cc:288-296"]
+    KILL --> NACK["_muxer->nack_events()<br/>failover.cc:301"]
     NACK --> LOOP["event loop"]
-    LOOP --> R1["_stream->read(d, 0) → _muxer->write(d)<br/>failover.cc:332-350"]
-    R1 --> R2["_muxer->read(d, 0) → _stream->write(d)<br/>failover.cc:365-391"]
-    R2 --> A["_muxer->ack_events(we)<br/>failover.cc:407"]
+    LOOP --> R1["_stream->read(d, 0) → _muxer->write(d)<br/>failover.cc:333-351"]
+    R1 --> R2["_muxer->read(d, 0) → _stream->write(d)<br/>failover.cc:366-392"]
+    R2 --> A["_muxer->ack_events(we)<br/>failover.cc:408"]
     A --> IDLE{"both timed out?"}
-    IDLE -->|"yes"| FL["_stream->flush() → ack_events<br/>failover.cc:433-447"]
+    IDLE -->|"yes"| FL["_stream->flush() → ack_events<br/>failover.cc:434-448"]
     IDLE -->|"no"| LOOP
     FL --> LOOP
 ```
@@ -121,25 +121,25 @@ flowchart TB
 Things worth knowing:
 
 - **Stream read has priority.** After forwarding an inbound event to the muxer the loop does
-  `continue` ([failover.cc:350](../../../../broker/core/src/processing/failover.cc#L350)) — inbound acks and
+  `continue` ([failover.cc:351](../../../../broker/core/src/processing/failover.cc#L351)) — inbound acks and
   control events are never starved by a big outbound backlog.
-- **`nack_events()` before the loop** ([failover.cc:299](../../../../broker/core/src/processing/failover.cc#L299))
+- **`nack_events()` before the loop** ([failover.cc:301](../../../../broker/core/src/processing/failover.cc#L301))
   rewinds the muxer's read cursor, so events read but not acknowledged by a previous, broken
   connection are re-sent.
 - **Backoff is exponential and capped** by `_max_retry_delay`
   ([failover.cc:172-189](../../../../broker/core/src/processing/failover.cc#L172-L189)); a negative return from
-  `_stream->write()` also triggers it ([failover.cc:393-398](../../../../broker/core/src/processing/failover.cc#L393-L398)).
+  `_stream->write()` also triggers it ([failover.cc:394-399](../../../../broker/core/src/processing/failover.cc#L394-L399)).
 - **Secondaries get a copy** of each event and are dropped individually on error
-  ([failover.cc:409-424](../../../../broker/core/src/processing/failover.cc#L409-L424)).
+  ([failover.cc:410-425](../../../../broker/core/src/processing/failover.cc#L410-L425)).
 - **Idle flush**: when neither side has data, `flush()` is called at most once per second and its
-  return value is acknowledged ([failover.cc:433-447](../../../../broker/core/src/processing/failover.cc#L433-L447)).
+  return value is acknowledged ([failover.cc:434-448](../../../../broker/core/src/processing/failover.cc#L434-L448)).
   This is what commits a half-full SQL bulk insert on a quiet system.
 - **Queue size stat** is refreshed every 5 s
-  ([failover.cc:317-321](../../../../broker/core/src/processing/failover.cc#L317-L321)).
+  ([failover.cc:318-322](../../../../broker/core/src/processing/failover.cc#L318-L322)).
 - On any exit path, `_stream->stop()`'s return value is acknowledged before the stream is dropped
   ([failover.cc:191-203](../../../../broker/core/src/processing/failover.cc#L191-L203),
-  [:478-486](../../../../broker/core/src/processing/failover.cc#L478-L486),
-  [:506-513](../../../../broker/core/src/processing/failover.cc#L506-L513)) — otherwise those events would be
+  [:479-487](../../../../broker/core/src/processing/failover.cc#L479-L487),
+  [:507-514](../../../../broker/core/src/processing/failover.cc#L507-L514)) — otherwise those events would be
   written twice after reconnection.
 
 ## Shutdown ordering

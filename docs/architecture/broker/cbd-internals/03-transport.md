@@ -58,8 +58,8 @@ sequenceDiagram
 
 | Function | Line |
 |---|---|
-| `tcp_async::start_acceptor()` → `async_accept` | [tcp_async.cc:271](../../../../broker/tcp/src/tcp_async.cc#L271) |
-| `tcp_async::handle_accept()` — parks the connection, re-arms accept | [tcp_async.cc:304-328](../../../../broker/tcp/src/tcp_async.cc#L304-L328) |
+| `tcp_async::start_acceptor()` → `async_accept` | [tcp_async.cc:289](../../../../broker/tcp/src/tcp_async.cc#L289) |
+| `tcp_async::handle_accept()` — parks the connection, re-arms accept | [tcp_async.cc:408-447](../../../../broker/tcp/src/tcp_async.cc#L408-L447) |
 | `tcp::acceptor::open()` — pops a ready connection (3 s timeout) | [tcp/acceptor.cc:66-82](../../../../broker/tcp/src/acceptor.cc#L66-L82) |
 | `tcp_connection::start_reading()` | [tcp_connection.cc:251-263](../../../../broker/tcp/src/tcp_connection.cc#L251-L263) |
 | `tcp_connection::handle_read()` | [tcp_connection.cc:265-286](../../../../broker/tcp/src/tcp_connection.cc#L265-L286) |
@@ -118,7 +118,7 @@ The `file` factory covers layers 1–3 and serves two purposes:
 1. a `"type": "file"` endpoint (rare, mostly for debugging/replay);
 2. the **retention files** used by muxers and by `persistent_file`.
 
-`persistent_file` ([persistent_file.cc:36-56](../../../../broker/core/src/persistent_file.cc#L36-L56)) is a
+`persistent_file` ([persistent_file.cc:36-59](../../../../broker/core/src/persistent_file.cc#L36-L59)) is a
 `file::stream` (a *splitter* over `path`, `path1`, `path2`… chunks bounded by `max_file_size`) with
 a BBDO stream stacked on top, so what lands on disk is BBDO-framed events. The splitter itself is
 [`file/splitter.cc`](../../../../broker/core/src/file/splitter.cc); global disk usage is capped by
