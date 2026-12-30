@@ -23,33 +23,15 @@
 #include "com/centreon/common/grpc/grpc_config.hh"
 
 /**
- * @brief Readers of the endpoint parameters shared by the modules that export
- * to an OTLP collector (otlp, stats_exporter). Built into the static library
- * otlp_transport. Every error names the module, the endpoint and the key.
+ * @brief Reader of the gRPC parameters shared by the modules that export to an
+ * OTLP collector (otlp, stats_exporter). Built into the static library
+ * otlp_transport. The generic readers are in config/endpoint_params.hh.
  */
 namespace com::centreon::broker::otlp::params {
 
-std::string get_string(const config::endpoint& cfg,
-                       const std::string& key,
-                       const std::string& def);
-
-uint32_t get_uint(const config::endpoint& cfg,
-                  const std::string& key,
-                  uint32_t def,
-                  std::string_view module = "otlp");
-
-bool get_bool(const config::endpoint& cfg,
-              const std::string& key,
-              bool def,
-              std::string_view module = "otlp");
-
-std::string read_tls_file(const config::endpoint& cfg,
-                          const std::string& key,
-                          std::string_view module = "otlp");
-
 com::centreon::common::grpc::grpc_config::pointer parse_grpc_config(
     const config::endpoint& cfg,
-    std::string_view module = "otlp");
+    std::string_view module);
 
 }  // namespace com::centreon::broker::otlp::params
 

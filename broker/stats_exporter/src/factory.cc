@@ -18,11 +18,13 @@
 
 #include "com/centreon/broker/stats_exporter/factory.hh"
 
+#include "com/centreon/broker/config/endpoint_params.hh"
 #include "com/centreon/broker/otlp/endpoint_params.hh"
 #include "com/centreon/broker/stats_exporter/connector.hh"
 #include "common/log_v2/log_v2.hh"
 
 using namespace com::centreon::broker;
+using namespace com::centreon::broker::config::params;
 using namespace com::centreon::broker::stats_exporter;
 using namespace com::centreon::broker::otlp::params;
 using com::centreon::exceptions::msg_fmt;

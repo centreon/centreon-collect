@@ -29,7 +29,7 @@ include_directories(inc
   ${CMAKE_SOURCE_DIR}/common/grpc/inc
 )
 
-# OTLP transport: the gRPC exporter and the endpoint parameter readers, shared
+# OTLP transport: the gRPC exporter and the reader of its parameters, shared
 # with the stats_exporter module. Static and position independent, so that each
 # module links its own copy; the protobuf messages stay in
 # pb_open_telemetry_lib, registered once.

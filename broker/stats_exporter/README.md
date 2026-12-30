@@ -354,7 +354,7 @@ Operator view, with examples: [`doc-stats-exporter.md` § Configuration](../doc/
 | `cache` | — | forced `true` | `set_default_values` enables the persistent cache whatever the value | — |
 | `name`, `retry_interval`, `buffering_timeout` | generic endpoint keys | Broker defaults | Handled by the failover, not by this module | Reload rebuilds |
 
-- Numbers and booleans may be JSON numbers or booleans, or strings: the parser stores both as strings in `config::endpoint::params` ([`parser.cc`](../core/src/config/parser.cc)). Parsing: [`factory::parse_config`](src/factory.cc) with the getters of [`endpoint_params.cc`](../otlp/src/endpoint_params.cc); a non-numeric value throws `msg_fmt` naming the key and the endpoint.
+- Numbers and booleans may be JSON numbers or booleans, or strings: the parser stores both as strings in `config::endpoint::params` ([`parser.cc`](../core/src/config/parser.cc)). Parsing: [`factory::parse_config`](src/factory.cc) with the getters of [`config/endpoint_params.cc`](../core/src/config/endpoint_params.cc); a non-numeric value throws `msg_fmt` naming the key and the endpoint.
 - Not validated: `export_timeout` larger than `export_interval` (exports are then skipped while the collector is slow), `stale_after` shorter than the pollers' `instance_heartbeat_interval`.
 - Reload: an endpoint whose `config::endpoint` compares equal is kept and only `update()`d, a no-op here; any change in its parameters rebuilds connector, registry and stream (`process.uptime` and the counter start times restart, see INV-008).
 - The top-level `stats_exporter` key of the former exporter is ignored with a warning by the parser.
@@ -517,7 +517,7 @@ Keep INV-008 (give the true start of the count), INV-010 (never rename an export
 | Responsibility | Source file | Relevant class or function |
 |---|---|---|
 | Module registration | [`src/main.cc`](src/main.cc) | `broker_module_init`, `broker_module_parents` |
-| Parameters and validation | [`src/factory.cc`](src/factory.cc), [`otlp/src/endpoint_params.cc`](../otlp/src/endpoint_params.cc) | `factory::parse_config`, `parse_grpc_config`, `get_uint` |
+| Parameters and validation | [`src/factory.cc`](src/factory.cc), [`otlp/src/endpoint_params.cc`](../otlp/src/endpoint_params.cc), [`core/src/config/endpoint_params.cc`](../core/src/config/endpoint_params.cc) | `factory::parse_config`, `parse_grpc_config`, `get_uint` |
 | Endpoint, filters, registry ownership | [`src/connector.cc`](src/connector.cc) | `connector`, `_stats_exporter_filter`, `connector::open` |
 | Event intake, timer, export | [`src/stream.cc`](src/stream.cc) | `stream::write`, `_on_timer`, `export_now`, `_on_exported`, `stop` |
 | Poller health, disconnections, persistence | [`src/poller_registry.cc`](src/poller_registry.cc) | `observe_peers`, `_disconnected`, `snapshot`, `load`, `save` |

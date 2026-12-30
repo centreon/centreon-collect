@@ -20,16 +20,20 @@
 
 #include "com/centreon/broker/cache/global_cache.hh"
 #include "com/centreon/broker/config/applier/state.hh"
+#include "com/centreon/broker/config/endpoint_params.hh"
 #include "com/centreon/broker/otlp/connector.hh"
 #include "com/centreon/broker/otlp/endpoint_params.hh"
 #include "com/centreon/common/pool.hh"
 #include "common/log_v2/log_v2.hh"
 
 using namespace com::centreon::broker;
+using namespace com::centreon::broker::config::params;
 using namespace com::centreon::broker::otlp;
 using namespace com::centreon::broker::otlp::params;
 using com::centreon::exceptions::msg_fmt;
 using log_v2 = com::centreon::common::log_v2::log_v2;
+
+static constexpr std::string_view k_module = "otlp";
 
 /**
  * @brief Tell whether an endpoint configuration is an OTLP output.
@@ -57,23 +61,24 @@ bool factory::has_endpoint(const config::endpoint& cfg,
 otlp_config::pointer factory::parse_config(const config::endpoint& cfg) {
   auto conf = std::make_shared<otlp_config>();
 
-  conf->grpc = parse_grpc_config(cfg);
+  conf->grpc = parse_grpc_config(cfg, k_module);
 
   conf->max_datapoints_per_batch =
-      get_uint(cfg, "max_datapoints_per_batch", 5000);
-  conf->max_send_interval = get_uint(cfg, "max_send_interval", 10);
-  conf->max_inflight_requests = get_uint(cfg, "max_inflight_requests", 4);
-  conf->export_timeout = get_uint(cfg, "export_timeout", 30);
+      get_uint(cfg, "max_datapoints_per_batch", 5000, k_module);
+  conf->max_send_interval = get_uint(cfg, "max_send_interval", 10, k_module);
+  conf->max_inflight_requests =
+      get_uint(cfg, "max_inflight_requests", 4, k_module);
+  conf->export_timeout = get_uint(cfg, "export_timeout", 30, k_module);
 
   conf->mapping_file = get_string(cfg, "mapping_file", "");
 
   // On default
-  conf->send_thresholds = get_bool(cfg, "send_thresholds", true);
-  conf->send_status = get_bool(cfg, "send_status", true);
-  conf->send_min_max = get_bool(cfg, "send_min_max", true);
+  conf->send_thresholds = get_bool(cfg, "send_thresholds", true, k_module);
+  conf->send_status = get_bool(cfg, "send_status", true, k_module);
+  conf->send_min_max = get_bool(cfg, "send_min_max", true, k_module);
 
   conf->host_ip_exclude_link_local =
-      get_bool(cfg, "host_ip_exclude_link_local", false);
+      get_bool(cfg, "host_ip_exclude_link_local", false, k_module);
 
   if (conf->max_datapoints_per_batch == 0)
     throw msg_fmt("otlp: 'max_datapoints_per_batch' must be > 0 for '{}'",
