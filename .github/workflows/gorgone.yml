@@ -540,7 +540,7 @@ jobs:
 
       - name: Compute Docker tag
         id: compute-tag
-        uses: ./.github/actions/compute-docker-candidate-tag
+        uses: centreon/github-actions/docker/compute-docker-candidate-tag@docker/v1
         with:
           ref: ${{ github.head_ref || github.ref_name }}
           ref_type: ${{ github.ref_type }}
@@ -910,11 +910,6 @@ jobs:
         operating_system: [trixie]
     name: promote centreon-gorgone-${{ matrix.operating_system }} validated tag
     steps:
-      - name: Checkout sources
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: .github/actions
-
       - name: Login to registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -927,7 +922,7 @@ jobs:
 
       - name: Promote validated tags (retag by digest, no rebuild)
         id: promote
-        uses: ./.github/actions/promote-docker-candidate
+        uses: centreon/github-actions/docker/promote-docker-candidate@docker/v1
         with:
           image: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}/centreon-gorgone-${{ matrix.operating_system }}
           digest: ${{ needs.dockerize-image.outputs.digest }}
@@ -1022,16 +1017,10 @@ jobs:
         operating_system: [trixie]
     name: cleanup centreon-gorgone-${{ matrix.operating_system }} candidate tag
     steps:
-      - name: Checkout sources
-        continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: .github/actions
-
       - name: Delete the candidate tag on Harbor
         id: delete-tag
         continue-on-error: true
-        uses: ./.github/actions/delete-harbor-tag
+        uses: centreon/github-actions/docker/delete-harbor-tag@docker/v1
         with:
           registry_url: ${{ vars.DOCKER_INTERNAL_REGISTRY_URL }}
           username: ${{ secrets.HARBOR_CENTREON_PUSH_USERNAME }}
