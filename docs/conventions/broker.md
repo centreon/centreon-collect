@@ -21,7 +21,7 @@ These rules apply to `broker/` and to the BBDO contract seen from Broker (`bbdo/
 - `stop()` flushes, stops the stream's timers and workers, and returns the final acknowledged count; it is called before destruction.
 - A factory implements `has_endpoint` (match on `cfg.type`, fill `io::extension` if negotiated), `set_default_values` for missing keys, and `new_endpoint`. An endpoint declares the categories its stream needs (mandatory filter) and cannot accept (forbidden filter) through the `io::endpoint` constructor; build them as `constexpr muxer_filter` like `unified_sql::stream::get_muxer_filter()`.
 - Errors in a stream: throw `msg_fmt` naming the endpoint or peer; `exceptions::connection_closed` when the peer goes away; `exceptions::shutdown` for a normal end. The failover and the feeder catch these and retry or stop; never catch them inside the stream to hide a lost connection.
-- Asynchronous handlers (asio timers, sockets, gRPC callbacks) capture `shared_from_this()`, return at once on an error code, and catch every exception: one that escapes ends a pool thread for good.
+- An asynchronous handler (asio timer, socket, gRPC callback) returns at once on an error code and catches every exception: one that escapes ends a pool thread for good. Its owner controls its lifetime: `stop()` cancels the pending handlers or waits for them, and a handler captures `this` or what it owns or shares, such as a `shared_ptr` to a job object. Do not extend with `shared_from_this()` the life of an object that owns retention, cache or queue files, or whose destruction does work its owner must order: its destructor could then run on a pool thread, after those files were handed over to its successor. `shared_from_this()`, or a `weak_ptr` locked at call time, remains fine for a self-contained object, such as a connection, a request or a stream without files.
 
 ## BBDO events
 
@@ -80,6 +80,7 @@ The code below predates these conventions. Do not use it as a model, and fix it 
 | `cbmod::write` (`broker/neb/src/cbmod.cc`) | Logs every event at INFO (`cbmod: write event of type`) in Engine's log |
 | `unified_sql::stream::_process_custom_variable`, `_process_pb_custom_variable` | One INFO line per custom variable |
 | `broker/unified_sql/src/main.cc` | `bbdo::de_remove_poller` registered twice, first under the name `remove_graphs`; the first registration wins |
+| `muxer::_execute_reader_if_needed` (`broker/core/multiplexing/src/muxer.cc`) | Captures `shared_from_this()` of an object that owns queue files: `~muxer` may run on a pool thread, so `muxer::create()` reuses a muxer still alive under the same name instead of opening its queue files twice |
 | `broker/core/bbdo/internal.cc` | `bbdo::load()` / `unload()` never called; duplicate the registrations of `io::events::events()` |
 | `broker/unified_sql/bulk_queries.hh` | Stray copy, different from `inc/.../bulk_queries.hh`, not built |
 | `broker/neb/inc/com/centreon/{exceptions,io,logging,misc}/` | Old copies of `clib` headers, different from `clib/inc`, on the Broker include path |

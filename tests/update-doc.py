@@ -91,7 +91,7 @@ out.write("""# Centreon Tests
 This sub-project contains functional tests for Centreon Broker, Engine and Connectors.
 It is based on the [Robot Framework](https://robotframework.org/) with Python functions
 we can find in the resources directory. The Python code is formatted using autopep8 and
-robot files are formatted using `robottidy --overwrite tests`.
+robot files are formatted using `robocop format <changed files>`, run from `tests/` (configuration in `robocop.toml`).
 
 ## Getting Started
 
@@ -180,34 +180,33 @@ Here is the list of the currently implemented tests:
 
 """)
 
+# Every item is numbered "1.": Markdown numbers the list itself. With explicit
+# numbers, adding a test renumbered every following line of its section, and
+# two pull requests touching the same suite conflicted. For the same reason the
+# total is only printed, not written: it changed in every pull request.
 keys = list(dico.keys())
 keys.sort()
 count = 0
 
-idx = 1
 for k in keys:
     name = k[2:]
     name = name.replace('-', '/')
     name = name.replace('_', ' ').capitalize()
     out.write(f"### {name}\n")
     if isinstance(dico[k], str):
-        out.write(f"{idx}. **{k}**: {dico[k]}\n")
-        idx += 1
+        out.write(f"1. **{k}**: {dico[k]}\n")
         count += 1
     else:
         tests = list(dico[k].keys())
         tests.sort()
-        idx = 1
         for kk in tests:
             if isinstance(dico[k][kk], str):
-                out.write(f"{idx}. **{kk}**: {dico[k][kk]}\n")
-                idx += 1
+                out.write(f"1. **{kk}**: {dico[k][kk]}\n")
                 count += 1
             else:
                 print("This tree is too deep")
                 exit(1)
         out.write("\n")
 
-out.write(f"\n{count} tests currently implemented.\n")
 out.close()
 print(f"{count} tests are documented now.")

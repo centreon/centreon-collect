@@ -19,15 +19,16 @@
 #ifndef CC_RRD_PRECOMP_HH
 #define CC_RRD_PRECOMP_HH
 
-#include <condition_variable>
 #include <ctime>
 #include <deque>
-#include <future>
-#include <list>
+#include <filesystem>
+#include <functional>
+#include <optional>
 #include <string>
-#include <thread>
 
+#include <absl/container/flat_hash_map.h>
 #include <absl/container/flat_hash_set.h>
+#include <absl/synchronization/mutex.h>
 
 #include <boost/asio.hpp>
 #include <boost/container/flat_map.hpp>
