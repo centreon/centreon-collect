@@ -119,6 +119,10 @@ class scope_writer {
   uint64_t points() const { return _points; }
 };
 
+/**
+ * @brief Name the monitored poller of a datapoint: centreon.poller.id, and
+ * centreon.poller.name when it is known.
+ */
 template <typename DataPoint>
 void set_poller_attributes(DataPoint* p,
                            uint64_t poller_id,
@@ -129,19 +133,32 @@ void set_poller_attributes(DataPoint* p,
     set_attribute(p->add_attributes(), "centreon.poller.name", poller_name);
 }
 
+/**
+ * @brief Name the BBDO peer of a datapoint: its poller, its Broker name and its
+ * type. A poller can have several peers, so the poller alone would give the
+ * same attributes to several datapoints.
+ */
 void set_peer_attributes(NumberDataPoint* p, const peer_record& peer) {
   set_poller_attributes(p, peer.poller_id, peer.poller_name);
   set_attribute(p->add_attributes(), "centreon.peer.name", peer.broker_name);
   set_attribute(p->add_attributes(), "centreon.peer.type", peer.type);
 }
 
+/**
+ * @brief Metrics of the monitored pollers, from the snapshot of the poller
+ * registry: the connection of each BBDO peer, the state of each poller, then
+ * the number of pollers per health.
+ */
 void add_poller_metrics(scope_writer& w, const broker_snapshot& s) {
+  /* Per peer. A peer that is gone is still exported, with connected = 0: a
+   * series that stops would not raise an alert. */
   for (const auto& peer : s.pollers.peers) {
     auto* p = w.gauge("centreon.poller.connected",
                       "1 while the BBDO peer is connected to this Broker", "1");
     set_peer_attributes(p, peer);
     p->set_as_int(peer.connected ? 1 : 0);
 
+    /* The date of a closed connection would read as a current one. */
     if (peer.connected) {
       p = w.gauge("centreon.poller.connected_since",
                   "Time the BBDO peer connected, Unix seconds", "s");
@@ -149,6 +166,8 @@ void add_poller_metrics(scope_writer& w, const broker_snapshot& s) {
       p->set_as_int(peer.connected_since);
     }
 
+    /* Both reasons, even at 0, so that a rate exists from the first
+     * disconnection. */
     const std::array<std::pair<std::string_view, uint64_t>, 2> reasons{
         {{"graceful", peer.graceful}, {"abnormal", peer.abnormal}}};
     for (const auto& [reason, count] : reasons) {
@@ -162,11 +181,15 @@ void add_poller_metrics(scope_writer& w, const broker_snapshot& s) {
     }
   }
 
+  /* Every health starts at 0: a health without poller is exported as 0, not
+   * left at its last value. */
   absl::flat_hash_map<poller_health, int64_t> per_health{
       {poller_health::ok, 0},
       {poller_health::stale, 0},
       {poller_health::disconnected, 0},
       {poller_health::stopped, 0}};
+  /* Per poller, including those that reach this Broker through another one and
+   * have no peer here. */
   for (const auto& poller : s.pollers.pollers) {
     ++per_health[poller.health];
 
@@ -175,6 +198,7 @@ void add_poller_metrics(scope_writer& w, const broker_snapshot& s) {
     set_poller_attributes(p, poller.id, poller.name);
     p->set_as_int(poller.running ? 1 : 0);
 
+    /* 0 until the first heartbeat: it would read as 1970. */
     if (poller.last_heartbeat) {
       p = w.gauge("centreon.poller.heartbeat.last_received",
                   "Time Broker received the last heartbeat (InstanceStatus) "
@@ -184,6 +208,8 @@ void add_poller_metrics(scope_writer& w, const broker_snapshot& s) {
       p->set_as_int(poller.last_heartbeat);
     }
 
+    /* The version is an attribute of a constant metric, so that an upgrade does
+     * not start new series for the other metrics. */
     if (!poller.version.empty()) {
       p = w.gauge("centreon.poller.info",
                   "Always 1; its attributes describe the poller", "1");
@@ -275,6 +301,10 @@ void set_histogram(HistogramDataPoint* p,
   p->set_sum(h.sum());
 }
 
+/**
+ * @brief Metrics of this Broker: process, endpoints, muxers, SQL connections
+ * and failed exports of these statistics.
+ */
 void add_broker_metrics(scope_writer& w, const broker_snapshot& s) {
   auto* p = w.gauge("process.uptime", "Seconds since Broker started", "s");
   p->set_as_double(static_cast<double>(s.now - s.start_time));
