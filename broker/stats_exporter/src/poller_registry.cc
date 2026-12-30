@@ -239,16 +239,14 @@ registry_snapshot poller_registry::snapshot(time_t now,
               return a.id < b.id;
             });
 
-  /* The keys of _peers are unique, so sorting the keys orders the peers. */
-  std::vector<const std::pair<const peer_key, peer_record>*> peers;
-  peers.reserve(_peers.size());
-  for (const auto& entry : _peers)
-    peers.push_back(&entry);
-  std::sort(peers.begin(), peers.end(),
-            [](const auto* a, const auto* b) { return a->first < b->first; });
-  retval.peers.reserve(peers.size());
-  for (const auto* entry : peers)
-    retval.peers.push_back(entry->second);
+  retval.peers.reserve(_peers.size());
+  for (const auto& [key, peer] : _peers)
+    retval.peers.push_back(peer);
+  std::sort(retval.peers.begin(), retval.peers.end(),
+            [](const peer_record& a, const peer_record& b) {
+              return std::tie(a.poller_id, a.poller_name, a.broker_name) <
+                     std::tie(b.poller_id, b.poller_name, b.broker_name);
+            });
   return retval;
 }
 

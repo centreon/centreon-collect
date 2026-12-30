@@ -127,6 +127,21 @@ TEST_F(stats_exporter_registry_test, peer_gone_without_stop_is_abnormal) {
   EXPECT_EQ(poller(s, 3).health, poller_health::disconnected);
 }
 
+TEST_F(stats_exporter_registry_test, peers_are_sorted_by_poller_then_names) {
+  registry.observe_peers({{2, "b", "x", "engine", k_start},
+                          {1, "b", "y", "engine", k_start},
+                          {1, "b", "x", "broker", k_start},
+                          {1, "a", "z", "engine", k_start}},
+                         k_start + 1);
+  const auto s = registry.snapshot(k_start + 2, k_stale, k_forget);
+  std::vector<std::tuple<uint64_t, std::string, std::string>> order;
+  for (const auto& p : s.peers)
+    order.emplace_back(p.poller_id, p.poller_name, p.broker_name);
+  const std::vector<std::tuple<uint64_t, std::string, std::string>> expected{
+      {1, "a", "z"}, {1, "b", "x"}, {1, "b", "y"}, {2, "b", "x"}};
+  EXPECT_EQ(order, expected);
+}
+
 TEST_F(stats_exporter_registry_test, peer_gone_after_stop_is_graceful) {
   registry.on_instance(instance(3, true), k_start + 1);
   registry.observe_peers({engine_peer(3, k_start + 1)}, k_start + 2);
