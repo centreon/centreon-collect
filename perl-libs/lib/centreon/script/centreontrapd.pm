@@ -130,6 +130,7 @@ sub new {
     @{$self->{filenames}} = undef;
     $self->{oids_cache} = undef;
     $self->{last_cache_time} = undef;
+    $self->{database_id} = undef;
     $self->{whoami} = undef;
 
  
@@ -354,6 +355,7 @@ sub reload {
     }
 
     if ($self->{cdb}->type() =~ /SQLite/i) {
+        $self->remember_database_file();
         $self->{logger}->writeLogInfo("Sqlite database. Need to disconnect and connect file.");
         $self->{cdb}->disconnect();
         $self->{cdb}->connect();
@@ -377,6 +379,30 @@ sub reload {
 
     centreon::trapd::lib::get_cache_oids(cdb => $self->{cdb}, oids_cache => \$self->{oids_cache}, last_cache_time => \$self->{last_cache_time});
     $self->{timetoreload} = 0;
+}
+
+# Return whether the SQLite file is another one than at the previous call.
+sub remember_database_file {
+    my ($self) = @_;
+
+    return 0 if ($self->{cdb}->type() !~ /SQLite/i || $self->{cdb}->db() !~ /=([^;]+)/);
+    my @stat = stat($1) or return 0;
+    my $previous = $self->{database_id};
+    $self->{database_id} = "$stat[0]:$stat[1]";
+    return defined($previous) && $previous ne $self->{database_id};
+}
+
+# Gorgone replaces the SQLite file: an open connection would keep reading the previous one.
+sub reopen_replaced_database {
+    my ($self) = @_;
+
+    return if (!$self->remember_database_file());
+
+    $self->{logger}->writeLogInfo('Sqlite database replaced. Need to disconnect and connect file.');
+    $self->{cdb}->disconnect();
+    $self->{cdb}->connect();
+    # The list of known traps is read again with the next trap.
+    $self->{last_cache_time} = undef;
 }
 
 sub create_logdb_child {
@@ -1283,6 +1309,8 @@ sub run {
             force => 0,
             logger => $self->{logger}
         );
+        # Before the first query opens the file.
+        $self->remember_database_file();
         # Dirty!!! Need to know the poller (not Dirty if you use SQLite database)
         my ($status, $sth) = $self->{cdb}->query("SELECT `command_file` FROM `cfg_nagios` WHERE `nagios_activate` = '1' LIMIT 1");
         my @conf = $sth->fetchrow_array();
@@ -1339,6 +1367,7 @@ sub run {
                 );
                 
                 if ($readtrap_result == 1) {
+                    $self->reopen_replaced_database();
                     my (@return) = centreon::trapd::lib::check_known_trap(
                         logger => $self->{logger},
                         logger_unknown => $self->{logger_unknown},
