@@ -103,7 +103,7 @@ flowchart LR
   build -- "ExportRequest" --> exp["otlp_exporter::export_async()"]
   exp --> collector["collector"]
 
-  registry <-- "load() at construction<br/>save() at most every 300 s, at stop" --> cache[("persistent cache")]
+  registry <-- "load() at construction<br/>save() when a poller starts or stops,<br/>at most every 300 s otherwise, at stop" --> cache[("persistent cache")]
 
   drop1["dropped: other event types<br/>(endpoint filters)"]:::drop
   drop2["dropped: export when one is in flight"]:::drop
@@ -276,7 +276,7 @@ stateDiagram-v2
 
 - **Initialization** (applier thread): parse, create the connector, load the cache. A cache that cannot be read is logged and the registry starts empty.
 - **Activation** (failover thread): `open()` builds a stream with its own `live_source` and `otlp_exporter` (one gRPC channel per stream) and arms the first tick after `export_interval` seconds: no export happens at time 0.
-- **Normal operation**: events update the registry continuously; one export per tick; the registry is saved at most every 300 s (`k_save_interval`).
+- **Normal operation**: events update the registry continuously; one export per tick; the registry is saved at once when a poller starts or stops (Engine sends that Instance event once, and `write()` acknowledges it), at most every 300 s for the rest (`k_save_interval`).
 - **Failure**: an export failure only increments a counter. Nothing in the stream throws on the event path, so the failover has no reason to reopen it (inferred: `write()` and `flush()` never throw; `read()` throws `shutdown`, which the failover handles as "no input").
 - **Grace period**: no poller is `stale` until `stale_after` seconds after the registry was created, so that a restarted Broker does not report every poller stale before their first heartbeat.
 - **Shutdown**: `stop()` cancels the timer, waits for a running tick, cancels the `Export` call in flight (`ClientContext::TryCancel()` through `exporter_base::cancel_exports()`) and waits for its callback, `export_timeout` seconds at most in all, then saves. `cbd` deletes the singletons the source reads and unloads the module after the streams are stopped: nothing of the stream may still run then (tests `stop_waits_for_the_export_in_flight`, `stop_cancels_the_export_in_flight`, `stop_waits_for_a_running_tick`, `stop_is_bounded_by_export_timeout`). No final export is sent (Robot test `BESE_BROKER_STOPPED` pins the silence that follows).
@@ -307,7 +307,7 @@ Shared mutable data:
 | `_on_exported()` | gRPC thread (or the caller's thread if the exporter completes synchronously, as the test fake does) | `_protect` | Clears `_inflight`; may race with a tick, which then sees `_inflight` either way |
 | `stop()` | Failover thread | `_protect` (released while waiting, and around `cancel_exports()`), then registry lock | Returns once no tick runs and no call is pending, or after `export_timeout` seconds with a WARN; past that bound, a callback may still run after `stop()` |
 | `statistics()` | Any thread reading endpoint stats, under the failover's `_stream_m` | `_protect`, then registry lock | Read-only |
-| `poller_registry::save()` | Pool thread (periodic), failover thread (`stop`), applier thread (destructor) | Registry lock held during the file write | Serialized by the lock; blocking file I/O on a pool thread at most every 300 s |
+| `poller_registry::save()` | Pool thread (periodic), failover thread (`write` of a start or stop, `stop`), applier thread (destructor) | Registry lock held during the file write | Serialized by the lock; blocking file I/O on a pool thread at most every 300 s |
 
 Lock order: failover `_stream_m` → `stream::_protect` → `poller_registry::_protect`. The export path holds none of them while calling `_source` (which takes `_stream_m` of every failover, the stats_exporter's own included) or `export_async`.
 
@@ -384,7 +384,7 @@ Minimal output. The Robot tests build the same object, with `endpoint` set to th
 | Invalid configuration | `parse_config` throws `msg_fmt` from `new_endpoint` | Applier's handling of a failing endpoint (Broker architecture § Configuration) | Output not created |
 | Cache unreadable at start | ERROR `fail to read cache`; registry starts empty | Pollers are learned again from events and peers | Known-but-down pollers are not exported until seen again |
 | Cache write fails | ERROR; `_last_save` already updated, so the periodic save retries 300 s later; `stop()` retries at once | Next save | Pollers changed since the last good save, if `cbd` stops before |
-| `cbd` crash | No save | Last periodic save (at most 300 s old) | Registry changes since then; disconnection counters always restart at 0 (peers are not persisted) |
+| `cbd` crash | No save | Last save: each start or stop of a poller, the rest at most 300 s old | Heartbeat dates since then; disconnection counters always restart at 0 (peers are not persisted) |
 | Shutdown during an export | Call cancelled, its callback awaited (`export_timeout` at most); WARN `export still running` if it does not come | — | That export |
 | Peer reconnected within the same second | `connected_since` (seconds) unchanged: not counted | None | One disconnection |
 | Several reconnections between two exports | Counted once (peers are compared at export time only) | None | Disconnections undercounted |
@@ -460,7 +460,7 @@ Logger: `stats` (`log_v2::STATS`), set in the Broker configuration under `log.lo
 | DEBUG | `stats_exporter: exporting <n> datapoints, <n> pollers` | [`stream.cc`](src/stream.cc) |
 | WARN | `stats_exporter: previous export still in flight, export skipped` | [`stream.cc`](src/stream.cc) |
 | ERROR | `stats_exporter: export failed: <what>` (exception while gathering) | [`stream.cc`](src/stream.cc) |
-| ERROR | `stats_exporter: cannot save the pollers: …` (at `stop()`) | [`stream.cc`](src/stream.cc) |
+| ERROR | `stats_exporter: cannot save the pollers: …` (at a start or stop of a poller, at `stop()`) | [`stream.cc`](src/stream.cc) |
 | ERROR | `stats_exporter: export of <n> datapoints failed: <gRPC message>` | [`otlp_exporter.cc`](../otlp/src/otlp_exporter.cc) |
 | ERROR | `stats_exporter: collector rejected <n> datapoints: …` | [`otlp_exporter.cc`](../otlp/src/otlp_exporter.cc) |
 | INFO / WARN | `stats_exporter: peer '<broker>' of poller <id> ('<name>') disconnected after its stop` / `… disconnected without announcing a stop` | [`poller_registry.cc`](src/poller_registry.cc) |

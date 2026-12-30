@@ -24,6 +24,7 @@
 #include "com/centreon/broker/io/events.hh"
 #include "com/centreon/broker/neb/internal.hh"
 #include "com/centreon/broker/persistent_cache.hh"
+#include "com/centreon/broker/stats_exporter/stream.hh"
 #include "common/log_v2/log_v2.hh"
 
 using namespace com::centreon::broker;
@@ -278,6 +279,35 @@ TEST_F(stats_exporter_registry_cache_test, saved_pollers_are_loaded) {
       << "a loaded poller gets stale_after seconds after the restart";
   EXPECT_EQ(poller(s, 4).health, poller_health::stopped);
   EXPECT_EQ(poller(s, 4).last_stop, k_start + 6);
+}
+
+TEST_F(stats_exporter_registry_cache_test, running_change_is_saved_at_once) {
+  class no_source : public broker_source {
+   public:
+    std::vector<peer_view> peers() const override { return {}; }
+    void stats(ProcessingStats*, SqlManagerStats*) const override {}
+    std::vector<endpoint_view> endpoints() const override { return {}; }
+    size_t pool_size() const override { return 1; }
+    broker_identity identity() const override { return {}; }
+  };
+  auto logger = log_v2::instance().get(log_v2::STATS);
+  /* The stream is never stopped, as when cbd is killed. */
+  auto registry =
+      std::make_shared<poller_registry>(k_start, _open_cache(), logger);
+  stream s(std::make_shared<exporter_config>(), registry,
+           std::make_shared<no_source>(), nullptr,
+           std::make_shared<asio::io_context>(), logger, k_start);
+
+  for (bool running : {false, true}) {
+    auto event = std::make_shared<neb::pb_instance>();
+    event->mut_obj() = instance(3, running);
+    EXPECT_EQ(s.write(event), 1);
+
+    poller_registry loaded(k_start, _open_cache(), logger);
+    ASSERT_EQ(loaded.load(), 1u) << "running=" << running;
+    auto snapshot = loaded.snapshot(k_start + 1, k_stale, k_forget);
+    EXPECT_EQ(poller(snapshot, 3).running, running);
+  }
 }
 
 TEST_F(stats_exporter_registry_cache_test, no_file_loads_nothing) {

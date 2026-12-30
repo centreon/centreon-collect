@@ -25,8 +25,8 @@
 using namespace com::centreon::broker;
 using namespace com::centreon::broker::stats_exporter;
 
-/* The registry is saved at most this often while the stream runs, and at
- * stop. */
+/* The heartbeats are saved at most this often while the stream runs, and at
+ * stop. The start or stop of a poller is saved at once. */
 static constexpr std::chrono::seconds k_save_interval(300);
 
 /**
@@ -237,8 +237,9 @@ int stream::write(const std::shared_ptr<io::data>& d) {
   const time_t now = std::time(nullptr);
   switch (d->type()) {
     case neb::pb_instance::static_type():
-      _registry->on_instance(
-          std::static_pointer_cast<neb::pb_instance>(d)->obj(), now);
+      if (_registry->on_instance(
+              std::static_pointer_cast<neb::pb_instance>(d)->obj(), now))
+        _save_registry();
       break;
     case neb::pb_instance_status::static_type():
       _registry->on_instance_status(
@@ -292,13 +293,21 @@ int32_t stream::stop() {
                          "stop, not awaited",
                          _conf->export_timeout);
   }
+  _save_registry();
+  return 0;
+}
+
+/**
+ * @brief Save the registry now, if it changed. A failure is logged only: the
+ * pollers stay in memory and the next save writes them.
+ */
+void stream::_save_registry() noexcept {
   try {
     _registry->save();
   } catch (const std::exception& e) {
     SPDLOG_LOGGER_ERROR(_logger, "stats_exporter: cannot save the pollers: {}",
                         e.what());
   }
-  return 0;
 }
 
 /**

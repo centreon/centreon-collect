@@ -32,9 +32,10 @@ namespace com::centreon::broker::stats_exporter {
  *
  * write() feeds the poller registry with the Instance and InstanceStatus
  * events and acknowledges each one at once: it is stored, and nothing is
- * kept in retention while the collector is down. A timer on the asio pool
- * exports a snapshot of Broker and of the pollers every export_interval
- * seconds, one export in flight at a time.
+ * kept in retention while the collector is down. A start or a stop of a poller
+ * is saved to disk first, because Engine does not repeat it. A timer on the
+ * asio pool exports a snapshot of Broker and of the pollers every
+ * export_interval seconds, one export in flight at a time.
  */
 class stream : public io::stream, public std::enable_shared_from_this<stream> {
   const exporter_config::pointer _conf;
@@ -60,6 +61,7 @@ class stream : public io::stream, public std::enable_shared_from_this<stream> {
   void _on_timer(const boost::system::error_code& ec)
       ABSL_LOCKS_EXCLUDED(_protect);
   void _on_exported(const ::grpc::Status& status) ABSL_LOCKS_EXCLUDED(_protect);
+  void _save_registry() noexcept;
 
  public:
   stream(const exporter_config::pointer& conf,

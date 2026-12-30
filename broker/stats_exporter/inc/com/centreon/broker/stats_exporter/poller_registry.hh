@@ -134,7 +134,7 @@ class poller_registry {
                   std::shared_ptr<persistent_cache> cache,
                   const std::shared_ptr<spdlog::logger>& logger);
 
-  void on_instance(const Instance& instance, time_t now)
+  bool on_instance(const Instance& instance, time_t now)
       ABSL_LOCKS_EXCLUDED(_protect);
   void on_instance_status(const InstanceStatus& status, time_t now)
       ABSL_LOCKS_EXCLUDED(_protect);

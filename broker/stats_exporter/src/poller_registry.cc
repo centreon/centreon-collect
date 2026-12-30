@@ -101,21 +101,25 @@ void poller_registry::_disconnected(peer_record& peer) {
  *
  * @param instance
  * @param now Broker time of the reception
+ * @return true if the poller started or stopped: Engine sends this event once,
+ * so the caller saves the registry before it is acknowledged
  */
-void poller_registry::on_instance(const Instance& instance, time_t now) {
+bool poller_registry::on_instance(const Instance& instance, time_t now) {
   if (!instance.instance_id())
-    return;
+    return false;
   absl::MutexLock l(_protect);
   poller_record& p = _poller(instance.instance_id());
   if (!instance.name().empty())
     p.name = instance.name();
   if (!instance.version().empty())
     p.version = instance.version();
+  const bool changed = p.running != instance.running();
   p.running = instance.running();
   if (!p.running)
     p.last_stop = now;
   p.last_seen = now;
   _modified = true;
+  return changed;
 }
 
 /**
