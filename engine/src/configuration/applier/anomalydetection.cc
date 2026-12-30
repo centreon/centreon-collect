@@ -24,6 +24,7 @@
 #include "com/centreon/engine/downtimes/downtime_manager.hh"
 #include "com/centreon/engine/exceptions/error.hh"
 #include "com/centreon/engine/globals.hh"
+#include "com/centreon/engine/notifier.hh"
 #include "com/centreon/engine/logging/logger.hh"
 
 using namespace com::centreon;
@@ -373,6 +374,7 @@ void applier::anomalydetection::remove_object(ssize_t idx) {
     // Unregister anomalydetection.
     engine::anomalydetection::services.erase({host_name, service_description});
     engine::anomalydetection::services_by_id.erase(it);
+    ++notifier::contacts_version;
   }
 
   // Remove anomalydetection from the global configuration set.

@@ -25,7 +25,9 @@
 #include "com/centreon/engine/deleter/listmember.hh"
 #include "com/centreon/engine/exceptions/error.hh"
 #include "com/centreon/engine/globals.hh"
+#include "com/centreon/engine/notifier.hh"
 #include "com/centreon/engine/logging/logger.hh"
+#include "com/centreon/engine/contact.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
@@ -305,6 +307,7 @@ void applier::contact::remove_object(ssize_t idx) {
 
     for (auto& it_c : cntct->get_parent_groups())
       it_c.second->get_members().erase(obj.contact_name());
+    ++notifier::contacts_version;
 
     // Erase contact object (this will effectively delete the object).
     engine::contact::contacts.erase(it);

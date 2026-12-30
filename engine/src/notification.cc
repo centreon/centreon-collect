@@ -18,13 +18,18 @@
  */
 #include "com/centreon/engine/notification.hh"
 
+#include <absl/strings/str_join.h>
+
 #include "com/centreon/engine/broker.hh"
+#include "com/centreon/engine/contact.hh"
 #include "com/centreon/engine/globals.hh"
+#include "com/centreon/engine/host.hh"
 #include "com/centreon/engine/logging/logger.hh"
-#include "com/centreon/engine/macros.hh"
-#include "com/centreon/engine/macros/defines.hh"
+#include "engine/macros/macro_context.hh"
+#include "engine/macros/process.hh"
 #include "com/centreon/engine/neberrors.hh"
 #include "com/centreon/engine/notifier.hh"
+#include "com/centreon/engine/service.hh"
 
 using namespace com::centreon::engine;
 using namespace com::centreon::engine::logging;
@@ -65,10 +70,16 @@ int notification::execute(
   struct timeval start_time;
   gettimeofday(&start_time, nullptr);
 
-  nagios_macros* mac(get_global_macros());
+  macro_context mac;
 
-  /* Grab the macro variables */
-  _parent->grab_macros_r(mac);
+  /* The macros are about the resource; a service also brings its host. */
+  if (_parent->get_notifier_type() == notifier::host_notification)
+    mac.set_host(static_cast<host*>(_parent));
+  else {
+    service* svc = static_cast<service*>(_parent);
+    mac.set_host(svc->get_host_ptr().get());
+    mac.set_service(svc);
+  }
 
   contact* author{nullptr};
   contact_map::const_iterator it{contact::contacts.find(_author)};
@@ -85,87 +96,29 @@ int notification::execute(
     }
   }
 
-  /* Get author and comment macros */
-  mac->x[MACRO_NOTIFICATIONAUTHOR] = _author;
-  mac->x[MACRO_NOTIFICATIONCOMMENT] = _message;
+  notification_values& values = mac.notification.emplace();
+  values.type = _type;
+  values.number = _number;
+  values.is_escalated = _escalated;
+  /* Every notification command knows all the recipients. */
+  values.recipients = absl::StrJoin(
+      to_notify, ",", [](std::string* out, const std::shared_ptr<contact>& c) {
+        out->append(c->get_name());
+      });
+  values.author = _author;
+  values.comment = _message;
   if (author) {
-    mac->x[MACRO_NOTIFICATIONAUTHORNAME] = author->get_name();
-    mac->x[MACRO_NOTIFICATIONAUTHORALIAS] = author->get_alias();
-  } else {
-    mac->x[MACRO_NOTIFICATIONAUTHORNAME] = "";
-    mac->x[MACRO_NOTIFICATIONAUTHORALIAS] = "";
-  }
-
-  /* set the notification type macro */
-  switch (_type) {
-    case notifier::reason_acknowledgement:
-      mac->x[MACRO_NOTIFICATIONTYPE] = "ACKNOWLEDGEMENT";
-      break;
-    case notifier::reason_flappingstart:
-      mac->x[MACRO_NOTIFICATIONTYPE] = "FLAPPINGSTART";
-      break;
-    case notifier::reason_flappingstop:
-      mac->x[MACRO_NOTIFICATIONTYPE] = "FLAPPINGSTOP";
-      break;
-    case notifier::reason_flappingdisabled:
-      mac->x[MACRO_NOTIFICATIONTYPE] = "FLAPPINGDISABLED";
-      break;
-    case notifier::reason_downtimestart:
-      mac->x[MACRO_NOTIFICATIONTYPE] = "DOWNTIMESTART";
-      break;
-    case notifier::reason_downtimeend:
-      mac->x[MACRO_NOTIFICATIONTYPE] = "DOWNTIMEEND";
-      break;
-    case notifier::reason_downtimecancelled:
-      mac->x[MACRO_NOTIFICATIONTYPE] = "DOWNTIMECANCELLED";
-      break;
-    case notifier::reason_custom:
-      mac->x[MACRO_NOTIFICATIONTYPE] = "CUSTOM";
-      break;
-    case notifier::reason_recovery:
-      mac->x[MACRO_NOTIFICATIONTYPE] = "RECOVERY";
-      break;
-    default:
-      mac->x[MACRO_NOTIFICATIONTYPE] = "PROBLEM";
-      break;
-  }
-
-  if (_parent->get_notifier_type() == notifier::host_notification) {
-    /* set the notification number macro */
-    mac->x[MACRO_HOSTNOTIFICATIONNUMBER] = std::to_string(_number);
-
-    /* The $NOTIFICATIONNUMBER$ macro is maintained for backward compatibility
-     */
-    mac->x[MACRO_NOTIFICATIONNUMBER] = mac->x[MACRO_HOSTNOTIFICATIONNUMBER];
-    /* set the notification is escalated macro */
-    mac->x[MACRO_NOTIFICATIONISESCALATED] = std::to_string(_escalated);
-
-    /* Set the notification id macro */
-    mac->x[MACRO_HOSTNOTIFICATIONID] = std::to_string(_id);
-  } else {
-    /* set the notification number macro */
-    mac->x[MACRO_SERVICENOTIFICATIONNUMBER] = std::to_string(_number);
-
-    /* The $NOTIFICATIONNUMBER$ macro is maintained for backward compatibility
-     */
-    mac->x[MACRO_NOTIFICATIONNUMBER] = mac->x[MACRO_SERVICENOTIFICATIONNUMBER];
-
-    /* set the notification is escalated macro */
-    mac->x[MACRO_NOTIFICATIONISESCALATED] = std::to_string(_escalated);
-
-    /* Set the notification id macro */
-    mac->x[MACRO_SERVICENOTIFICATIONID] = std::to_string(_id);
+    values.author_name = author->get_name();
+    values.author_alias = author->get_alias();
   }
 
   for (const std::shared_ptr<contact>& ctc_ptr : to_notify) {
     /* get the contact */
     auto ctc = ctc_ptr.get();
 
-    /* grab the macro variables for this contact */
-    grab_contact_macros_r(mac, ctc);
-
-    /* clear summary macros (they are customized for each contact) */
-    clear_summary_macros_r(mac);
+    /* grab the macro variables for this contact, the summary macros are
+     * computed again for each of them */
+    mac.set_contact(ctc);
 
     /* notify this contact */
     if (_parent->notify_contact(mac, ctc, _type, _author.c_str(),
@@ -173,12 +126,6 @@ int notification::execute(
       /* keep track of how many contacts were notified */
       contacts_notified++;
       _notified_contact.insert(ctc->get_name());
-      if (mac->x[MACRO_NOTIFICATIONRECIPIENTS].empty())
-        mac->x[MACRO_NOTIFICATIONRECIPIENTS] = ctc->get_name();
-      else {
-        mac->x[MACRO_NOTIFICATIONRECIPIENTS].append(",");
-        mac->x[MACRO_NOTIFICATIONRECIPIENTS].append(ctc->get_name());
-      }
     }
   }
 

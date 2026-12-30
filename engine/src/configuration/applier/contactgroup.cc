@@ -24,7 +24,9 @@
 #include "com/centreon/engine/deleter/listmember.hh"
 #include "com/centreon/engine/exceptions/error.hh"
 #include "com/centreon/engine/globals.hh"
+#include "com/centreon/engine/notifier.hh"
 #include "com/centreon/engine/logging/logger.hh"
+#include "com/centreon/engine/contact.hh"
 
 using namespace com::centreon::engine::configuration;
 using namespace com::centreon::engine::logging;
@@ -67,6 +69,7 @@ void applier::contactgroup::add_object(const configuration::Contactgroup& obj) {
   }
 
   engine::contactgroup::contactgroups.insert({name, cg});
+  ++notifier::contacts_version;
 }
 
 /**
@@ -112,6 +115,7 @@ void applier::contactgroup::modify_object(
     // delete all old contact group members
     to_modify->mutable_members()->CopyFrom(new_object.members());
     it_obj->second->clear_members();
+    ++notifier::contacts_version;
 
     for (auto& contact : new_object.members().data()) {
       contact_map::const_iterator ct_it{
@@ -158,6 +162,7 @@ void applier::contactgroup::remove_object(ssize_t idx) {
 
     // Remove contact group (this will effectively delete the object).
     engine::contactgroup::contactgroups.erase(it);
+    ++notifier::contacts_version;
   }
 
   // Remove contact group from the global configuration set.

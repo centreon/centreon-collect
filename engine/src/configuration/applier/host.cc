@@ -25,6 +25,7 @@
 #include "com/centreon/engine/configuration/applier/scheduler.hh"
 #include "com/centreon/engine/downtimes/downtime_manager.hh"
 #include "com/centreon/engine/globals.hh"
+#include "com/centreon/engine/notifier.hh"
 #include "com/centreon/engine/logging/logger.hh"
 #include "com/centreon/engine/severity.hh"
 #include "common/engine_conf/severity_helper.hh"
@@ -438,6 +439,7 @@ void applier::host::remove_object(ssize_t idx) {
     // Erase host object (will effectively delete the object).
     engine::host::hosts.erase(it->second->name());
     engine::host::hosts_by_id.erase(it);
+    ++notifier::contacts_version;
   }
 
   // Remove host from the global configuration set.
