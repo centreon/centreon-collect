@@ -29,6 +29,7 @@
 #include "com/centreon/broker/multiplexing/engine.hh"
 #include "com/centreon/broker/multiplexing/muxer_filter.hh"
 #include "com/centreon/broker/stats/center.hh"
+#include "com/centreon/exceptions/msg_fmt.hh"
 
 using namespace com::centreon::broker;
 using namespace com::centreon::broker::processing;
@@ -57,6 +58,29 @@ class ThreeEventsStream : public io::stream {
     return _left >= 0 && d;
   }
   int32_t write(std::shared_ptr<io::data> const&) override { return 1; }
+  int32_t stop() override { return 0; }
+};
+
+/* Has nothing to read, then fails to read once fail_read is set; fails to write
+ * after two events. */
+class FailingStream : public io::stream {
+  int _writes_left = 2;
+
+ public:
+  std::atomic_bool fail_read{false};
+
+  FailingStream() : io::stream("FailingStream") {}
+  bool read(std::shared_ptr<io::data>& d, time_t) override {
+    d.reset();
+    if (fail_read)
+      throw com::centreon::exceptions::msg_fmt("read refused by the test");
+    return false;
+  }
+  int32_t write(std::shared_ptr<io::data> const&) override {
+    if (_writes_left-- <= 0)
+      throw com::centreon::exceptions::msg_fmt("write refused by the test");
+    return 1;
+  }
   int32_t stop() override { return 0; }
 };
 
@@ -130,4 +154,36 @@ TEST_F(TestFeeder, eventsReadAreCounted) {
   for (int i = 0; i < 500 && !alive.expired(); ++i)
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   EXPECT_EQ(tree["events_read"].get<uint64_t>(), 3u);
+}
+
+TEST_F(TestFeeder, failuresAreCountedAsErrors) {
+  multiplexing::muxer_filter filters;
+  auto stream = std::make_shared<FailingStream>();
+  std::shared_ptr<io::stream> client = stream;
+  auto f =
+      feeder::create("failing-feeder", multiplexing::engine::instance_ptr(),
+                     client, filters, filters);
+
+  EXPECT_EQ(
+      f->on_events({std::make_shared<io::raw>(), std::make_shared<io::raw>(),
+                    std::make_shared<io::raw>()}),
+      2u);
+  nlohmann::json tree;
+  f->stats(tree);
+  EXPECT_EQ(tree["events_written"], 2u) << "the refused event is not written";
+  EXPECT_EQ(tree["errors"], 1u);
+
+  stream->fail_read = true;
+  for (int i = 0; i < 500 && !f->is_finished(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  tree.clear();
+  f->stats(tree);
+  EXPECT_EQ(tree["errors"], 2u);
+  EXPECT_EQ(tree["events_read"], 0u);
+
+  f->stop();
+  std::weak_ptr<feeder> alive = f;
+  f.reset();
+  for (int i = 0; i < 500 && !alive.expired(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
 }

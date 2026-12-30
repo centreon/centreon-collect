@@ -265,16 +265,28 @@ class Otlp(metrics_service_pb2_grpc.MetricsServiceServicer):
             self._capture = None
 
     def Export(self, request, context):
+        """Store the points of an export request and wake the waiting keywords.
+
+        The value of a histogram point is its count.
+
+        Args:
+            request: ExportMetricsServiceRequest received.
+            context: gRPC context, unused.
+
+        Returns:
+            An empty ExportMetricsServiceResponse.
+        """
         with self._condition:
             for resource_metrics in request.resource_metrics:
                 resource = _attributes(resource_metrics.resource.attributes)
                 for scope_metrics in resource_metrics.scope_metrics:
                     for metric in scope_metrics.metrics:
                         kind = metric.WhichOneof("data")
-                        if kind not in ("gauge", "sum"):
+                        if kind not in ("gauge", "sum", "histogram"):
                             continue
                         for point in getattr(metric, kind).data_points:
-                            number = point.WhichOneof("value")
+                            number = "count" if kind == "histogram" \
+                                else point.WhichOneof("value")
                             record = {
                                 "resource": resource,
                                 "scope": scope_metrics.scope.name,

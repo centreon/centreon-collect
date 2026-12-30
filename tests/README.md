@@ -1173,9 +1173,11 @@ Here is the list of the currently implemented tests:
       * Then Poller1 is exported disconnected, not running, with one graceful disconnection
       * And centreon.pollers reports 1 poller ok and 1 poller stopped
 212. **BESE_RRD_BROKER**: Scenario: The stats_exporter output on central-rrd
-      * Given the central Broker sends its events to central-rrd, and both have a stats_exporter output
+      * Given the central Broker writes to the database and to central-rrd, and both have a stats_exporter output
       * When the stack is started
+      * And a service check result with metrics is received
       * Then the central Broker exports its RRD output connected, with the events it wrote
+      * And the central Broker exports the duration of its SQL statements
       * And central-rrd exports its input from the central Broker connected, with the values written to RRD files
       * And neither Broker counts the other as a poller
 213. **BESE_TLS_EXPORT**: Scenario: The stats_exporter output exports over TLS
@@ -1377,7 +1379,7 @@ Here is the list of the currently implemented tests:
 334. **EBPN1**: verify relation parent child when delete parent.
 335. **EBPN2**: verify relation parent child when delete child.
 336. **EBPS2**: 1000 services are configured with 20 metrics each. The rrd output is removed from the broker configuration to avoid to write too many rrd files. While metrics are written in bulk, the database is stopped. This must not crash broker.
-337. **EBSAU2**: New hosts with action_url with more than 2000 characters
+337. **EBSAU2**: New services with action_url with more than 2000 characters
 338. **EBSG_1**: Scenario: Service group creation and membership updates with unified SQL and BBDO3
       * And a service group 1 is defined with 7 members across hosts (including host_1 services 1-5 and host_2 services 6-7)
       * When the broker and engine start and the engine becomes ready
@@ -1386,9 +1388,9 @@ Here is the list of the currently implemented tests:
       * When service host_1/service_1 is removed and servicegroup_1 members are updated to exclude service_1
       * And the engine is reloaded
       * Then the system reports 6 relations between servicegroup 1 and its services
-339. **EBSN3**: New hosts with notes with more than 500 characters
+339. **EBSN3**: New services with notes with more than 500 characters
 340. **EBSN4**: New hosts with No Alias / Alias and have A Template
-341. **EBSNU1**: New hosts with notes_url with more than 2000 characters
+341. **EBSNU1**: New services with notes_url with more than 2000 characters
 342. **ENGINE_ENCRYPTION_BAD_CONF**: 
       * Given an engine with configured encryption, but without key and salt, 
       * we give him several macros and we expect to retrieve them in logs without decrypt.

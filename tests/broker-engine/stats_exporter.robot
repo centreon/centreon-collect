@@ -119,9 +119,11 @@ BESE_TLS_EXPORT
 
 BESE_RRD_BROKER
     [Documentation]    Scenario: The stats_exporter output on central-rrd
-    ...    Given the central Broker sends its events to central-rrd, and both have a stats_exporter output
+    ...    Given the central Broker writes to the database and to central-rrd, and both have a stats_exporter output
     ...    When the stack is started
+    ...    And a service check result with metrics is received
     ...    Then the central Broker exports its RRD output connected, with the events it wrote
+    ...    And the central Broker exports the duration of its SQL statements
     ...    And central-rrd exports its input from the central Broker connected, with the values written to RRD files
     ...    And neither Broker counts the other as a poller
     [Teardown]    Ctn Stop Stats Exporter Stack    only_central=${False}
@@ -133,6 +135,7 @@ BESE_RRD_BROKER
     ${stats_output}    Catenate
     ...    {"name": "robot-stats-rrd", "type": "stats_exporter", "endpoint": "${COLLECTOR}", "export_interval": "1"}
     Ctn Broker Config Add Output    rrd    ${stats_output}
+    Ctn Config Broker Sql Output    central    unified_sql
     ${start}    Get Current Date
     Ctn Start Broker
     Ctn Start Engine
@@ -147,9 +150,15 @@ BESE_RRD_BROKER
     ${rrd_input}    Create Dictionary    centreon.broker.endpoint=central-rrd-master-input
     ${result}    Ctn Wait For Otlp Metric    centreon.broker.endpoint.connected    1    ${rrd_input}    30
     Should Be True    ${result}    central-rrd should export its input connected.
+    Ctn Process Service Check Result With Metrics    host_1    service_1    1    warning    3
     ${rrd_updates}    Create Dictionary    centreon.broker.endpoint=central-rrd-master-output
-    ${result}    Ctn Wait For Otlp Metric    centreon.broker.rrd.updates    ${None}    ${rrd_updates}    30
+    ${result}    Ctn Wait For Otlp Metric    centreon.broker.rrd.updates    ${None}    ${rrd_updates}    60
+    ...    at_least=1
     Should Be True    ${result}    central-rrd should export the values written to RRD files.
+    ${statements}    Create Dictionary    kind=statement
+    ${result}    Ctn Wait For Otlp Metric    centreon.broker.sql.query.duration    ${None}    ${statements}    30
+    ...    at_least=1
+    Should Be True    ${result}    The central Broker should export the duration of its SQL statements.
     FOR    ${broker}    IN    central-broker-master    central-rrd-master
         ${peer}    Create Dictionary    centreon.peer.name=${broker}
         ${result}    Ctn Wait For Otlp Metric    centreon.poller.connected    ${None}    ${peer}    1
