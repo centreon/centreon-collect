@@ -23,14 +23,14 @@ contents:
 overrides:
   rpm:
     depends:
-      - libgcrypt
       - libssh2
+      - libstdc++
       - centreon-clib = ${VERSION}-${RELEASE}${DIST}
   deb:
     depends:
       - centreon-clib (= ${VERSION}-${RELEASE}${DIST})
-      - libgcrypt20
       - libssh2-1
+      - libstdc++6
 
 rpm:
   summary: Centreon Connector SSH provide persistante connection between checks.

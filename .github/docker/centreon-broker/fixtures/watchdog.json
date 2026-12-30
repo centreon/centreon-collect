@@ -1,0 +1,13 @@
+{
+    "centreonBroker": {
+        "cbd": [
+            {
+                "name": "e2e-test-broker",
+                "configuration_file": "/etc/centreon-broker/central-broker.json",
+                "run": true,
+                "reload": true
+            }
+        ],
+        "log": "/var/log/centreon-broker/watchdog.log"
+    }
+}

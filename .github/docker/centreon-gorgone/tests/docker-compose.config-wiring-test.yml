@@ -1,0 +1,51 @@
+# Services for .github/scripts/gorgone-docker-config-wiring-test.sh.
+services:
+  poller-missing-secrets:
+    image: ${GORGONE_IMAGE}
+    environment:
+      TYPE: poller
+
+  # Stands in for centengine: group-writable /etc/centreon-engine with engine-context.json.
+  engine-context-init:
+    image: ${GORGONE_IMAGE}
+    user: root
+    entrypoint: ["sh", "-c"]
+    command:
+      - "mkdir -p /etc/centreon-engine && chown centreon-engine:centreon-engine /etc/centreon-engine && chmod 775 /etc/centreon-engine"
+    volumes:
+      - engine-context:/etc/centreon-engine
+
+  poller-with-secrets:
+    image: ${GORGONE_IMAGE}
+    environment:
+      TYPE: poller
+      APP_SECRET: runtime-test-app-secret
+      SALT: runtime-test-salt
+    volumes:
+      - engine-context:/etc/centreon-engine
+
+  poller-env-override:
+    image: ${GORGONE_IMAGE}
+    environment:
+      # The env-override confirmation is only logged at debug level.
+      GORGONE_LOG_LEVEL: debug
+      GORGONE__GORGONE__GORGONECORE__ID: "42"
+
+  central-stub:
+    image: alpine:3.20
+    command:
+      - sh
+      - -c
+      - "apk add --no-cache socat >/dev/null 2>&1 && exec socat -d -d TCP-LISTEN:9000,fork,reuseaddr SYSTEM:'cat > /dev/null'"
+
+  poller-central-contract:
+    image: ${GORGONE_IMAGE}
+    environment:
+      CENTRAL_HOST: central-stub
+      CENTRAL_PORT: "9000"
+      GORGONE_TOKEN: runtime-test-token
+    depends_on:
+      - central-stub
+
+volumes:
+  engine-context:

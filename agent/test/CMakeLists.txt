@@ -21,7 +21,8 @@ set(SRC_COMMON agent_info_test.cc check_test.cc check_exec_test.cc drive_size_te
                check_timeperiod_test.cc test_main.cc)
 
 if(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
-  set(SRC ${SRC_COMMON} config_test.cc check_linux_cpu_test.cc)
+  set(SRC ${SRC_COMMON} config_test.cc check_linux_cpu_test.cc
+          grpc_ca_bootstrap_test.cc)
 else()
   set(SRC
       ${SRC_COMMON}
@@ -64,6 +65,7 @@ if(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
     PRIVATE centagent_lib
             centreon_common_timeperiod
             centreon_common
+            centreon_grpc
             centreon_process
             centreon_hexdump
             centreon_file_system
