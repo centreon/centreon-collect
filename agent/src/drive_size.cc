@@ -372,38 +372,40 @@ drive_size_thread::get_fs_stats drive_size_thread::os_fs_stats;
 /**
  * @brief function run in a separate thread started by
  * check_drive_size::start_check
+ * os_fs_stats can hang on a network drive, so it is called without _queue_m:
+ * the io_context thread takes this mutex to push a request.
  *
  */
 void drive_size_thread::run() {
   auto keep_object_alive = shared_from_this();
-  while (_active) {
-    absl::MutexLock l(_queue_m);
-    _queue_m.Await(absl::Condition(this, &drive_size_thread::has_to_stop_wait));
-    if (!_active) {
-      return;
-    }
-    time_point now = std::chrono::system_clock::now();
-    while (!_queue.empty()) {
-      if (_queue.begin()->timeout < now) {
-        _queue.pop_front();
-      } else {
-        break;
+  while (true) {
+    async_data to_execute;
+    {
+      absl::MutexLock l(_queue_m);
+      _queue_m.Await(
+          absl::Condition(this, &drive_size_thread::has_to_stop_wait));
+      if (!_active) {
+        return;
       }
+      time_point now = std::chrono::system_clock::now();
+      while (!_queue.empty() && _queue.front().timeout < now) {
+        _queue.pop_front();
+      }
+      if (_queue.empty()) {
+        continue;
+      }
+      to_execute = std::move(_queue.front());
+      _queue.pop_front();
     }
 
-    if (!_queue.empty()) {
-      auto to_execute = _queue.begin();
-      std::list<fs_stat> stats =
-          os_fs_stats(*to_execute->request_filter, _logger);
-      // main code of this program is not thread safe, so we use io_context
-      // launched from main thread to call callback
-      asio::post(*_io_context,
-                 [result = std::move(stats),
-                  completion_handler = std::move(to_execute->handler)]() {
-                   completion_handler(result);
-                 });
-      _queue.erase(to_execute);
-    }
+    std::list<fs_stat> stats = os_fs_stats(*to_execute.request_filter, _logger);
+    // main code of this program is not thread safe, so we use io_context
+    // launched from main thread to call callback
+    asio::post(*_io_context,
+               [result = std::move(stats),
+                completion_handler = std::move(to_execute.handler)]() {
+                 completion_handler(result);
+               });
   }
 }
 
@@ -430,6 +432,9 @@ void drive_size_thread::async_get_fs_stats(
     const time_point& timeout,
     handler_type&& handler) {
   absl::MutexLock lck(_queue_m);
+  // while the worker is stuck, nobody else removes the expired requests
+  _queue.remove_if([now = std::chrono::system_clock::now()](
+                       const async_data& req) { return req.timeout < now; });
   _queue.push_back(
       {request_filter, std::forward<handler_type>(handler), timeout});
 }

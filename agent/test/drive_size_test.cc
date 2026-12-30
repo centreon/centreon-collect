@@ -19,6 +19,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
+#include <absl/synchronization/notification.h>
 #include <gtest/gtest.h>
 
 #include "com/centreon/common/rapidjson_helper.hh"
@@ -1200,4 +1201,91 @@ TEST_F(drive_size_test, unknown_drive_type_filter) {
       is_allowed(R"({"filter-storage-type": "hrunknown"})", hr_unknown));
   ASSERT_FALSE(is_allowed(R"({"filter-storage-type": "hrunknown"})",
                           hr_storage_fixed_disk));
+}
+
+/**
+ * @brief state of hung_drive_does_not_block_io_context. The worker, the checks
+ * and the handlers share its ownership, so it stays valid if the test gives up
+ * waiting for them.
+ */
+struct hung_drive_state {
+  // check keeps a reference to its service
+  Service serv;
+  absl::Notification scan_started;
+  absl::Notification release_scan;
+  absl::Notification second_check_started;
+  absl::Notification completed[2];
+  std::atomic_int status[2] = {-1, -1};
+
+  // os_fs_stats is a function pointer, it can't capture the state
+  static inline std::shared_ptr<hung_drive_state> current;
+};
+
+/**
+ * @brief a drive that hangs must delay neither the io_context thread nor the
+ * start of another check, and both checks succeed once it answers again
+ */
+TEST_F(drive_size_test, hung_drive_does_not_block_io_context) {
+  auto state = std::make_shared<hung_drive_state>();
+  state->serv = serv;
+  hung_drive_state::current = state;
+
+  // no worker uses os_fs_stats while it is replaced
+  check_drive_size::thread_kill();
+  drive_size_thread::os_fs_stats =
+      [](filter& filt, const std::shared_ptr<spdlog::logger>& logger) {
+        auto state = hung_drive_state::current;
+        if (!state->scan_started.HasBeenNotified()) {
+          state->scan_started.Notify();
+        }
+        state->release_scan.WaitForNotificationWithTimeout(absl::Seconds(30));
+        return compute(filt, logger);
+      };
+
+  rapidjson::Document args;
+  args.Parse("{}");
+  std::shared_ptr<check_drive_size> checks[2];
+  for (unsigned i = 0; i < 2; ++i) {
+    checks[i] = std::make_shared<check_drive_size>(
+        g_io_context, spdlog::default_logger(),
+        std::chrono::system_clock::now(), state->serv, args, nullptr,
+        [state, i](const std::shared_ptr<check>&, int status,
+                   const std::vector<com::centreon::common::perfdata>&,
+                   const std::list<std::string>&) {
+          state->status[i] = status;
+          state->completed[i].Notify();
+        },
+        std::make_shared<checks_statistics>(), nullptr,
+        [](const std::string&, const std::shared_ptr<check>&) {});
+  }
+
+  // longer than all the waits below: a lost request can't end as a timeout
+  constexpr auto check_timeout = std::chrono::seconds(120);
+
+  asio::post(*g_io_context, [to_start = checks[0], check_timeout] {
+    to_start->start_check(check_timeout);
+  });
+  EXPECT_TRUE(
+      state->scan_started.WaitForNotificationWithTimeout(absl::Seconds(10)))
+      << "the worker never called os_fs_stats";
+
+  asio::post(*g_io_context, [state, to_start = checks[1], check_timeout] {
+    to_start->start_check(check_timeout);
+    state->second_check_started.Notify();
+  });
+  EXPECT_TRUE(state->second_check_started.WaitForNotificationWithTimeout(
+      absl::Seconds(5)))
+      << "the io_context thread waited for the end of the hung scan";
+
+  // the drive answers again, whatever happened before
+  state->release_scan.Notify();
+  for (unsigned i = 0; i < 2; ++i) {
+    EXPECT_TRUE(
+        state->completed[i].WaitForNotificationWithTimeout(absl::Seconds(10)))
+        << "check " << i << " did not complete";
+    EXPECT_EQ(state->status[i], e_status::ok) << "check " << i;
+  }
+
+  check_drive_size::thread_kill();
+  drive_size_thread::os_fs_stats = compute;
 }

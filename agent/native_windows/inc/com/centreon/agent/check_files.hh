@@ -133,11 +133,17 @@ class check_files_thread
 
   absl::Mutex _queue_m;
   std::list<async_data> _queue ABSL_GUARDED_BY(_queue_m);
-  bool _active = true;
+  bool _active ABSL_GUARDED_BY(_queue_m) = true;
   std::shared_ptr<asio::io_context> _io_context;
   std::shared_ptr<spdlog::logger> _logger;
 
  public:
+  /**
+   * @brief function called by the worker to scan the files of a request
+   * (filter::find_files), replaced by tests to simulate a drive that hangs
+   */
+  static void (*scan)(filter&);
+
   check_files_thread(const std::shared_ptr<asio::io_context>& io_context,
                      const std::shared_ptr<spdlog::logger>& logger)
       : _io_context(io_context), _logger(logger) {}

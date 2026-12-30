@@ -441,6 +441,9 @@ void ::check_files_detail::filter::find_files() {
  *                                          check_files_thread
  *********************************************************************************************/
 
+void (*::check_files_detail::check_files_thread::scan)(filter&) =
+    [](filter& to_scan) { to_scan.find_files(); };
+
 /**
  * @brief Main execution loop for the check_files_thread.
  *
@@ -452,6 +455,8 @@ void ::check_files_detail::filter::find_files() {
  * further handling.
  *
  * Thread safety is ensured using absl::MutexLock and condition variables.
+ * scan can hang on a network drive, so it is called without _queue_m: the
+ * io_context thread takes this mutex to push a request.
  *
  * @note This method should not be called directly; it is intended to be run in
  * a thread context.
@@ -460,44 +465,43 @@ void ::check_files_detail::filter::find_files() {
 void ::check_files_detail::check_files_thread::run() {
   auto keep_object_alive = shared_from_this();
 
-  while (_active) {
-    absl::MutexLock l(_queue_m);
-    _queue_m.Await(absl::Condition(this, &check_files_thread::has_to_wait));
+  while (true) {
+    async_data to_execute;
+    {
+      absl::MutexLock l(_queue_m);
+      _queue_m.Await(absl::Condition(this, &check_files_thread::has_to_wait));
 
-    if (!_active) {
-      return;
-    }
+      if (!_active) {
+        return;
+      }
 
-    time_point now = std::chrono::system_clock::now();
-    while (!_queue.empty()) {
-      if (_queue.begin()->timeout < now) {
+      time_point now = std::chrono::system_clock::now();
+      while (!_queue.empty() && _queue.front().timeout < now) {
         _queue.pop_front();
-      } else {
-        break;
       }
+      if (_queue.empty()) {
+        continue;
+      }
+      to_execute = std::move(_queue.front());
+      _queue.pop_front();
     }
 
-    if (!_queue.empty()) {
-      auto to_execute = _queue.begin();
-      // Execute the filter to find files
-      auto filter = to_execute->request_filter;
-      try {
-        filter->find_files();
-        asio::post(
-            *_io_context,
-            [filter, completion_handler = std::move(to_execute->handler)]() {
-              completion_handler(filter->get_files_metadata(), "");
-            });
-      } catch (const std::exception& e) {
-        SPDLOG_LOGGER_ERROR(_logger, "Error while processing file check: {}",
-                            e.what());
-        asio::post(*_io_context,
-                   [msg_err = std::string(e.what()),
-                    completion_handler = std::move(to_execute->handler)]() {
-                     completion_handler({}, msg_err);
-                   });
-      }
-      _queue.erase(to_execute);
+    // Execute the filter to find files
+    auto filter = to_execute.request_filter;
+    try {
+      scan(*filter);
+      asio::post(*_io_context, [filter, completion_handler =
+                                            std::move(to_execute.handler)]() {
+        completion_handler(filter->get_files_metadata(), "");
+      });
+    } catch (const std::exception& e) {
+      SPDLOG_LOGGER_ERROR(_logger, "Error while processing file check: {}",
+                          e.what());
+      asio::post(*_io_context,
+                 [msg_err = std::string(e.what()),
+                  completion_handler = std::move(to_execute.handler)]() {
+                   completion_handler({}, msg_err);
+                 });
     }
   }
 }
@@ -532,6 +536,9 @@ void ::check_files_detail::check_files_thread::async_get_files(
     const time_point& timeout,
     handler_type&& handler) {
   absl::MutexLock lck(_queue_m);
+  // while the worker is stuck, nobody else removes the expired requests
+  _queue.remove_if([now = std::chrono::system_clock::now()](
+                       const async_data& req) { return req.timeout < now; });
   _queue.push_back(
       {request_filter, std::forward<handler_type>(handler), timeout});
 }
@@ -1045,6 +1052,12 @@ void check_files::_completion_handler(
     const absl::flat_hash_map<std::string, std::unique_ptr<file_metadata>>&
         result,
     const std::string& msg_err) {
+  // This run has timed out: the worker may already be scanning again for the
+  // next run and modifying result, so it must not be read.
+  if (start_check_index != _get_running_check_index()) {
+    return;
+  }
+
   auto result_size = result.size();
   e_status ret = e_status::ok;
   std::string output;

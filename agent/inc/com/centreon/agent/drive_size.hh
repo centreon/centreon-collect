@@ -188,7 +188,7 @@ class drive_size_thread
   std::list<async_data> _queue ABSL_GUARDED_BY(_queue_m);
   absl::Mutex _queue_m;
 
-  bool _active = true;
+  bool _active ABSL_GUARDED_BY(_queue_m) = true;
 
   std::shared_ptr<spdlog::logger> _logger;
 

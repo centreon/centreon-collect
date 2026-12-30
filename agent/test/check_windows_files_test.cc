@@ -18,8 +18,10 @@
 
 #include <random>
 
+#include <absl/synchronization/notification.h>
 #include <gtest/gtest.h>
 #include <re2/re2.h>
+#include <spdlog/sinks/ostream_sink.h>
 
 #include "check.hh"
 #include "check_files.hh"
@@ -920,4 +922,120 @@ TEST_F(check_files_test, non_ascii_path_pattern_and_filter) {
   EXPECT_NE(output.find("/1 files"), std::string::npos) << output;
 
   fs::remove_all(dir);
+}
+
+/**
+ * @brief state of late_result_of_timed_out_scan_is_ignored. The worker, the
+ * check and the handlers share its ownership, so it stays valid if the test
+ * gives up waiting for them.
+ */
+struct hung_scan_state {
+  // check keeps a reference to its service
+  Service serv;
+  std::ostringstream logs;
+  std::atomic_uint nb_scan{0};
+  absl::Notification scan_started;
+  absl::Notification release_scan;
+  absl::Notification second_run_started;
+  std::atomic_uint nb_completed{0};
+  absl::Notification completed[2];
+  std::atomic_int status[2] = {-1, -1};
+  std::string output[2];
+
+  // scan is a function pointer, it can't capture the state
+  static inline std::shared_ptr<hung_scan_state> current;
+};
+
+/**
+ * @brief The first scan hangs until its check times out and the same check
+ * starts again. Its late result must be ignored without being read, because the
+ * worker is then scanning for the second run, which must succeed.
+ * The first scan ends with an error: reading a late error leaves a log, whereas
+ * reading late metadata would only be a data race.
+ */
+TEST_F(check_files_test, late_result_of_timed_out_scan_is_ignored) {
+  using check_files_detail::check_files_thread;
+
+  auto state = std::make_shared<hung_scan_state>();
+  state->serv = serv;
+  hung_scan_state::current = state;
+
+  // no worker uses scan while it is replaced
+  check_files::thread_kill();
+  auto real_scan = check_files_thread::scan;
+  check_files_thread::scan = [](check_files_detail::filter& to_scan) {
+    auto state = hung_scan_state::current;
+    if (state->nb_scan++ == 0) {
+      state->scan_started.Notify();
+      state->release_scan.WaitForNotificationWithTimeout(absl::Seconds(30));
+      throw std::runtime_error("late error");
+    }
+    to_scan.find_files();
+  };
+
+  rapidjson::Document check_args;
+  check_args.Parse(fmt::format(R"({{"path": "{}", "max-depth": -1}})",
+                               root_.generic_string())
+                       .c_str());
+
+  auto logger = std::make_shared<spdlog::logger>(
+      "late_result",
+      std::make_shared<spdlog::sinks::ostream_sink_mt>(state->logs));
+
+  auto checker = std::make_shared<check_files>(
+      g_io_context, logger, std::chrono::system_clock::now(), state->serv,
+      check_args, nullptr,
+      [state](const std::shared_ptr<check>&, int status,
+              const std::vector<com::centreon::common::perfdata>&,
+              const std::list<std::string>& outputs) {
+        unsigned run = state->nb_completed++;
+        if (run < 2) {
+          state->status[run] = status;
+          state->output[run] = outputs.front();
+          state->completed[run].Notify();
+        }
+      },
+      std::make_shared<checks_statistics>(), nullptr,
+      [](const std::string&, const std::shared_ptr<check>&) {});
+
+  // first run: hangs and times out
+  asio::post(*g_io_context,
+             [checker] { checker->start_check(std::chrono::seconds(1)); });
+  EXPECT_TRUE(
+      state->scan_started.WaitForNotificationWithTimeout(absl::Seconds(10)))
+      << "the worker never started the first scan";
+  EXPECT_TRUE(
+      state->completed[0].WaitForNotificationWithTimeout(absl::Seconds(10)))
+      << "the first run did not time out while its scan was hung";
+
+  // second run, queued while the first scan is still hung. Its timeout is
+  // longer than all the waits below: a lost request can't end as a timeout
+  asio::post(*g_io_context, [state, checker] {
+    checker->start_check(std::chrono::seconds(120));
+    state->second_run_started.Notify();
+  });
+  EXPECT_TRUE(state->second_run_started.WaitForNotificationWithTimeout(
+      absl::Seconds(5)))
+      << "the io_context thread waited for the end of the hung scan";
+
+  state->release_scan.Notify();
+  bool second_completed =
+      state->completed[1].WaitForNotificationWithTimeout(absl::Seconds(20));
+  EXPECT_TRUE(second_completed) << "the second run did not complete";
+
+  check_files::thread_kill();
+  check_files_thread::scan = real_scan;
+
+  EXPECT_EQ(state->status[0], e_status::unknown);
+  EXPECT_EQ(state->nb_scan, 2u);
+  if (second_completed) {
+    EXPECT_EQ(state->nb_completed, 2u);
+    EXPECT_EQ(state->status[1], e_status::ok) << state->output[1];
+    EXPECT_TRUE(
+        RE2::FullMatch(state->output[1], R"(OK: All [1-9]\d* files are ok)"))
+        << state->output[1];
+    // the late result is handled before the one of the second run
+    EXPECT_EQ(state->logs.str().find("check_files error"), std::string::npos)
+        << "the late result of the first run was read: " << state->logs.str();
+  }
 }
