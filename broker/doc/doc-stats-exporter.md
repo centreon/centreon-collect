@@ -71,9 +71,9 @@ Resource: `service.name` = `centreon-broker`, `service.namespace` = `centreon`, 
 | `centreon.poller.connected_since` | Gauge, Unix s | same, connected peers only |
 | `centreon.poller.disconnections` | Cumulative sum, `{disconnection}` | same, plus `reason` = `graceful` or `abnormal` |
 | `centreon.poller.running` | Gauge, 0 or 1 | `centreon.poller.id`, `centreon.poller.name` |
-| `centreon.poller.events.received` | Cumulative sum, `{event}` | `centreon.poller.id`, `centreon.poller.name`, `centreon.peer.name`: events received on the connection of the poller |
-| `centreon.poller.heartbeat.last_received` | Gauge, Unix s | same, once a heartbeat was received |
-| `centreon.poller.info` | Gauge, always 1 | same, plus `centreon.engine.version` |
+| `centreon.poller.events.received` | Cumulative sum, `{event}` | `centreon.poller.id`, `centreon.poller.name`, `centreon.peer.name`: events received on the connection of the poller, heartbeats included |
+| `centreon.poller.heartbeat.last_received` | Gauge, Unix s | `centreon.poller.id`, `centreon.poller.name`, once a heartbeat was received |
+| `centreon.poller.info` | Gauge, always 1 | `centreon.poller.id`, `centreon.poller.name`, `centreon.engine.version` |
 | `centreon.pollers` | Gauge, `{poller}` | `state` = `ok`, `stale`, `disconnected`, `stopped` (all four, 0 included) |
 
 The cumulative sums carry the time they count from in `start_time_unix_nano`: the creation of the stats_exporter output (the start of Broker, or a reload that changes its configuration, which also restarts `process.uptime`), except the endpoint counters (creation of the endpoint, or connection of the client for an acceptor), the RRD and Lua counters (opening of the stream, which a reconnection renews) and the SQL counters and histograms (creation of the SQL connection). A connection or a stream that starts again starts its counters again.
@@ -82,7 +82,7 @@ The cumulative sums carry the time they count from in `start_time_unix_nano`: th
 
 ## Alerting
 
-Broker cannot report its own end: alert on the absence of `process.uptime` for a few export intervals (Prometheus: `absent_over_time(process_uptime_seconds[2m])`). Other useful rules: `centreon_pollers{state!="ok"} > 0`, `time() - centreon_poller_heartbeat_last_received_seconds > 90` (the age of the last heartbeat is computed by the query, not exported), `rate(centreon_poller_events_received_total[5m]) == 0` (a poller that sends heartbeats but no check results), `centreon_broker_endpoint_connected == 0`, `increase(centreon_broker_endpoint_errors_total[10m]) > 0`, `increase(centreon_broker_sql_errors_total{error_type="deadlock"}[10m]) > 0`, `histogram_quantile(0.99, rate(centreon_broker_sql_query_duration_seconds_bucket[5m]))`, `increase(centreon_poller_disconnections_total{reason="abnormal"}[10m]) > 0`, a growing `centreon_broker_muxer_queued_events` on the SQL output.
+Broker cannot report its own end: alert on the absence of `process.uptime` for a few export intervals (Prometheus: `absent_over_time(process_uptime_seconds[2m])`). Other useful rules: `centreon_pollers{state!="ok"} > 0`, `time() - centreon_poller_heartbeat_last_received_seconds > 90` (the age of the last heartbeat is computed by the query, not exported), `rate(centreon_poller_events_received_total[5m]) == 0` (a poller connected but silent: heartbeats count as events, so this does not detect a poller that sends heartbeats and no check results), `centreon_broker_endpoint_connected == 0`, `increase(centreon_broker_endpoint_errors_total[10m]) > 0`, `increase(centreon_broker_sql_errors_total{error_type="deadlock"}[10m]) > 0`, `histogram_quantile(0.99, rate(centreon_broker_sql_query_duration_seconds_bucket[5m]))`, `increase(centreon_poller_disconnections_total{reason="abnormal"}[10m]) > 0`, a growing `centreon_broker_muxer_queued_events` on the SQL output.
 
 **Out of scope: the communication of the pollers through Gorgone (Gorgone's `GET /internal/constatus` gives the last ping per node).**
 
