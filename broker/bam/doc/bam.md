@@ -103,7 +103,7 @@ All nodes implement `bool_value`:
 | `bool_more_than` | Numeric greater-than. |
 | `bool_not_equal` | Numeric inequality. |
 
-The expression text is stored in `mod_bam_boolean.expression` and parsed at startup by `exp_parser` / `exp_tokenizer` / `exp_builder`.
+The expression text is stored in `mod_bam_boolean.expression` and parsed at startup by `exp_parser` / `exp_tokenizer` / `exp_builder`. How the services it names are found is described in [Services read from the configuration](#services-read-from-the-configuration-reader_v2).
 
 #### Impact direction
 
@@ -211,6 +211,18 @@ monitoring_stream()
         ├── initialize()      -- publish initial states of all BAs/KPIs
         └── _read_cache()     -- restore inherited downtimes from persistent cache
 ```
+
+### Services read from the configuration (`reader_v2`)
+
+`configuration::reader_v2` reads the BAM configuration from the `centreon` database, at startup and at each `update()`. The `service` table can hold hundreds of thousands of rows, so it is never read as a whole. After the BAs, `reader_v2` reads in this order:
+
+1. **The KPIs.** A service KPI already carries its host ID and its service ID. A meta-service KPI only carries the ID of its meta-service: one query on the virtual services `meta_<id>` gives the IDs of all of them. If one is missing, the whole BAM configuration is refused.
+2. **The boolean expressions.** They name their services: `{host service}` or `SERVICESTATUS(host, service)`.
+3. **The mapping of the services** (`hst_svc_mapping`), built from the two previous steps:
+   - `exp_parser::get_named_services()` extracts the names from each expression, and one query gives their IDs. `exp_builder` then finds them in the mapping. An expression that names an unknown service is discarded, with an error in the log.
+   - One query tells which services of the KPIs, virtual services of the meta-services included, are activated. The KPI applier ignores a KPI whose service is deactivated.
+
+A service missing from the mapping is considered activated.
 
 ### Initial event restoration (`set_initial_event`)
 

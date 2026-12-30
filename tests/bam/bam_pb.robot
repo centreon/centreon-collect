@@ -1323,6 +1323,59 @@ BA_IMPACT_IMPACT
         Should Be True    ${result}    The BA changed during Broker reload.
     END
 
+BA_DEACTIVATED_SERVICE
+    [Documentation]    Scenario: The KPIs of the deactivated services are ignored
+    ...    Given a BA of type "worst" with three service KPIs, service_302, service_303 and service_314
+    ...    And service_303 is deactivated
+    ...    And service_314 is deactivated and attached to its host through a hostgroup
+    ...    When Broker loads the BAM configuration
+    ...    Then the KPIs of service_303 and service_314 are ignored
+    ...    And the BA stays OK when these two services are CRITICAL
+    ...    And the BA is CRITICAL when service_302 is CRITICAL
+    [Tags]    broker    engine    bam    MON-219280
+    Ctn BAM Init
+
+    ${id_ba__sid}    Ctn Create Ba    test    worst    100    100
+    Ctn Add Service Kpi    host_16    service_302    ${id_ba__sid[0]}    40    30    20
+    Ctn Add Service Kpi    host_16    service_303    ${id_ba__sid[0]}    40    30    20
+    Ctn Add Service Kpi    host_16    service_314    ${id_ba__sid[0]}    40    30    20
+
+    # The services and their relations are created again by each Ctn BAM Init:
+    # there is nothing to restore at the end of the test.
+    Connect To Database    pymysql    ${DBNameConf}    ${DBUser}    ${DBPass}    ${DBHost}    ${DBPort}
+    Execute SQL String
+    ...    UPDATE service SET service_activate='0' WHERE service_description IN ('service_303','service_314')
+    Execute SQL String
+    ...    UPDATE host_service_relation SET host_host_id=NULL WHERE service_service_id=314
+    Disconnect From Database
+
+    ${start}    Get Current Date
+    Ctn Start Broker
+    Ctn Start Engine
+    Ctn Wait For Engine To Be Ready    ${start}
+
+    ${content}    Create List
+    ...    ignoring kpi '2' linked to a deactivated service
+    ...    ignoring kpi '3' linked to a deactivated service
+    ${result}    Ctn Find In Log With Timeout    ${centralLog}    ${start}    ${content}    60
+    Should Be True    ${result}    The KPIs of service_303 and service_314 should be ignored
+
+    Ctn Process Service Result Hard    host_16    service_302    0    output ok for service_302
+    Ctn Process Service Result Hard    host_16    service_303    2    output critical for service_303
+    Ctn Process Service Result Hard    host_16    service_314    2    output critical for service_314
+    ${result}    Ctn Check Service Status With Timeout    host_16    service_303    2    60    HARD
+    Should Be True    ${result}    The service (host_16,service_303) is not CRITICAL as expected
+    ${result}    Ctn Check Service Status With Timeout    host_16    service_314    2    60    HARD
+    Should Be True    ${result}    The service (host_16,service_314) is not CRITICAL as expected
+    ${result}    Ctn Check Ba Status With Timeout    test    0    60
+    Ctn Dump Ba On Error    ${result}    ${id_ba__sid[0]}
+    Should Be True    ${result}    The BA test is not OK as expected
+
+    Ctn Process Service Result Hard    host_16    service_302    2    output critical for service_302
+    ${result}    Ctn Check Ba Status With Timeout    test    2    60
+    Ctn Dump Ba On Error    ${result}    ${id_ba__sid[0]}
+    Should Be True    ${result}    The BA test did not follow service_302
+
 BA_DISABLED
     [Documentation]    create a disabled BA with timeperiods and reporting filter don't create error message
     [Tags]    broker    engine    bam    MON-33778

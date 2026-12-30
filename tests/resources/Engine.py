@@ -437,6 +437,71 @@ define command {{
             ff.write(retval)
         return service_id
 
+    def create_meta_host(self):
+        """
+        Create the host _Module_Meta that holds the virtual services of the
+        meta-services. It is written beside the BAM objects, so the BAM
+        configuration must be added to Engine.
+
+        Returns:
+            The ID of the host.
+        """
+        self.last_host_id += 1
+        host_id = self.last_host_id
+        with open(f"{CONF_DIR}/config0/centreon-bam-host.cfg", "a+") as ff:
+            ff.write(f"""define host {{
+  host_name                      _Module_Meta
+  alias                          Meta Service Calculate Module For Centreon
+  address                        127.0.0.1
+  check_command                  centreon-bam-host-alive
+  max_check_attempts             3
+  check_interval                 1
+  active_checks_enabled          0
+  passive_checks_enabled         0
+  check_period                   centreon-bam-timeperiod
+  notification_period            centreon-bam-timeperiod
+  notification_options           d
+  _HOST_ID                       {host_id}
+  register                       1
+}}
+""")
+        return host_id
+
+    def create_meta_service(self, meta_id: int, display_name: str):
+        """
+        Create the virtual service of a meta-service on the host _Module_Meta.
+        The service is passive: its status is chosen by the test.
+
+        Args:
+            meta_id (int): The ID of the meta-service.
+            display_name (str): The name of the meta-service.
+
+        Returns:
+            The ID of the service.
+        """
+        self.last_service_id += 1
+        service_id = self.last_service_id
+        with open(f"{CONF_DIR}/config0/centreon-bam-services.cfg", "a+") as ff:
+            ff.write(f"""define service {{
+    service_description             meta_{meta_id}
+    display_name                    {display_name}
+    host_name                       _Module_Meta
+    check_command                   centreon-bam-check!{meta_id}
+    max_check_attempts              3
+    check_interval                  5
+    retry_interval                  1
+    active_checks_enabled           0
+    passive_checks_enabled          1
+    check_period                    centreon-bam-timeperiod
+    notification_period             24x7
+    notifications_enabled           0
+    event_handler_enabled           0
+    _SERVICE_ID                     {service_id}
+    register                        1
+}}
+""")
+        return service_id
+
     @staticmethod
     def create_command(cmd):
         retval: str
@@ -2368,6 +2433,37 @@ def ctn_add_service_kpi(host: str, serv: str, id_ba: int, critical_impact: int, 
     global dbconf
     dbconf.ctn_add_service_kpi(
         host, serv, id_ba, critical_impact, warning_impact, unknown_impact)
+
+
+def ctn_create_meta_service(name: str):
+    """
+    Create a meta-service and its virtual service meta_<ID> on the host
+    _Module_Meta. The BAM configuration must already be added to Engine.
+
+    Args:
+        name (str): The name of the meta-service.
+
+    Returns:
+        The ID of the meta-service.
+    """
+    global dbconf
+    return dbconf.ctn_create_meta_service(name)
+
+
+def ctn_add_meta_service_kpi(meta_id: int, id_ba: int, critical_impact: int, warning_impact: int, unknown_impact: int):
+    """
+    Add a meta-service KPI.
+
+    Args:
+        meta_id (int): The ID of the meta-service.
+        id_ba (int): ID of the parent BA of the KPI.
+        critical_impact (int): Impact weight in the event of a Critical condition, in real-time monitoring
+        warning_impact (int): Impact weight in the event of a Warning condition, in real-time monitoring.
+        unknown_impact (int): Impact weight in the event of an Unknown condition, in real-time monitoring.
+    """
+    global dbconf
+    dbconf.ctn_add_meta_service_kpi(
+        meta_id, id_ba, critical_impact, warning_impact, unknown_impact)
 
 
 def ctn_remove_service_kpi(id_ba: int, host: str, svc: str):

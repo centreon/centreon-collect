@@ -58,6 +58,7 @@ class DbConf:
         self.services_per_host_count = int(
             len(engine.services)/len(engine.hosts))
         self.commands_per_poller_count = 50
+        self.module_meta_hid = None
         self.ctn_clear_db()
         self.engine = engine
 
@@ -95,6 +96,8 @@ class DbConf:
                 cursor.execute("DELETE FROM mod_bam_boolean")
                 cursor.execute(
                     "ALTER TABLE mod_bam_boolean AUTO_INCREMENT = 1")
+                cursor.execute("DELETE FROM meta_service")
+                cursor.execute("ALTER TABLE meta_service AUTO_INCREMENT = 1")
                 cursor.execute("DELETE FROM timeperiod")
                 cursor.execute("ALTER TABLE timeperiod AUTO_INCREMENT = 1")
                 cursor.execute("SET GLOBAL FOREIGN_KEY_CHECKS=0")
@@ -318,6 +321,68 @@ VALUES (1,'24x7','24_Hours_A_Day,_7_Days_A_Week','00:00-24:00','00:00-24:00','00
             with connection.cursor() as cursor:
                 cursor.execute("INSERT INTO mod_bam_kpi (host_id,service_id,id_ba,drop_warning,drop_critical,drop_unknown,config_type) VALUES ({},{},{},{},{},{},'1')".format(
                     self.host[host], self.service[serv], id_ba, warning_impact, critical_impact, unknown_impact))
+
+            connection.commit()
+
+    def ctn_create_meta_service(self, name: str):
+        """
+        Create a meta-service and its virtual service meta_<ID>, in the
+        centreon database and in the Engine configuration. The host
+        _Module_Meta is created with the first one.
+
+        Args:
+            name: name of the meta-service.
+
+        Returns:
+            The ID of the meta-service.
+        """
+        connection = pymysql.connect(host=DB_HOST,
+                                     user=DB_USER,
+                                     password=DB_PASS,
+                                     database=DB_NAME_CONF,
+                                     charset='utf8mb4',
+                                     cursorclass=pymysql.cursors.DictCursor)
+
+        with connection:
+            with connection.cursor() as cursor:
+                if self.module_meta_hid is None:
+                    self.module_meta_hid = self.engine.create_meta_host()
+                    cursor.execute(
+                        f"INSERT INTO host (host_id, host_name, host_register, host_activate) VALUES ({self.module_meta_hid}, '_Module_Meta', '2', '1')")
+                cursor.execute(
+                    f"INSERT INTO meta_service (meta_name, meta_activate) VALUES ('{name}', '1')")
+                meta_id = cursor.lastrowid
+                sid = self.engine.create_meta_service(meta_id, name)
+                cursor.execute(
+                    f"INSERT INTO service (service_id, service_description, display_name, service_register) VALUES ({sid}, 'meta_{meta_id}', '{name}', '2')")
+                cursor.execute(
+                    f"INSERT INTO host_service_relation (host_host_id, service_service_id) VALUES ({self.module_meta_hid}, {sid})")
+
+            connection.commit()
+            return meta_id
+
+    def ctn_add_meta_service_kpi(self, meta_id: int, id_ba: int, critical_impact: int, warning_impact: int, unknown_impact: int):
+        """
+        Add a meta-service KPI to a BA, in the centreon database.
+
+        Args:
+            meta_id: ID of the meta-service.
+            id_ba: ID of the parent BA of the KPI.
+            critical_impact: impact of the KPI when the meta-service is CRITICAL.
+            warning_impact: impact of the KPI when the meta-service is WARNING.
+            unknown_impact: impact of the KPI when the meta-service is UNKNOWN.
+        """
+        connection = pymysql.connect(host=DB_HOST,
+                                     user=DB_USER,
+                                     password=DB_PASS,
+                                     database=DB_NAME_CONF,
+                                     charset='utf8mb4',
+                                     cursorclass=pymysql.cursors.DictCursor)
+
+        with connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"INSERT INTO mod_bam_kpi (kpi_type,meta_id,id_ba,drop_warning,drop_critical,drop_unknown,config_type) VALUES ('1',{meta_id},{id_ba},{warning_impact},{critical_impact},{unknown_impact},'1')")
 
             connection.commit()
 

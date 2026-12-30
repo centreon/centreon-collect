@@ -165,8 +165,10 @@ if(WITH_TESTING)
       ${TEST_DIR}/ba/downtimes_instances.cc
       ${TEST_DIR}/ba/kpi_ba.cc
       ${TEST_DIR}/configuration/applier-boolexp.cc
+      ${TEST_DIR}/configuration/hst_svc_mapping.cc
       ${TEST_DIR}/exp_builder/exp_builder.cc
       ${TEST_DIR}/exp_builder/availability_builder.cc
+      ${TEST_DIR}/exp_parser/get_named_services.cc
       ${TEST_DIR}/exp_parser/get_postfix.cc
       ${TEST_DIR}/exp_tokenizer/next.cc
       ${TEST_DIR}/time/check_timeperiod.cc
