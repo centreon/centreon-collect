@@ -372,7 +372,7 @@ absl::flat_hash_set<uint32_t> applier::ba::bas_with_inherited_downtime() const {
 
 /**
  *  @brief End of a reload of Broker, once the KPIs are applied (see section 10
- *  of doc/broker/bam-inherited-downtimes-en.md):
+ *  of docs/architecture/broker/bam-inherited-downtimes-en.md):
  *  - all the BAs are computed again, silently;
  *  - each BA publishes what differs from before the reload, once.
  *

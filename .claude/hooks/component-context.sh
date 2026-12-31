@@ -114,10 +114,10 @@ add() { # appends the files not loaded yet
 add ARCHITECTURE.md "$conv/global.md"
 note=""
 case "$component" in
-  cma) add "$arch/cma.md" "$conv/cma.md" ;;
-  engine) add "$arch/engine.md" "$conv/engine.md" ;;
-  broker) add "$arch/broker.md" "$conv/broker.md" ;;
-  engine-broker) add "$arch/engine.md" "$conv/engine.md" "$arch/broker.md" "$conv/broker.md"
+  cma) add "$arch/agent/README.md" "$conv/cma.md" ;;
+  engine) add "$arch/engine/README.md" "$conv/engine.md" ;;
+  broker) add "$arch/broker/README.md" "$conv/broker.md" ;;
+  engine-broker) add "$arch/engine/README.md" "$conv/engine.md" "$arch/broker/README.md" "$conv/broker.md"
     note=" This path is on the Engine-Broker boundary (BBDO events, cbmod): both component files apply." ;;
   shared) note=" This code is shared by Engine, Broker and the CMA: component rules (CMA included) do not apply; build and run the unit tests of every consumer." ;;
   tests) ;;

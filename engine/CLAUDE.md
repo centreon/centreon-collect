@@ -1,6 +1,6 @@
 # engine/ — Centreon Engine (binary `centengine`)
 
-Configuration model: `common/engine_conf/`. Broker bridge: `engine/src/broker.cc` with `broker/neb/` (`cbmod`, Broker code, see `docs/architecture/broker.md`). CMA side of the OpenTelemetry module (`modules/opentelemetry/**/centreon_agent/`): `agent/CLAUDE.md` and the CMA files. Testing rules: `docs/testing.md`.
+Configuration model: `common/engine_conf/`. Broker bridge: `engine/src/broker.cc` with `broker/neb/` (`cbmod`, Broker code, see `docs/architecture/broker/README.md`). CMA side of the OpenTelemetry module (`modules/opentelemetry/**/centreon_agent/`): `agent/CLAUDE.md` and the CMA files. Testing rules: `docs/testing.md`.
 
 ## Commands
 
@@ -18,7 +18,7 @@ Robot: `tests/engine/`, `tests/broker-engine/` (setup in `tests/README.md`, then
 
 ## Architecture
 
-@../docs/architecture/engine.md
+@../docs/architecture/engine/README.md
 
 ## Conventions
 

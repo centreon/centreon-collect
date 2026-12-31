@@ -1,6 +1,6 @@
 # Broker development conventions
 
-Component file of [`global.md`](global.md), which applies first. Architecture: [`../architecture/broker.md`](../architecture/broker.md). Tests: [`../testing.md`](../testing.md).
+Component file of [`global.md`](global.md), which applies first. Architecture: [`../architecture/broker/README.md`](../architecture/broker/README.md). Tests: [`../testing.md`](../testing.md).
 
 These rules apply to `broker/` and to the BBDO contract seen from Broker (`bbdo/`, `engine/src/broker.cc`). In `common/` and `clib/`, only the global conventions apply. CMA rules never apply here.
 
@@ -31,7 +31,7 @@ Adding a protobuf event, in one pull request:
 2. `de_pb_<name>` at the end of its enum in `bbdo/events.hh`, below 64.
 3. The `pb_<name>` alias and its `register_event(type, "<Name>", &pb_<name>::operations, "<table>")` in the module's `broker_module_init` (`broker/neb/src/broker.cc` for NEB events). Names must be unique: the first registration wins.
 4. Producer: `engine/src/broker.cc` (through `cbm->write()`), only when `cbm->use_protobuf()`, or the Broker module that creates it.
-5. Consumers: an entry in `unified_sql::stream::neb_processing_table` at the element's index (`nullptr` if ignored), the global cache when outputs need it (`broker/doc/broker-doc.md` § Adding a new proto class to the cache), BAM if it is a BAM input.
+5. Consumers: an entry in `unified_sql::stream::neb_processing_table` at the element's index (`nullptr` if ignored), the global cache when outputs need it (`docs/architecture/broker/broker-doc.md` § Adding a new proto class to the cache), BAM if it is a BAM input.
 6. Unit test of the serialisation and a Robot test of the producer–consumer path.
 
 Rules:
@@ -94,3 +94,6 @@ The code below predates these conventions. Do not use it as a model, and fix it 
 | Many files (`modules.cc`, `cbmod.cc`, `engine.cc`...) | `_logger->info(...)` method calls instead of `SPDLOG_LOGGER_*` macros |
 | `broker/stats_exporter/` | Not in the build, while `config::parser` adds `15-stats_exporter.so` |
 | `broker/CMakeLists.txt` | `add_broker_module(DUMP OFF)` without a `broker/dump/` directory |
+| `config::parser::_parse_endpoint` (`broker/core/src/config/parser.cc`) | Accepted: JSON booleans and numbers are also taken for endpoint keys and stored in `cfg.params` as their text (`true`, `5670`), because Centreon Web writes some of them unquoted |
+| `otlp::stream::write` (`broker/otlp/src/stream.cc`) | Accepted: events are acknowledged on receipt, before the export; a failed export only increments `_stat_export_errors` and its datapoints are lost. Not a model for an output that must not lose events |
+| `bbdo/neb.proto` `Service` | Accepted: field 88 was `string command_line` in 25.11, then reused as `int32 instance_id` and retyped to `uint64`. Removed fields are not declared `reserved`. The number is released: never change it again |

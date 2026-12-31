@@ -1,6 +1,6 @@
 ---
 name: update-guidelines
-description: Update the architecture description or the development guidelines of centreon-collect (ARCHITECTURE.md, docs/architecture/*.md, docs/conventions/*.md, docs/testing.md), for one component or for the whole repository, and hand over to /create-adr when the change is structuring. Use when the user wants to add, change or remove a convention, a review criterion, a test rule or a piece of architecture description, or says "update the architecture", "update the conventions", "add a rule", "mets à jour l'architecture", "mets à jour les guidelines", "ajoute une convention".
+description: Update the architecture description or the development guidelines of centreon-collect (ARCHITECTURE.md, docs/architecture/<component>/*.md, docs/conventions/*.md, docs/testing.md), for one component or for the whole repository, and hand over to /create-adr when the change is structuring. Use when the user wants to add, change or remove a convention, a review criterion, a test rule or a piece of architecture description, or says "update the architecture", "update the conventions", "add a rule", "mets à jour l'architecture", "mets à jour les guidelines", "ajoute une convention".
 argument-hint: "[change in a few words] [Jira key]"
 ---
 
@@ -30,7 +30,7 @@ Decide from the Components table and the Zones of `ARCHITECTURE.md`:
 
 | The change concerns | File |
 |---|---|
-| One documented component (CMA, Engine, Broker) | `docs/architecture/<component>.md` or `docs/conventions/<component>.md`, the section it changes |
+| One documented component (CMA, Engine, Broker) | `docs/architecture/<component>/README.md` (or another note of that folder) or `docs/conventions/<component>.md`, the section it changes |
 | Every component, or code shared between them (`common/`, `clib/`) | `docs/conventions/global.md` |
 | A contract between components, the dependency direction, the review criteria, the build, the CI | `ARCHITECTURE.md` |
 | Tests or CI dispatch | `docs/testing.md`, in the component section when it has one |
@@ -66,7 +66,7 @@ Only when the user confirmed an ADR in step 3. Invoke the `create-adr` skill on 
 - the section changed in step 4, as the section to link from;
 - the note that the rewrite of that section is already on the branch and belongs to the same pull request, as the user agreed.
 
-`/create-adr` writes the ADR, its line in § Records, and links it from the section. Check that the section states the rule and links `ADR-NNNN` (relative link: `../adr/NNNN-<slug>.md` from `docs/*/`, `docs/adr/NNNN-<slug>.md` from `ARCHITECTURE.md`). `/create-adr` opens the pull request: skip step 6.
+`/create-adr` writes the ADR, its line in § Records, and links it from the section. Check that the section states the rule and links `ADR-NNNN` using the record's path relative to the linking file. Use `../../adr/<component>/NNNN-<slug>.md` from `docs/architecture/<component>/`, `../adr/<component>/NNNN-<slug>.md` from `docs/conventions/`, and `docs/adr/<component>/NNNN-<slug>.md` from `ARCHITECTURE.md`. `/create-adr` opens the pull request: skip step 6.
 
 ## 6. Open the pull request
 

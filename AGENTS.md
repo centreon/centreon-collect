@@ -8,7 +8,7 @@ Collection side of Centreon: monitoring agent (CMA), Engine, Broker, shared libr
 |---|---|
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Always: components, contracts, review criteria, build, CI |
 | [`docs/conventions/global.md`](docs/conventions/global.md) | Always |
-| `docs/architecture/<component>.md`, `docs/conventions/<component>.md` | The component has them (see the Components table of `ARCHITECTURE.md`) |
+| `docs/architecture/<component>/README.md` (and the other notes of that folder), `docs/conventions/<component>.md` | The component has them (see the Components table of `ARCHITECTURE.md`) |
 | [`docs/testing.md`](docs/testing.md) | The change needs a test, touches a test or CI |
 | [`docs/adr/`](docs/adr/README.md) | The change takes or reopens a structuring decision |
 

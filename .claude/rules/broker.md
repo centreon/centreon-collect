@@ -13,4 +13,4 @@ paths:
 
 # Broker scope
 
-This path belongs to Centreon Broker or to the BBDO contract but lives outside `broker/`. Before changing it, read `docs/architecture/broker.md` and `docs/conventions/broker.md` (they add to `ARCHITECTURE.md` and `docs/conventions/global.md`), and name them in the plan. A change to `bbdo/` or `engine/src/broker.cc` also follows `docs/conventions/engine.md`, and the producer (`engine/src/broker.cc`, `broker/neb/`) and the consumers change in the same pull request.
+This path belongs to Centreon Broker or to the BBDO contract but lives outside `broker/`. Before changing it, read `docs/architecture/broker/README.md` and `docs/conventions/broker.md` (they add to `ARCHITECTURE.md` and `docs/conventions/global.md`), and name them in the plan. A change to `bbdo/` or `engine/src/broker.cc` also follows `docs/conventions/engine.md`, and the producer (`engine/src/broker.cc`, `broker/neb/`) and the consumers change in the same pull request.

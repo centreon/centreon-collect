@@ -9,4 +9,4 @@ paths:
 
 # Engine scope
 
-This path belongs to Centreon Engine but lives outside `engine/`. Before changing it, read `docs/architecture/engine.md` and `docs/conventions/engine.md` (they add to `ARCHITECTURE.md` and `docs/conventions/global.md`), and name them in the plan. CMA suites (`tests/**/cma*.robot`) follow the CMA files instead.
+This path belongs to Centreon Engine but lives outside `engine/`. Before changing it, read `docs/architecture/engine/README.md` and `docs/conventions/engine.md` (they add to `ARCHITECTURE.md` and `docs/conventions/global.md`), and name them in the plan. CMA suites (`tests/**/cma*.robot`) follow the CMA files instead.
