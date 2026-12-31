@@ -389,141 +389,167 @@ static void get_ulong(io::data const& t,
 }
 
 /**
- *  Serialize an event in the BBDO protocol.
+ * @brief Write the header of a BBDO packet. The packets of a long event follow
+ * each other in the same buffer, so a header may not be aligned: that is why
+ * memcpy() is used.
  *
- *  @param[in] e  Event to serialize.
+ * @param[out] header The BBDO_HEADER_SIZE bytes to fill.
+ * @param[in] size The size of the payload following the header.
+ * @param[in] e The event carried by the packet.
+ */
+static void fill_header(char* header, uint16_t size, const io::data& e) {
+  const uint16_t net_size = htons(size);
+  const uint32_t ids[] = {htonl(e.type()), htonl(e.source_id),
+                          htonl(e.destination_id)};
+  memcpy(header + 2, &net_size, sizeof(net_size));
+  memcpy(header + 4, ids, sizeof(ids));
+  const uint16_t checksum =
+      htons(misc::crc16_ccitt(header + 2, BBDO_HEADER_SIZE - 2));
+  memcpy(header, &checksum, sizeof(checksum));
+}
+
+/**
+ * @brief Serialize a protobuf event in the BBDO protocol. protobuf writes
+ * directly behind the header, in the buffer that is sent.
  *
- *  @return Serialized event.
+ * @param[in] info The information about the event, that has no mapping.
+ * @param[in] e The event to serialize.
+ *
+ * @return The serialized event.
+ *
+ * @throw msg_fmt if the event cannot be serialized.
+ */
+static std::unique_ptr<io::raw> serialize_protobuf(const io::event_info& info,
+                                                   const io::data& e) {
+  auto retval = std::make_unique<io::raw>();
+  std::vector<char>& data = retval->get_buffer();
+  const size_t size =
+      info.get_operations().serialize(e, data, BBDO_HEADER_SIZE);
+
+  if (size < 0xffff) {
+    fill_header(data.data(), size, e);
+    return retval;
+  }
+
+  /* The event does not fit in one packet. A packet of 0xffff bytes means that
+   * another one follows, so the last one is always smaller, and empty when the
+   * size is a multiple of 0xffff. */
+  std::vector<char> packets_buffer;
+  packets_buffer.reserve(size + (size / 0xffff + 1) * BBDO_HEADER_SIZE);
+  const char* payload = data.data() + BBDO_HEADER_SIZE;
+  size_t left = size;
+  size_t chunk;
+  do {
+    chunk = std::min<size_t>(left, 0xffff);
+    const size_t header_pos = packets_buffer.size();
+    packets_buffer.resize(header_pos + BBDO_HEADER_SIZE);
+    fill_header(packets_buffer.data() + header_pos, chunk, e);
+    packets_buffer.insert(packets_buffer.end(), payload, payload + chunk);
+    payload += chunk;
+    left -= chunk;
+  } while (chunk == 0xffff);
+  data = std::move(packets_buffer);
+  return retval;
+}
+
+/**
+ * @brief Serialize an event in the BBDO protocol.
+ *
+ * @param[in] e The event to serialize.
+ *
+ * @return The serialized event, owned by the caller, or nullptr if the event is
+ * not registered.
+ *
+ * @throw msg_fmt if the event cannot be serialized.
  */
 io::raw* basic_stream::serialize(const io::data& e) {
-  std::deque<std::vector<char>> queue;
-
   // Get event info (mapping).
   const io::event_info* info = io::events::instance().get_event_info(e.type());
+  if (info && !info->get_mapping())
+    return serialize_protobuf(*info, e).release();
+
+  std::deque<std::vector<char>> queue;
   if (info) {
+    // Serialization buffer.
+    queue.emplace_back(std::vector<char>());
+    auto* header = &queue.back();
+    header->resize(BBDO_HEADER_SIZE);
+    queue.emplace_back(std::vector<char>());
+    auto* content = &queue.back();
+
     // Serialize properties of the object.
-    const mapping::entry* current_entry = info->get_mapping();
-    if (current_entry) {
-      // Serialization buffer.
-      queue.emplace_back(std::vector<char>());
-      auto* header = &queue.back();
-      header->resize(BBDO_HEADER_SIZE);
-      queue.emplace_back(std::vector<char>());
-      auto* content = &queue.back();
-
-      for (mapping::entry const* current_entry(info->get_mapping());
-           !current_entry->is_null(); ++current_entry) {
-        // Skip entries that should not be serialized.
-        if (current_entry->get_serialize())
-          switch (current_entry->get_type()) {
-            case mapping::source::BOOL:
-              get_boolean(e, *current_entry, *content);
-              break;
-            case mapping::source::DOUBLE:
-              get_double(e, *current_entry, *content);
-              break;
-            case mapping::source::INT:
-              get_integer(e, *current_entry, *content);
-              break;
-            case mapping::source::SHORT:
-              get_short(e, *current_entry, *content);
-              break;
-            case mapping::source::STRING:
-              get_string(e, *current_entry, *content);
-              break;
-            case mapping::source::TIME:
-              get_timestamp(e, *current_entry, *content);
-              break;
-            case mapping::source::UINT:
-              get_uint(e, *current_entry, *content);
-              break;
-            case mapping::source::ULONG:
-              get_ulong(e, *current_entry, *content);
-              break;
-            default:
-              SPDLOG_LOGGER_ERROR(
-                  _logger,
-                  "BBDO: invalid mapping for object of type '{}': {} is not a "
-                  "known type ID",
-                  info->get_name(), current_entry->get_type());
-              throw msg_fmt(
-                  "BBDO: invalid mapping for object"
-                  " of type '{}"
-                  "': {}"
-                  " is not a known type ID",
-                  info->get_name(), current_entry->get_type());
-          }
-
-        // Packet splitting.
-        while (content->size() >= 0xffff) {
-          queue.emplace_back(std::vector<char>());
-          auto* new_header = &queue.back();
-          new_header->resize(BBDO_HEADER_SIZE);
-          queue.emplace_back(content->begin() + 0xffff, content->end());
-          content->resize(0xffff);
-          auto* new_content = &queue.back();
-          *(reinterpret_cast<uint16_t*>(header->data() + 2)) = 0xffff;
-          *(reinterpret_cast<uint32_t*>(header->data() + 4)) = htonl(e.type());
-          *(reinterpret_cast<uint32_t*>(header->data() + 8)) =
-              htonl(e.source_id);
-          *(reinterpret_cast<uint32_t*>(header->data() + 12)) =
-              htonl(e.destination_id);
-
-          *(reinterpret_cast<uint16_t*>(header->data())) = htons(
-              misc::crc16_ccitt(header->data() + 2, BBDO_HEADER_SIZE - 2));
-          content = new_content;
-          header = new_header;
+    for (mapping::entry const* current_entry(info->get_mapping());
+         !current_entry->is_null(); ++current_entry) {
+      // Skip entries that should not be serialized.
+      if (current_entry->get_serialize())
+        switch (current_entry->get_type()) {
+          case mapping::source::BOOL:
+            get_boolean(e, *current_entry, *content);
+            break;
+          case mapping::source::DOUBLE:
+            get_double(e, *current_entry, *content);
+            break;
+          case mapping::source::INT:
+            get_integer(e, *current_entry, *content);
+            break;
+          case mapping::source::SHORT:
+            get_short(e, *current_entry, *content);
+            break;
+          case mapping::source::STRING:
+            get_string(e, *current_entry, *content);
+            break;
+          case mapping::source::TIME:
+            get_timestamp(e, *current_entry, *content);
+            break;
+          case mapping::source::UINT:
+            get_uint(e, *current_entry, *content);
+            break;
+          case mapping::source::ULONG:
+            get_ulong(e, *current_entry, *content);
+            break;
+          default:
+            SPDLOG_LOGGER_ERROR(
+                _logger,
+                "BBDO: invalid mapping for object of type '{}': {} is not a "
+                "known type ID",
+                info->get_name(), current_entry->get_type());
+            throw msg_fmt(
+                "BBDO: invalid mapping for object"
+                " of type '{}"
+                "': {}"
+                " is not a known type ID",
+                info->get_name(), current_entry->get_type());
         }
-      }
 
-      *(reinterpret_cast<uint16_t*>(header->data() + 2)) =
-          htons(content->size());
-      *(reinterpret_cast<uint32_t*>(header->data() + 4)) = htonl(e.type());
-      *(reinterpret_cast<uint32_t*>(header->data() + 8)) = htonl(e.source_id);
-      *(reinterpret_cast<uint32_t*>(header->data() + 12)) =
-          htonl(e.destination_id);
-
-      *(reinterpret_cast<uint16_t*>(header->data())) =
-          htons(misc::crc16_ccitt(header->data() + 2, BBDO_HEADER_SIZE - 2));
-
-    } else {
-      /* Here is the protobuf case: no mapping */
-      std::string r{info->get_operations().serialize(e)};
-      size_t size = r.size();
-      auto it = r.begin();
-      do {
-        // Serialization buffer.
+      // Packet splitting.
+      while (content->size() >= 0xffff) {
         queue.emplace_back(std::vector<char>());
-        auto* content = &queue.back();
-        content->resize(BBDO_HEADER_SIZE);
-        if (size < 0xffff) {
-          content->insert(content->end(), it, r.end());
-          *(reinterpret_cast<uint16_t*>(content->data() + 2)) = htons(size);
-          *(reinterpret_cast<uint32_t*>(content->data() + 4)) = htonl(e.type());
-          *(reinterpret_cast<uint32_t*>(content->data() + 8)) =
-              htonl(e.source_id);
-          *(reinterpret_cast<uint32_t*>(content->data() + 12)) =
-              htonl(e.destination_id);
+        auto* new_header = &queue.back();
+        new_header->resize(BBDO_HEADER_SIZE);
+        queue.emplace_back(content->begin() + 0xffff, content->end());
+        content->resize(0xffff);
+        auto* new_content = &queue.back();
+        *(reinterpret_cast<uint16_t*>(header->data() + 2)) = 0xffff;
+        *(reinterpret_cast<uint32_t*>(header->data() + 4)) = htonl(e.type());
+        *(reinterpret_cast<uint32_t*>(header->data() + 8)) = htonl(e.source_id);
+        *(reinterpret_cast<uint32_t*>(header->data() + 12)) =
+            htonl(e.destination_id);
 
-          *(reinterpret_cast<uint16_t*>(content->data())) = htons(
-              misc::crc16_ccitt(content->data() + 2, BBDO_HEADER_SIZE - 2));
-          break;
-        } else {
-          content->insert(content->end(), it, it + 0xffff);
-          *(reinterpret_cast<uint16_t*>(content->data() + 2)) = 0xffff;
-          *(reinterpret_cast<uint32_t*>(content->data() + 4)) = htonl(e.type());
-          *(reinterpret_cast<uint32_t*>(content->data() + 8)) =
-              htonl(e.source_id);
-          *(reinterpret_cast<uint32_t*>(content->data() + 12)) =
-              htonl(e.destination_id);
-
-          *(reinterpret_cast<uint16_t*>(content->data())) = htons(
-              misc::crc16_ccitt(content->data() + 2, BBDO_HEADER_SIZE - 2));
-          size -= 0xffff;
-          it += 0xffff;
-        }
-      } while (size > 0);
+        *(reinterpret_cast<uint16_t*>(header->data())) =
+            htons(misc::crc16_ccitt(header->data() + 2, BBDO_HEADER_SIZE - 2));
+        content = new_content;
+        header = new_header;
+      }
     }
+
+    *(reinterpret_cast<uint16_t*>(header->data() + 2)) = htons(content->size());
+    *(reinterpret_cast<uint32_t*>(header->data() + 4)) = htonl(e.type());
+    *(reinterpret_cast<uint32_t*>(header->data() + 8)) = htonl(e.source_id);
+    *(reinterpret_cast<uint32_t*>(header->data() + 12)) =
+        htonl(e.destination_id);
+
+    *(reinterpret_cast<uint16_t*>(header->data())) =
+        htons(misc::crc16_ccitt(header->data() + 2, BBDO_HEADER_SIZE - 2));
 
     // Finalization: concatenation of all the vectors in the queue.
     size_t size = 0;
