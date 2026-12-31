@@ -262,10 +262,19 @@ void tcp_connection::start_reading() {
                              std::placeholders::_1, std::placeholders::_2)));
 }
 
+/**
+ * @brief Handler of the asynchronous read: it copies the received bytes to the
+ * read queue, then starts the next read, or closes the connection on error.
+ *
+ * @param ec The error of the read, if any.
+ * @param read_bytes The number of bytes received in the read buffer.
+ */
 void tcp_connection::handle_read(const boost::system::error_code& ec,
                                  size_t read_bytes) {
-  _logger->trace("Incoming data: {} bytes: {}", read_bytes,
-                 debug_buf(&_read_buffer[0], read_bytes));
+  /* debug_buf() is called even if the logger writes nothing, hence the test. */
+  if (_logger->should_log(spdlog::level::trace))
+    SPDLOG_LOGGER_TRACE(_logger, "Incoming data: {} bytes: {}", read_bytes,
+                        debug_buf(&_read_buffer[0], read_bytes));
   if (read_bytes > 0) {
     std::lock_guard<std::mutex> lock(_read_queue_m);
     _read_queue.emplace(_read_buffer.begin(),
