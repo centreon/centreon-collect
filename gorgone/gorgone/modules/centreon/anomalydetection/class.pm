@@ -1,5 +1,5 @@
 #
-# Copyright 2020 Centreon (http://www.centreon.com/)
+# Copyright 2026 Centreon (http://www.centreon.com/)
 #
 # Centreon is a full-fledged industry-strength solution that meets
 # the needs in IT infrastructure and application monitoring for
@@ -28,6 +28,7 @@ use gorgone::standard::library;
 use gorgone::standard::constants qw(:all);
 use gorgone::class::sqlquery;
 use gorgone::class::http::http;
+use gorgone::modules::centreon::anomalydetection::tools::seasonality;
 use JSON::XS;
 use IO::Compress::Bzip2;
 use MIME::Base64;
@@ -633,6 +634,29 @@ sub action_saasregister {
     return 0;
 }
 
+sub action_launchseasonality {
+    my ($self, %options) = @_;
+
+    $self->{logger}->writeLogDebug('[anomalydetection] -class- start launchseasonality');
+    $options{token} = $self->generate_token() if (!defined($options{token}));
+    $self->send_log(code => GORGONE_ACTION_BEGIN, token => $options{token}, data => { message => 'action launchseasonality proceed' });
+
+    my $seasonality = gorgone::modules::centreon::anomalydetection::tools::seasonality->new(
+        parallel_workers => $self->{config}->{seasonality_workers} // 4
+    );
+    my $status = $seasonality->run($self->{logger}, $self->{db_centreon}, $self->{db_centstorage});
+
+    if ($status == -1) {
+        $self->{logger}->writeLogError('[anomalydetection] -class- launchseasonality failed');
+        $self->send_log(code => GORGONE_ACTION_FINISH_KO, token => $options{token}, data => { message => 'action launchseasonality failed' });
+        return 1;
+    }
+
+    $self->{logger}->writeLogDebug('[anomalydetection] -class- finish launchseasonality');
+    $self->send_log(code => GORGONE_ACTION_FINISH_OK, token => $options{token}, data => { message => 'action launchseasonality finished' });
+    return 0;
+}
+
 sub periodic_exec {
     if ($connector->{stop} == 1) {
         $connector->{logger}->writeLogInfo("[anomalydetection] -class- $$ has quit");
@@ -653,6 +677,14 @@ sub run {
         dsn => $self->{config_db_centreon}->{dsn} . ';mysql_multi_statements=1',
         user => $self->{config_db_centreon}->{username},
         password => $self->{config_db_centreon}->{password},
+        force => 2,
+        logger => $self->{logger}
+    );
+
+    $self->{db_centstorage} = gorgone::class::db->new(
+        dsn => $self->{config_db_centstorage}->{dsn},
+        user => $self->{config_db_centstorage}->{username},
+        password => $self->{config_db_centstorage}->{password},
         force => 2,
         logger => $self->{logger}
     );
