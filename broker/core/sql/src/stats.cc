@@ -18,6 +18,9 @@
 
 #include "com/centreon/broker/sql/stats.hh"
 
+#include <errmsg.h>
+#include <mysqld_error.h>
+
 using namespace com::centreon::broker::sql;
 
 const std::vector<stats::stat_query>& stats::get_stat_query() const {
@@ -69,4 +72,70 @@ stats::loop stats::average_loop() const {
     retval.duration /= _loop.size();
   }
   return retval;
+}
+
+/**
+ * @brief Count a duration in its bucket.
+ *
+ * @param seconds duration of a query or a statement
+ */
+void stats::duration_histogram::add(double seconds) noexcept {
+  size_t i = 0;
+  while (i < bounds.size() && seconds > bounds[i])
+    ++i;
+  ++_counts[i];
+  ++_count;
+  _sum += seconds;
+}
+
+/**
+ * @brief Kind of a MariaDB/MySQL error code.
+ *
+ * @param code mysql_errno() or mysql_stmt_errno()
+ * @return connection_lost, deadlock, timeout or other
+ */
+stats::error_type stats::error_type_of(unsigned code) noexcept {
+  switch (code) {
+    case CR_CONNECTION_ERROR:
+    case CR_CONN_HOST_ERROR:
+    case CR_SERVER_GONE_ERROR:
+    case CR_SERVER_LOST:
+    case ER_CONNECTION_KILLED:
+    /* The server changed behind a virtual IP: see
+     * mysql_connection::_server_error. */
+    case ER_UNKNOWN_STMT_HANDLER:
+      return connection_lost;
+    case ER_LOCK_DEADLOCK:
+      return deadlock;
+    case ER_LOCK_WAIT_TIMEOUT:
+    case ER_STATEMENT_TIMEOUT:
+      return timeout;
+    default:
+      return other;
+  }
+}
+
+/**
+ * @brief Name of an error kind, as exported.
+ */
+const char* stats::error_type_name(error_type type) noexcept {
+  switch (type) {
+    case connection_lost:
+      return "connection_lost";
+    case deadlock:
+      return "deadlock";
+    case timeout:
+      return "timeout";
+    default:
+      return "other";
+  }
+}
+
+/**
+ * @brief Count an error returned by the database.
+ *
+ * @param code mysql_errno() or mysql_stmt_errno()
+ */
+void stats::count_error(unsigned code) noexcept {
+  ++_errors[error_type_of(code)];
 }

@@ -212,6 +212,28 @@ message SqlConnectionStats {
 
   repeated QueryStats slowest_queries = 9;
   repeated StatementStats slowest_statements = 10;
+
+  /* Every query or statement since the connection object was created. */
+  message DurationHistogram {
+    /* Upper bounds of the buckets, in seconds; bucket_counts has one more
+     * element, for the durations above the last bound. */
+    repeated double explicit_bounds = 1;
+    repeated uint64 bucket_counts = 2;
+    uint64 count = 3;
+    double sum = 4;
+  }
+  DurationHistogram query_durations = 11;
+  DurationHistogram statement_durations = 12;
+  /* Errors returned by the database since the connection object was created,
+   * by type: connection_lost, deadlock, timeout, other. */
+  map<string, uint64> errors = 13;
+  /* Identifies the connection as long as it lives, unlike its position in
+   * SqlManagerStats.connections, which changes when another one is removed. A
+   * new connection takes the smallest free id. */
+  uint32 id = 14;
+  /* Unix time of the creation of the connection object: query_durations,
+   * statement_durations and errors count from it. */
+  int64 created_at = 15;
 }
 
 message SqlManagerStatsOptions {

@@ -18,6 +18,7 @@
 
 #include "broker/core/bbdo/stream.hh"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_split.h>
 
 #include "bbdo/bbdo/version_response.hh"
@@ -376,6 +377,24 @@ std::list<std::string> stream::get_running_config() {
  */
 void stream::set_negotiate(bool negotiate) {
   _negotiate = negotiate;
+}
+
+/**
+ *  Get statistics.
+ *
+ *  @param[out] tree Output tree.
+ */
+void stream::statistics(nlohmann::json& tree) const {
+  basic_stream::statistics(tree);
+  /* The peer, known once negotiated: the stats_exporter output counts the
+   * events received from each poller with it. */
+  if (_poller_id > 0) {
+    tree["peer_poller_id"] = _poller_id;
+    tree["peer_poller_name"] = _poller_name;
+    tree["peer_broker_name"] = _broker_name;
+    tree["peer_type"] =
+        absl::AsciiStrToLower(common::PeerType_Name(_peer_type));
+  }
 }
 
 }  // namespace com::centreon::broker::bbdo

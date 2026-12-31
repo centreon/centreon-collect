@@ -78,13 +78,23 @@ SqlConnectionStats* center::connection(size_t idx) {
 }
 
 /**
- * @brief Add a new connection stats entry and returns its index.
+ * @brief Add a new connection stats entry, with its creation time and the
+ * smallest id no other connection has.
  *
  * @return A pointer to the connection statistics.
  */
 SqlConnectionStats* center::add_connection() {
   absl::MutexLock lck(_stats_m);
-  return _stats.mutable_sql_manager()->add_connections();
+  auto* connections = _stats.mutable_sql_manager()->mutable_connections();
+  uint32_t id = 0;
+  while (
+      std::any_of(connections->begin(), connections->end(),
+                  [id](const SqlConnectionStats& c) { return c.id() == id; }))
+    ++id;
+  SqlConnectionStats* retval = connections->Add();
+  retval->set_id(id);
+  retval->set_created_at(std::time(nullptr));
+  return retval;
 }
 
 void center::remove_connection(SqlConnectionStats* stats) {

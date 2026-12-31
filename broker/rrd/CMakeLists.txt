@@ -116,7 +116,8 @@ target_link_libraries(
 if(WITH_TESTING)
   set(TESTS_SOURCES
       ${TESTS_SOURCES} "${TEST_DIR}/cached.cc" "${TEST_DIR}/exceptions.cc"
-      "${TEST_DIR}/factory.cc" "${TEST_DIR}/lib.cc" "${TEST_DIR}/rrd.cc"
+      "${TEST_DIR}/factory.cc" "${TEST_DIR}/lib.cc" "${TEST_DIR}/output.cc"
+      "${TEST_DIR}/rrd.cc"
       PARENT_SCOPE)
   set(TESTS_LIBRARIES
       ${TESTS_LIBRARIES} "${RRD}"

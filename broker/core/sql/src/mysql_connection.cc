@@ -170,6 +170,19 @@ void mysql_connection::_clear_connection() {
 }
 
 /**
+ * @brief Copy a duration histogram into its protobuf message.
+ */
+static void fill_histogram(const sql::stats::duration_histogram& h,
+                           SqlConnectionStats::DurationHistogram* out) {
+  out->mutable_explicit_bounds()->Assign(
+      sql::stats::duration_histogram::bounds.begin(),
+      sql::stats::duration_histogram::bounds.end());
+  out->mutable_bucket_counts()->Assign(h.counts().begin(), h.counts().end());
+  out->set_count(h.count());
+  out->set_sum(h.sum());
+}
+
+/**
  * @brief Fill statistics if it happened more than 1 second ago
  */
 void mysql_connection::_update_stats() noexcept {
@@ -185,6 +198,15 @@ void mysql_connection::_update_stats() noexcept {
     {
       std::lock_guard<stats::center> lck(*_center);
       _proto_stats->set_waiting_tasks(static_cast<int32_t>(_tasks_count));
+      fill_histogram(_stats.query_histogram(),
+                     _proto_stats->mutable_query_durations());
+      fill_histogram(_stats.stmt_histogram(),
+                     _proto_stats->mutable_statement_durations());
+      const auto& errors = _stats.errors();
+      for (int i = 0; i < sql::stats::error_types; ++i)
+        if (errors[i])
+          (*_proto_stats->mutable_errors())[sql::stats::error_type_name(
+              static_cast<sql::stats::error_type>(i))] = errors[i];
       if (static_cast<bool>(_connected)) {
         _proto_stats->set_up_since(_switch_point);
 
@@ -282,6 +304,7 @@ bool mysql_connection::_try_to_reconnect() {
                           _name.c_str(), _port,
                           (_socket == "" ? nullptr : _socket.c_str()),
                           CLIENT_FOUND_ROWS)) {
+    _stats.count_error(::mysql_errno(_conn));
     SPDLOG_LOGGER_ERROR(
         _logger,
         "mysql_connection: The mysql/mariadb database seems not started.");
@@ -352,6 +375,7 @@ void mysql_connection::_query(mysql_task* t) {
     const char* m = mysql_error::msg[task->error_code];
     std::string err_msg(fmt::format("{} errrno={} {}", m, ::mysql_errno(_conn),
                                     ::mysql_error(_conn)));
+    _stats.count_error(::mysql_errno(_conn));
     SPDLOG_LOGGER_ERROR(_logger, "mysql_connection: {}", err_msg);
     if (_server_error(::mysql_errno(_conn)))
       set_error_message(err_msg);
@@ -372,6 +396,7 @@ void mysql_connection::_query_res(mysql_task* t) {
                       static_cast<const void*>(this), task->query);
   if (mysql_query(_conn, task->query.c_str())) {
     std::string err_msg(::mysql_error(_conn));
+    _stats.count_error(::mysql_errno(_conn));
     SPDLOG_LOGGER_ERROR(_logger, "mysql_connection: {}", err_msg);
 
     if (_server_error(mysql_errno(_conn)))
@@ -399,6 +424,7 @@ void mysql_connection::_query_int(mysql_task* t) {
                       static_cast<const void*>(this), task->query);
   if (mysql_query(_conn, task->query.c_str())) {
     std::string err_msg(::mysql_error(_conn));
+    _stats.count_error(::mysql_errno(_conn));
     SPDLOG_LOGGER_ERROR(_logger, "mysql_connection: {}", err_msg);
 
     if (_server_error(::mysql_errno(_conn)))
@@ -433,6 +459,7 @@ void mysql_connection::_commit(mysql_task* t) {
                           static_cast<const void*>(this));
       while (attempts++ < MAX_ATTEMPTS && (res = mysql_commit(_conn))) {
         err_msg = ::mysql_error(_conn);
+        _stats.count_error(::mysql_errno(_conn));
         if (_server_error(::mysql_errno(_conn))) {
           set_error_message(err_msg);
           break;
@@ -590,8 +617,10 @@ void mysql_connection::_execute_stmt(task_type* task,
             "{} mysql_connection: errno=0, so we simulate a "
             "server error CR_SERVER_LOST",
             mysql_error::msg[get_error_code(task)]);
+        _stats.count_error(CR_SERVER_LOST);
         stmt_error = CR_SERVER_LOST;
       } else {
+        _stats.count_error(stmt_error);
         SPDLOG_LOGGER_ERROR(
             _logger, "connection {:p} fail to execute statement {:x}: {}: {}",
             static_cast<const void*>(this), task->statement_id, query, err_msg);
@@ -754,6 +783,7 @@ void mysql_connection::_statement_res(mysql_task* t) {
         } else {
           if (mysql_stmt_store_result(stmt)) {
             std::string err_msg(::mysql_stmt_error(stmt));
+            _stats.count_error(::mysql_stmt_errno(stmt));
             if (_server_error(::mysql_stmt_errno(stmt)))
               set_error_message(err_msg);
             else {

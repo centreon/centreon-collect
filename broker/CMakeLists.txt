@@ -331,6 +331,7 @@ set(LIBROKER_SOURCES
     ${SRC_DIR}/config/applier/modules.cc
     ${SRC_DIR}/config/applier/state.cc
     ${SRC_DIR}/config/endpoint.cc
+    ${SRC_DIR}/config/endpoint_params.cc
     ${SRC_DIR}/config/parser.cc
     ${SRC_DIR}/config/state.cc
     ${SRC_DIR}/file/cfile.cc
@@ -391,6 +392,7 @@ target_link_libraries(
   bbdo_bbdo
   pb_broker_lib
   bbdo
+  centreon_file_system
   ctncrypto
   process_stat)
 
@@ -477,6 +479,7 @@ else()
   add_broker_module(GRPC ON)
   add_broker_module(VICTORIA_METRICS ON)
   add_broker_module(OTLP ON)
+  add_broker_module(STATS_EXPORTER ON)
   add_broker_module(EVENT_SCRIPT ON)
   add_subdirectory(http_tsdb)
 endif()
@@ -575,6 +578,7 @@ if(WITH_TESTING AND NOT ONLY_ROBOT_CMA)
     ${TEST_DIR}/compression/stream/read.cc
     ${TEST_DIR}/compression/stream/write.cc
     ${TEST_DIR}/compression/zlib/zlib.cc
+    ${TEST_DIR}/config/endpoint_params.cc
     ${TEST_DIR}/config/init.cc
     ${TEST_DIR}/config/parser.cc
     ${TEST_DIR}/file/disk_accessor.cc
@@ -593,8 +597,12 @@ if(WITH_TESTING AND NOT ONLY_ROBOT_CMA)
     ${TEST_DIR}/misc/string.cc
     ${TEST_DIR}/modules/module.cc
     ${TEST_DIR}/mysql/mysql_tls_probe.cc
+    ${TEST_DIR}/mysql/stats.cc
     ${TEST_DIR}/processing/acceptor.cc
+    ${TEST_DIR}/processing/failover.cc
     ${TEST_DIR}/processing/feeder.cc
+    ${TEST_DIR}/processing/stat_visitable.cc
+    ${TEST_DIR}/stats/center.cc
     ${TEST_DIR}/time/timerange.cc
     ${TEST_DIR}/rpc/brokerrpc.cc
     ${TEST_DIR}/bbdo2_to_bbdo3_test.cc

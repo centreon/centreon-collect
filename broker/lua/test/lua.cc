@@ -40,6 +40,7 @@
 #include "com/centreon/broker/lua/connector.hh"
 #include "com/centreon/broker/lua/factory.hh"
 #include "com/centreon/broker/lua/luabinding.hh"
+#include "com/centreon/broker/lua/stream.hh"
 #include "com/centreon/broker/neb/events.hh"
 #include "com/centreon/engine/globals.hh"
 #include "com/centreon/exceptions/msg_fmt.hh"
@@ -6242,4 +6243,68 @@ TEST_F(LuaTest, Base64) {
             std::string::npos);
   RemoveFile(filename);
   RemoveFile("/tmp/log");
+}
+
+// When a script fails in write(), then in flush()
+// Then the stream counts both errors, and every event given to the script.
+TEST_F(LuaTest, StatisticsCountEventsAndErrors) {
+  const std::string filename("/tmp/statistics_errors.lua");
+  CreateScript(filename,
+               "broker_api_version = 2\n"
+               "local count = 0\n"
+               "function init(conf)\n"
+               "end\n"
+               "function write(d)\n"
+               "  count = count + 1\n"
+               "  if count == 2 then error('second event refused') end\n"
+               "  return true\n"
+               "end\n"
+               "function flush()\n"
+               "  return 'not a boolean'\n"
+               "end\n");
+  lua::stream s(filename, {}, nullptr);
+  auto event = std::make_shared<neb::pb_service_status>();
+  s.write(event);
+  nlohmann::json tree;
+  s.statistics(tree);
+  EXPECT_EQ(tree["lua_events"], 1u);
+  EXPECT_EQ(tree["lua_errors"], 0u);
+
+  s.write(event);
+  s.write(event);
+  s.statistics(tree);
+  EXPECT_EQ(tree["lua_events"], 3u);
+  EXPECT_EQ(tree["lua_errors"], 1u) << "write() failed once";
+
+  s.flush();
+  s.statistics(tree);
+  EXPECT_EQ(tree["lua_errors"], 2u) << "flush() did not return a boolean";
+  RemoveFile(filename);
+}
+
+// When filter() does not return a boolean, once it has passed the check made at
+// load time
+// Then the stream counts an error.
+TEST_F(LuaTest, StatisticsCountFilterErrors) {
+  const std::string filename("/tmp/statistics_filter.lua");
+  CreateScript(filename,
+               "broker_api_version = 2\n"
+               "function init(conf)\n"
+               "end\n"
+               "local calls = 0\n"
+               "function filter(category, element)\n"
+               "  calls = calls + 1\n"
+               "  if calls == 1 then return true end\n"
+               "  return 'not a boolean'\n"
+               "end\n"
+               "function write(d)\n"
+               "  return true\n"
+               "end\n");
+  lua::stream s(filename, {}, nullptr);
+  s.write(std::make_shared<neb::pb_service_status>());
+  nlohmann::json tree;
+  s.statistics(tree);
+  EXPECT_EQ(tree["lua_events"], 1u);
+  EXPECT_EQ(tree["lua_errors"], 1u);
+  RemoveFile(filename);
 }

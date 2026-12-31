@@ -344,6 +344,7 @@ int luabinding::write(std::shared_ptr<io::data> const& data) noexcept {
 
   // Total to acknowledge incremented
   ++_total;
+  ++_events_processed;
 
   if (has_filter()) {
     // Let's get the function to call
@@ -359,11 +360,13 @@ int luabinding::write(std::shared_ptr<io::data> const& data) noexcept {
       else
         SPDLOG_LOGGER_ERROR(
             _logger, "lua: unknown error while running function `filter()'");
+      ++_script_errors;
       RETURN_AND_POP(-1);
     }
 
     if (!lua_isboolean(_L, -1)) {
       SPDLOG_LOGGER_ERROR(_logger, "lua: `filter' must return a boolean");
+      ++_script_errors;
       RETURN_AND_POP(-1);
     }
 
@@ -400,6 +403,7 @@ int luabinding::write(std::shared_ptr<io::data> const& data) noexcept {
     else
       SPDLOG_LOGGER_ERROR(_logger,
                           "lua: unknown error running function `write'");
+    ++_script_errors;
     RETURN_AND_POP(-1);
   }
 
@@ -447,10 +451,12 @@ int32_t luabinding::flush() noexcept {
     else
       SPDLOG_LOGGER_ERROR(_logger,
                           "lua: unknown error running function `flush'");
+    ++_script_errors;
     RETURN_AND_POP(0);
   }
   if (!lua_isboolean(_L, -1)) {
     SPDLOG_LOGGER_ERROR(_logger, "lua: `flush' must return a boolean");
+    ++_script_errors;
     RETURN_AND_POP(0);
   }
   bool acknowledge = lua_toboolean(_L, -1);

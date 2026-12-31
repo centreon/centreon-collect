@@ -92,5 +92,4 @@ The code below predates these conventions. Do not use it as a model, and fix it 
 | `processing/failover.hh`, `time/*.hh`, `ceof/*.hh`, `stats/builder.hh`, `stats/parser.hh`, `sql/cleanup.hh` | Dynamic exception specification `throw()` |
 | `broker_module_deinit` in `broker/neb/src/broker.cc`; `unified_sql/stream.hh` (`// bool _exit;`) | Commented-out code |
 | Many files (`modules.cc`, `cbmod.cc`, `engine.cc`...) | `_logger->info(...)` method calls instead of `SPDLOG_LOGGER_*` macros |
-| `broker/stats_exporter/` | Not in the build, while `config::parser` adds `15-stats_exporter.so` |
 | `broker/CMakeLists.txt` | `add_broker_module(DUMP OFF)` without a `broker/dump/` directory |

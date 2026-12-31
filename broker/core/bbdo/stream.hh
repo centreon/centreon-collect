@@ -79,6 +79,7 @@ class stream : public basic_stream {
   void negotiate(negotiation_type neg);
   void set_negotiate(bool negotiate);
   std::list<std::string> get_running_config();
+  void statistics(nlohmann::json& tree) const override;
 };
 }  // namespace com::centreon::broker::bbdo
 
