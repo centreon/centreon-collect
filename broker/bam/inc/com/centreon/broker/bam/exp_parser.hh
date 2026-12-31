@@ -19,6 +19,8 @@
 #ifndef CCB_BAM_EXP_PARSER_HH
 #define CCB_BAM_EXP_PARSER_HH
 
+#include <absl/container/flat_hash_set.h>
+
 namespace com::centreon::broker::bam {
 /**
  *  @class exp_parser exp_parser.hh "com/centreon/broker/bam/exp_parser.hh"
@@ -46,6 +48,7 @@ class exp_parser {
   ~exp_parser() noexcept = default;
   exp_parser& operator=(const exp_parser&) = delete;
   notation const& get_postfix();
+  absl::flat_hash_set<std::pair<std::string, std::string>> get_named_services();
   static bool is_function(std::string const& token);
   static bool is_operator(std::string const& token);
 };

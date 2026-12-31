@@ -551,6 +551,51 @@ BABOO_UNKNOWN
     Ctn Dump Ba On Error    ${result}    ${id_ba__sid[0]}
     Should Be True    ${result}    The 'boolean-ba' BA is not OK as expected
 
+BABOO_LONG_NAME
+    [Documentation]    Scenario: A boolean rule names a service with a long name in non ASCII characters
+    ...    Given a service whose name has 70 Japanese characters, that is to say 210 bytes
+    ...    And a BA of type "impact" with a boolean rule on this service
+    ...    When the service is CRITICAL
+    ...    Then the BA is CRITICAL
+    ...    When the service is OK
+    ...    Then the BA is OK
+    [Tags]    broker    engine    bam    boolean_expression    MON-219280
+    Ctn Clear Commands Status
+    Ctn Clear Retention
+    Ctn Config Broker    module
+    Ctn Config Broker    central
+    Ctn Config Broker    rrd
+    Ctn Broker Config Log    central    bam    trace
+    Ctn Broker Config Flush Log    central    0
+    Ctn Config BBDO3    ${1}
+    Ctn Config Engine    ${1}
+    Ctn Clone Engine Config To Db
+    Ctn Add Bam Config To Engine
+    Ctn Add Bam Config To Broker    central
+    Ctn Set Services Passive    ${0}    service_302
+
+    # Only the configuration database is changed: BAM resolves the name there,
+    # then it works with the IDs. Engine keeps the name service_302.
+    ${name}    Evaluate    "サ" * 70
+    Connect To Database    pymysql    ${DBNameConf}    ${DBUser}    ${DBPass}    ${DBHost}    ${DBPort}
+    Execute SQL String    UPDATE service SET service_description='${name}' WHERE service_description='service_302'
+    Disconnect From Database
+
+    ${ba}    Ctn Create Ba    boolean-ba    impact    70    80
+    Ctn Add Boolean Kpi    ${ba[0]}    {host_16 ${name}} {IS} {CRITICAL}    True    100
+
+    ${start}    Get Current Date
+    Ctn Start Broker
+    Ctn Start Engine
+    Ctn Wait For Engine To Be Ready    ${start}
+
+    FOR    ${state}    IN    2    0
+        Ctn Process Service Result Hard    host_16    service_302    ${state}    output for service_302
+        ${result}    Ctn Check Ba Status With Timeout    boolean-ba    ${state}    60
+        Ctn Dump Ba On Error    ${result}    ${ba[0]}
+        Should Be True    ${result}    The BA boolean-ba should be in state ${state}
+    END
+
 
 *** Keywords ***
 Ctn BAM Setup

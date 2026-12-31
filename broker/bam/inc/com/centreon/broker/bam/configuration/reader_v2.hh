@@ -19,6 +19,8 @@
 #ifndef CCB_BAM_CONFIGURATION_READER_V2_HH
 #define CCB_BAM_CONFIGURATION_READER_V2_HH
 
+#include <absl/container/flat_hash_set.h>
+
 #include "com/centreon/broker/bam/configuration/state.hh"
 
 #include "com/centreon/broker/sql/database_config.hh"
@@ -49,8 +51,17 @@ class reader_v2 {
   void _load(state::bas& bas, ba_svc_mapping& mapping);
   void _load(state::bool_exps& bool_exps);
   // void _load(state::meta_services& meta_services);
-  void _load(bam::hst_svc_mapping& mapping);
+  void _load(bam::hst_svc_mapping& mapping,
+             const state::bool_exps& bool_exps,
+             const state::kpis& kpis);
   void _load_dimensions();
+  absl::flat_hash_set<std::pair<std::string, std::string>>
+  _collect_named_services(const state::bool_exps& bool_exps) const;
+  void _resolve_named_services(
+      bam::hst_svc_mapping& mapping,
+      const absl::flat_hash_set<std::pair<std::string, std::string>>& names);
+  void _load_kpi_services_activation(bam::hst_svc_mapping& mapping,
+                                     const state::kpis& kpis);
 
  public:
   reader_v2(mysql& centreon_db, const database_config& storage_cfg);

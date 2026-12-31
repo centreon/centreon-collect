@@ -51,6 +51,9 @@ exp_parser::exp_parser(const std::string& expression)
  *  @return Postfix notation of expression.
  */
 exp_parser::notation const& exp_parser::get_postfix() {
+  // The result of a previous call must not be kept.
+  _postfix.clear();
+
   // Store tokens in list.
   std::list<std::string> tokens;
   {
@@ -195,6 +198,33 @@ exp_parser::notation const& exp_parser::get_postfix() {
   }
 
   return _postfix;
+}
+
+/**
+ *  Get the services the expression names, that is to say the operands of its
+ *  SERVICESTATUS() functions. The tokenizer rewrites the old syntax
+ *  "{host service}" into this function.
+ *
+ *  @return The set of (host name, service description).
+ *
+ *  @throw msg_fmt if the expression cannot be parsed.
+ */
+absl::flat_hash_set<std::pair<std::string, std::string>>
+exp_parser::get_named_services() {
+  absl::flat_hash_set<std::pair<std::string, std::string>> retval;
+  const notation& postfix = get_postfix();
+  /* In the postfix notation, the two operands are right before the function.
+   * As the notation is a list, two iterators follow the current one. They are
+   * all different only from the third token. */
+  auto host = postfix.begin();
+  auto service = postfix.begin();
+  for (auto it = postfix.begin(); it != postfix.end(); ++it) {
+    if (*it == "SERVICESTATUS" && service != it && host != service)
+      retval.emplace(*host, *service);
+    host = service;
+    service = it;
+  }
+  return retval;
 }
 
 /**

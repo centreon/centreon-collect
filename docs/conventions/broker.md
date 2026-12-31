@@ -51,8 +51,8 @@ Rules:
 
 ## SQL
 
-- Queries with values use prepared statements: `mysql::prepare_query` with named placeholders (`:host_id`), `bind_value_as_*_k`, `bind_null_*_k`, `mysql::run_statement`. Bulk inserts use `database::bulk_or_multi`, which handles servers without bulk support.
-- Never concatenate a value into SQL. Existing formatted queries go through `misc::string::escape` with the column size; do not add new ones.
+- A query with values is either a prepared statement (`mysql::prepare_query` with named placeholders (`:host_id`), `bind_value_as_*_k`, `bind_null_*_k`, `mysql::run_statement`) or a string built in the code (`fmt::format`, or `absl::StrAppend` in a loop). Prefer the prepared statement for a query run for each event. Bulk inserts use `database::bulk_or_multi`, which handles servers without bulk support.
+- In a formatted query, every string goes through `misc::string::escape`, even one read from the database. To write a string, give the column size to `escape`; to search for one, give `std::string::npos`, because a truncated name matches nothing.
 - Truncate strings to the column size from `table_max_size.hh` (`get_<db>_<table>_col_size`) with `common::truncate_utf8`, never `substr`.
 - Choose the connection like the surrounding code (`choose_connection_by_instance`, `special_conn`), mark the tables touched with `_add_action`, and commit a dependent connection first with `_finish_action`. Acknowledge events only after their commit.
 - Never block a pool thread on a query result: `run_*_and_get_*` answers through a `std::promise`; wait on its future only from the output's failover thread, where `unified_sql::stream::write` runs.
@@ -85,7 +85,6 @@ The code below predates these conventions. Do not use it as a model, and fix it 
 | `broker/neb/inc/com/centreon/{exceptions,io,logging,misc}/` | Old copies of `clib` headers, different from `clib/inc`, on the Broker include path |
 | `broker/CMakeLists.txt` (`engine/inc`), `sql/src/stream.cc`, `storage/src/conflict_manager_sql.cc`, `unified_sql/src/stream_sql.cc` | Broker modules include Engine headers |
 | `unified_sql/src/stream_sql.cc` (comments, downtimes, logs) | Strings cut with `substr` (bytes) instead of `common::truncate_utf8` |
-| `unified_sql/src/stream_sql.cc` (`_cv`, `_cvs` and other bulk queries) | Values formatted into SQL with `misc::string::escape` |
 | `config::applier::endpoint` | Raw `processing::endpoint*` in `_endpoints`, `release()->start()` and manual `delete` |
 | `brokerrpc.hh`, `broker_impl.hh`, `stats/helper.hh`, `tcp/tcp_async.hh`, `tcp/tcp_connection.hh`, `exceptions/config.hh`, `misc/buffer.hh`, `misc/fifo_client.hh`, `bam/configuration/bool_expression.hh` | Header guards outside `CCB_<MODULE>_<NAME>_HH` |
 | `rrd/cached.hh`, `rrd/exceptions/open.hh`, `rrd/exceptions/update.hh` | `using namespace` in a header |
