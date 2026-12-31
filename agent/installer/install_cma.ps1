@@ -6,6 +6,11 @@
 .DESCRIPTION
     This script downloads the latest Centreon Monitoring Agent installer from GitHub
     and executes it with the specified parameters.
+.PARAMETER UpdateOnly
+    Upgrade the binaries of an installed agent and keep its configuration: the installer
+    is run with /UPDATEONLY, -Endpoint and -Token are not needed, and the services of the
+    installed instances are restarted. Fails when the agent is not installed. Only the
+    agent component is updated unless -Components says otherwise.
 .PARAMETER Version
     The version series to install, for example "26.10", "25.10" or "24.10" (default: "26.10").
     "-latest" is appended when missing. The latest released agent of the series is installed.
@@ -48,6 +53,9 @@
 .PARAMETER HostTemplate
     Template source
 .EXAMPLE
+    .\install_cma.ps1 -UpdateOnly
+    Upgrade the installed agent to the latest release of the default series, keeping its configuration.
+.EXAMPLE
     .\install-centreon-agent.ps1 -Endpoint "h:1"
     Minimal installation with just endpoint and token (prompted). Host defaults to Windows hostname, both agent and plugins installed.
 .EXAMPLE
@@ -66,15 +74,20 @@
 
 # No positional parameters: an unquoted value with spaces is refused instead of
 # having its next word silently bound to -Version or -Token.
-[CmdletBinding(PositionalBinding=$false)]
+[CmdletBinding(PositionalBinding=$false, DefaultParameterSetName='Install')]
 param(
+    # -UpdateOnly and -Endpoint are in different parameter sets: an update keeps the
+    # existing configuration, so it does not need an endpoint.
+    [Parameter(Mandatory=$true, ParameterSetName='Update')]
+    [switch]$UpdateOnly,
+
     [Parameter(Mandatory=$false)]
     [string]$Version = "26.10",
     
     [Parameter(Mandatory=$false)]
     [string]$Token = "",
     
-    [Parameter(Mandatory=$true)]
+    [Parameter(Mandatory=$true, ParameterSetName='Install')]
     [string]$Endpoint = "",
     
     [Parameter(Mandatory=$false)]
@@ -418,6 +431,34 @@ function Format-InstallerArg {
     return "/$Name=`"$unquoted`""
 }
 
+# Function to tell whether the agent is installed: the Inno Setup uninstall key
+# of the installer (AppId of installer.iss.in), read in the 64-bit registry view
+function Test-AgentInstalled {
+    $baseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+    try {
+        $key = $baseKey.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Uninstall\{D80E49AC-E863-41E6-A157-54AB2960FFC8}_is1')
+        if ($null -eq $key) { return $false }
+        $key.Close()
+        return $true
+    }
+    finally {
+        $baseKey.Close()
+    }
+}
+
+# Function to build the installer arguments of an update: the installer keeps the
+# configuration of the installed instances and restarts their services
+function Build-UpdateInstallerArgs {
+    $components = if ($Components) { $Components } else { "agent" }
+    return @(
+        "/VERYSILENT",
+        "/SUPPRESSMSGBOXES",
+        "/NORESTART",
+        "/UPDATEONLY",
+        (Format-InstallerArg "COMPONENTS" $components)
+    )
+}
+
 # Function to build installer arguments
 function Build-InstallerArgs {
     $args = @()
@@ -487,8 +528,12 @@ try {
     Write-Log "=== Centreon Monitoring Agent Installation Script ===" -Level "INFO"
     Write-Log "Version tag: $Version"
     
-    # Prompt for token if not provided
-    if ([string]::IsNullOrWhiteSpace($Token)) {
+    if ($UpdateOnly -and -not (Test-AgentInstalled)) {
+        throw "Cannot update: the Centreon Monitoring Agent is not installed. Run the script without -UpdateOnly to install it."
+    }
+
+    # Prompt for token if not provided (an update keeps the existing configuration)
+    if (-not $UpdateOnly -and [string]::IsNullOrWhiteSpace($Token)) {
         Write-Host ""
         Write-Host "Please retrieve an authentication token from 'Administration > Authentication Tokens' and paste it here." -ForegroundColor Yellow
         Write-Host ""
@@ -506,13 +551,17 @@ try {
     $installerPath = Download-Installer -CMAVersion $cmaVersion
     
     # Set hostname to machine name if not provided
-    if ([string]::IsNullOrWhiteSpace($HostName)) {
+    if (-not $UpdateOnly -and [string]::IsNullOrWhiteSpace($HostName)) {
         $HostName = $env:COMPUTERNAME
         Write-Log "No hostname provided, using machine name: $HostName"
     }
     
     # Build installer arguments
-    $installerArgs = Build-InstallerArgs
+    if ($UpdateOnly) {
+        $installerArgs = Build-UpdateInstallerArgs
+    } else {
+        $installerArgs = Build-InstallerArgs
+    }
     
     # Execute installer
     $exitCode = Install-CentreonAgent -InstallerPath $installerPath -Arguments $installerArgs

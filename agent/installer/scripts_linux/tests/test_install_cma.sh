@@ -213,6 +213,26 @@ test_required_params() {
         -e "192.168.1.100:4317" -t "my-auth-token" -d
 }
 
+test_update_only() {
+    print_section "UPDATE-ONLY TESTS"
+
+    run_test "Update-only needs no endpoint nor token (-u)" 0 -u -d
+    run_test "Update-only needs no endpoint nor token (--updateonly)" 0 --updateonly -d
+    run_test_with_message "Update-only dry-run reports a missing installation" 0 "--updateonly would fail" \
+        --updateonly -d
+    run_test_with_message "Update-only keeps the configuration file" 0 "(kept)" --updateonly -d
+    run_test_with_message "Update-only defaults to the agent component" 0 "Components:      agent" \
+        --updateonly -d
+    run_test_with_message "Update-only honours -p" 0 "Components:      agent,plugins" \
+        --updateonly -p "agent,plugins" -d
+    run_test_with_message "Update-only rejects an invalid version" 1 "Invalid version" \
+        --updateonly -v abc -d
+    run_test_with_message "Update-only refuses --output-config" 1 "cannot be used with --updateonly" \
+        --updateonly --output-config
+    run_test_with_message "Install without update-only still needs an endpoint" 1 \
+        "Missing required parameter: --endpoint" -t "token"
+}
+
 test_endpoint_validation() {
     print_section "3. ENDPOINT VALIDATION TESTS"
     
@@ -881,6 +901,7 @@ main() {
     # Run all test suites
     test_help_and_basic
     test_required_params
+    test_update_only
     test_endpoint_validation
     test_encryption_modes
     test_reverse_mode
