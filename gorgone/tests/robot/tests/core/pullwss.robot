@@ -13,9 +13,7 @@ Test Timeout        300s
 
 *** Test Cases ***
 check one poller can connect to a central multiples times in a row
-    [Teardown]    Stop Gorgone And Remove Gorgone Config
-    ...    @{process_list}
-    ...   sql_file=${ROOT_CONFIG}database${/}delete_pollers.sql
+    [Teardown]    Stop Gorgone And Check Poller Logs    @{process_list}
 
     @{process_list}    Set Variable    ${mode}_gorgone_central_simple    ${mode}_gorgone_poller_2_simple
     Log To Console    \nStarting the gorgone setup
@@ -31,9 +29,7 @@ check one poller can connect to a central multiples times in a row
 
 check a remote server can hold two poller connection ${mode}
     [Tags]    remote
-    [Teardown]    Stop Gorgone And Remove Gorgone Config
-    ...    @{process_list}
-    ...    sql_file=${ROOT_CONFIG}database${/}delete_pollers.sql
+    [Teardown]    Stop Gorgone And Check Poller Logs    @{process_list}
 
     @{process_list}    Set Variable    ${mode}_gorgone_poller_2_simple    ${mode}_gorgone_central_simple    ${mode}_gorgone_remote_simple    ${mode}_gorgone_poller_4_simple
     Log To Console    \nStarting the gorgone setup
@@ -55,9 +51,7 @@ check a remote server can hold two poller connection ${mode}
         ...    pullwss_uid
 
 check two poller can connect to a central
-    [Teardown]    Stop Gorgone And Remove Gorgone Config
-    ...    @{process_list}
-    ...    sql_file=${ROOT_CONFIG}database${/}delete_pollers.sql
+    [Teardown]    Stop Gorgone And Check Poller Logs    @{process_list}
 
     @{process_list}    Set Variable    ${mode}_gorgone_poller_2_simple    ${mode}_gorgone_central_simple    ${mode}_gorgone_poller_4_simple
     Log To Console    \nStarting the gorgone setup
@@ -79,7 +73,7 @@ check one poller can connect to a central with env var ${id}
     [Teardown]    Run Keywords
     ...    Remove Environment Variable    GORGONE_TOKEN
     ...    AND
-    ...    Stop Gorgone And Remove Gorgone Config    @{process_list}    sql_file=${ROOT_CONFIG}database${/}delete_pollers.sql
+    ...    Stop Gorgone And Check Poller Logs    @{process_list}
 
     @{process_list}    Set Variable    ${mode}_gorgone_central_simple    ${mode}_gorgone_poller_2_simple
     Log To Console    \nStarting the gorgone setup
@@ -96,7 +90,7 @@ check one poller cannot connect to a central with env var ${id}
     [Teardown]    Run Keywords
     ...    Remove Environment Variable    GORGONE_TOKEN
     ...    AND
-    ...    Stop Gorgone And Remove Gorgone Config    @{process_list}    sql_file=${ROOT_CONFIG}database${/}delete_pollers.sql
+    ...    Stop Gorgone And Check Poller Logs    @{process_list}
 
     ${start_date}    Get Current Date
     @{process_list}    Set Variable    ${mode}_gorgone_central_simple    ${mode}_gorgone_poller_2_simple
@@ -123,12 +117,14 @@ check one poller cannot connect to a central with env var ${id}
         ...      5     pullwss    do_not_exists:myPollerToken               [proxy-httpserver] cannot get token
 
 check poller token revocation
+    # A passing run takes about 5 minutes: setup, 8 absence checks of 15s and 2 reconnects of about 70s.
+    [Timeout]    7 minutes
     [Teardown]    Run Keywords
     ...    Remove Environment Variable    GORGONE_TOKEN
     ...    AND
     ...    PUT    http://127.0.0.1:80/set-api-session-expired/false
     ...    AND
-    ...    Stop Gorgone And Remove Gorgone Config    @{process_list}    sql_file=${ROOT_CONFIG}database${/}delete_pollers.sql
+    ...    Stop Gorgone And Check Poller Logs    @{process_list}
 
     Set Local Variable    ${revoked_url}    http://127.0.0.1:80/set-poller-config-is-revoked
     Set Local Variable    ${api_session_expired_url}    http://127.0.0.1:80/set-api-session-expired
@@ -213,6 +209,16 @@ check poller token revocation
 
 
 *** Keywords ***
+Stop Gorgone And Check Poller Logs
+    [Documentation]    A libzmq abort happens when pullwss exits: check the poller logs once gorgone is stopped.
+    [Arguments]    @{process_alias}
+    Stop Gorgone And Remove Gorgone Config    @{process_alias}    sql_file=${ROOT_CONFIG}database${/}delete_pollers.sql
+    FOR    ${process}    IN    @{process_alias}
+        IF    'poller' in '${process}'
+            Run Keyword And Continue On Failure    Ctn Check No Error In Logs    ${process}
+        END
+    END
+
 Restart Poller And Check Connection
     [Arguments]    ${poller_name}    ${conn_number}=2    ${api_port}=${Capi_port}    ${com_port}=8086
     Stop Gorgone And Remove Gorgone Config

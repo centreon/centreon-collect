@@ -260,3 +260,40 @@ def ctn_find_line_from(lines, date):
         else:
             break
     return idx
+
+
+def ctn_get_max_cpu_percent(pattern: str, window=30):
+    """Measure the CPU used by each process whose command line contains pattern, over window seconds.
+
+    ps reports the CPU averaged over the whole life of a process, so a young process still carries its
+    start cost. Reading utime + stime from /proc twice measures only the window.
+
+    Returns:
+        float: the highest usage among these processes, in percent of one core, or -1 if none is found.
+    """
+    def cpu_ticks():
+        ticks = {}
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit() or int(pid) == os.getpid():
+                continue
+            try:
+                with open(f"/proc/{pid}/cmdline", "rb") as f:
+                    cmdline = f.read().replace(b"\0", b" ").decode(errors="ignore")
+                if pattern not in cmdline:
+                    continue
+                with open(f"/proc/{pid}/stat") as f:
+                    # the fields after the command name: utime and stime are the 14th and 15th of the line
+                    fields = f.read().rsplit(")", 1)[1].split()
+                ticks[pid] = int(fields[11]) + int(fields[12])
+            except (OSError, IndexError, ValueError):
+                continue
+        return ticks
+
+    window = float(window)
+    before = cpu_ticks()
+    time.sleep(window)
+    after = cpu_ticks()
+    hz = os.sysconf("SC_CLK_TCK")
+    usage = {pid: (after[pid] - before[pid]) * 100 / (hz * window) for pid in before if pid in after}
+    logger.console(f"CPU usage in % of one core over {window}s for '{pattern}': {usage}")
+    return max(usage.values()) if usage else -1

@@ -135,6 +135,8 @@ Setup Gorgone Config
     Gorgone Execute Sql    ${sql_file}
     Run    rm -rf /etc/centreon-gorgone/${gorgone_name}/*
     Create Directory    /var/log/centreon-gorgone/${gorgone_name}/
+    # each test case gets its own log, so an error logged by one case does not fail the next ones; the old log is kept for the CI artifacts.
+    Run    cd /var/log/centreon-gorgone/${gorgone_name}/ && [ -f gorgoned.log ] && mv gorgoned.log gorgoned.log.$(date +%s%N)
     Copy File    ${CURDIR}${/}..${/}config${/}includer.yaml    /etc/centreon-gorgone/${gorgone_name}/includer.yaml
 
     FOR    ${file}    IN    @{file_list}
