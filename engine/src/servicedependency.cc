@@ -28,6 +28,7 @@
 using namespace com::centreon;
 using namespace com::centreon::engine;
 using namespace com::centreon::engine::logging;
+using namespace com::centreon::common::timeperiods;
 using namespace com::centreon::engine::string;
 
 servicedependency_mmap servicedependency::servicedependencies;
@@ -355,9 +356,9 @@ void servicedependency::resolve(uint32_t& w [[maybe_unused]], uint32_t& e) {
   // Find the timeperiod.
   if (!get_dependency_period().empty()) {
     timeperiod_map::const_iterator it{
-        timeperiod::timeperiods.find(get_dependency_period())};
+        engine::timeperiods.find(get_dependency_period())};
 
-    if (it == timeperiod::timeperiods.end() || !it->second) {
+    if (it == engine::timeperiods.end() || !it->second) {
       engine_logger(log_verification_error, basic)
           << "Error: Dependency period '" << get_dependency_period()
           << "' specified in service dependency for service '"

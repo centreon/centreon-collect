@@ -24,7 +24,6 @@
 #include "com/centreon/engine/configuration/applier/host.hh"
 #include "com/centreon/engine/configuration/applier/service.hh"
 #include "com/centreon/engine/host.hh"
-#include "com/centreon/engine/timezone_manager.hh"
 #include "common/engine_legacy_conf/host.hh"
 #include "common/engine_legacy_conf/service.hh"
 #include "helper.hh"

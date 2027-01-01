@@ -135,7 +135,7 @@ class agent_impl_event_handler_test : public TestEngine {
   }
 
   void SetUp() override {
-    timeperiod::timeperiods.clear();
+    com::centreon::engine::timeperiods.clear();
     contact::contacts.clear();
     host::hosts.clear();
     host::hosts_by_id.clear();

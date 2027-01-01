@@ -22,16 +22,17 @@
 #include <cstring>
 
 #include "../helper.hh"
-#include "../timeperiod/utils.hh"
 #include "com/centreon/engine/configuration/applier/host.hh"
 #include "com/centreon/engine/exceptions/error.hh"
 #include "com/centreon/engine/host.hh"
 #include "com/centreon/engine/hostescalation.hh"
 #include "common/engine_conf/host_helper.hh"
+#include "common/tests/timeperiods/utils.hh"
 #include "test_engine.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
+using namespace com::centreon::common::timeperiods;
 using namespace com::centreon::engine::configuration;
 using namespace com::centreon::engine::configuration::applier;
 
@@ -81,7 +82,7 @@ class HostRecovery : public TestEngine {
   }
 
  protected:
-  std::unique_ptr<engine::timeperiod> _tperiod;
+  std::unique_ptr<com::centreon::common::timeperiods::timeperiod> _tperiod;
   std::shared_ptr<engine::host> _host;
   std::time_t _current_time;
 };

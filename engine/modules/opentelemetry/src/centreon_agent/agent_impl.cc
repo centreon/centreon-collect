@@ -21,9 +21,9 @@
 #include "centreon_agent/agent_impl.hh"
 #include "com/centreon/engine/broker.hh"
 #include "com/centreon/engine/globals.hh"
-#include "com/centreon/engine/timezone_locker.hh"
 #include "com/centreon/exceptions/msg_fmt.hh"
 #include "common/crypto/base64.hh"
+#include "common/timeperiods/timezone.hh"
 
 #include "otl_fmt.hh"
 
@@ -310,14 +310,12 @@ bool com::centreon::engine::modules::opentelemetry::centreon_agent::detail::
     serv->set_timezone(timezone);
     // Resolve the configured IANA zone to its current effective UTC offset and
     // DST state.
-    time_t now = ::time(nullptr);
-    struct tm tmv = {};
-    {
-      com::centreon::engine::timezone_locker lock(timezone);
-      ::localtime_r(&now, &tmv);
-    }
-    serv->set_utc_offset(static_cast<int32_t>(tmv.tm_gmtoff));
-    serv->set_dst_active(tmv.tm_isdst > 0);
+    const absl::TimeZone::CivilInfo info =
+        com::centreon::common::timeperiods::string_to_timezone(timezone)
+            .value_or(com::centreon::common::timeperiods::local_timezone())
+            .At(absl::Now());
+    serv->set_utc_offset(static_cast<int32_t>(info.offset));
+    serv->set_dst_active(info.is_dst);
   }
   if (!global_event_handler.empty()) {
     if (encrypt_credentials && credentials_decrypt) {

@@ -26,16 +26,6 @@
 namespace com::centreon::engine::configuration {
 
 class timeperiod_helper : public message_helper {
-  bool _add_week_day(std::string_view key, std::string_view value);
-  bool _add_calendar_date(const std::string& line);
-  bool _add_other_date(const std::string& line);
-  bool _build_timeranges(
-      std::string_view line,
-      google::protobuf::RepeatedPtrField<Timerange>& timeranges);
-  bool _build_time_t(std::string_view time_str, time_t& ret);
-  bool _get_day_id(std::string_view name, uint32_t& id);
-  bool _get_month_id(std::string_view name, uint32_t& id);
-
  public:
   timeperiod_helper(Timeperiod* obj);
   ~timeperiod_helper() noexcept = default;
@@ -44,7 +34,12 @@ class timeperiod_helper : public message_helper {
   bool hook(std::string_view key, std::string_view value) override;
 };
 
-std::string daterange_to_str(const Daterange& dr);
+bool parse_timeranges(std::string_view text,
+                      google::protobuf::RepeatedPtrField<Timerange>* out);
+
+bool add_timeperiod_directive(Timeperiod& tp,
+                              std::string_view key,
+                              std::string_view value);
 
 }  // namespace com::centreon::engine::configuration
 

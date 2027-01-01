@@ -62,6 +62,7 @@ char* global_service_event_handler(NULL);
 char* illegal_object_chars(NULL);
 char* illegal_output_chars(NULL);
 char* log_file(NULL);
+timeperiod_map com::centreon::engine::timeperiods;
 std::string macro_user[MAX_USER_MACROS];   // $USERx$ macros
 std::string macro_x_names[MACRO_X_COUNT];  // The macro names
 char* ochp_command(NULL);

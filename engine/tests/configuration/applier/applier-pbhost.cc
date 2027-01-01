@@ -20,7 +20,6 @@
 #include <fstream>
 #include <gtest/gtest.h>
 
-#include "../../timeperiod/utils.hh"
 #include "cbmod_test.hh"
 #include "com/centreon/broker/neb/custom_variable.hh"
 #include "com/centreon/broker/neb/host.hh"
@@ -32,14 +31,16 @@
 #include "com/centreon/engine/globals.hh"
 #include "com/centreon/engine/host.hh"
 #include "com/centreon/engine/service.hh"
-#include "com/centreon/engine/timezone_manager.hh"
 #include "common/engine_conf/command_helper.hh"
 #include "common/engine_conf/host_helper.hh"
 #include "common/engine_conf/service_helper.hh"
+#include "common/tests/timeperiods/utils.hh"
+#include "common/timeperiods/timezone.hh"
 #include "helper.hh"
 
 using namespace com::centreon;
 using namespace com::centreon::engine;
+using namespace com::centreon::common::timeperiods;
 using namespace com::centreon::engine::configuration;
 using namespace com::centreon::engine::configuration::applier;
 
@@ -364,4 +365,40 @@ TEST_F(ApplierPbHost, PbHostParentChildUnreachable) {
   child->second->run_sync_check_3x(&result, 0, 0, 0);
   ASSERT_EQ(child->second->get_current_state(),
             engine::host::state_unreachable);
+}
+
+/* Given two hosts that differ only by their timezone, one known and one
+ * unknown,
+ * when they are resolved,
+ * then the unknown one gets exactly one more warning, keeps its configured
+ * timezone string and is evaluated in the local timezone. */
+TEST_F(ApplierPbHost, unknown_timezone_is_warned) {
+  configuration::applier::host hst_aply;
+  auto new_host = [&hst_aply](const std::string& name, uint64_t id,
+                              const std::string& timezone) {
+    configuration::Host hst;
+    configuration::host_helper hst_hlp(&hst);
+    hst.set_host_name(name);
+    hst.set_address("127.0.0.1");
+    hst.set_host_id(id);
+    hst.set_timezone(timezone);
+    hst_hlp.set_default_values();
+    hst_aply.add_object(hst);
+    return hst;
+  };
+  configuration::Host good = new_host("good_host", 1, ":Europe/Paris");
+  configuration::Host bad = new_host("bad_host", 2, ":Europe/Pari");
+
+  configuration::error_cnt good_err;
+  hst_aply.resolve_object(good, good_err);
+  configuration::error_cnt bad_err;
+  hst_aply.resolve_object(bad, bad_err);
+
+  EXPECT_EQ(bad_err.config_warnings, good_err.config_warnings + 1);
+  EXPECT_EQ(bad_err.config_errors, good_err.config_errors);
+
+  const auto& bad_host = engine::host::hosts.at("bad_host");
+  EXPECT_EQ(bad_host->get_timezone(), ":Europe/Pari");
+  EXPECT_EQ(bad_host->get_resolved_timezone(),
+            com::centreon::common::timeperiods::local_timezone());
 }
