@@ -20,6 +20,7 @@
 #define CCB_IO_PROTOBUF_HH
 
 #include <google/protobuf/util/message_differencer.h>
+#include <limits>
 #include "com/centreon/common/fmt_protobuf.hh"
 
 #include "com/centreon/broker/io/data.hh"
@@ -115,7 +116,7 @@ class protobuf : public protobuf_base {
    *
    * @param o The protobuf object (it is moved).
    */
-  protobuf(T&& o) : protobuf_base(Typ, &_obj), _obj(o) {}
+  protobuf(T&& o) : protobuf_base(Typ, &_obj), _obj(std::move(o)) {}
 
   /**
    * @brief Construct a new protobuf object
@@ -160,17 +161,32 @@ class protobuf : public protobuf_base {
    * @brief Serialization function of this object. Here we encapsulate a
    * protobuf message, so this method calls the protobuf mechanism.
    *
-   * @param e The object to serialize.
+   * protobuf writes directly into the buffer of the caller, so there is no
+   * intermediate copy. The buffer is resized here, offset included, to be
+   * allocated only once: the caller does not know the payload size.
    *
-   * @return A string with the serialized object.
+   * @param[in] e The object to serialize.
+   * @param[out] out The buffer to write into.
+   * @param[in] offset Where to write in the buffer.
+   *
+   * @return The payload size in bytes.
+   *
+   * @throw msg_fmt if the message is over 2GB, the protobuf limit.
    */
-  static std::string serialize(const io::data& e) {
-    std::string retval;
-    auto r = static_cast<const protobuf<T, Typ>*>(&e);
-    if (!r->obj().SerializeToString(&retval))
+  static size_t serialize(const io::data& e,
+                          std::vector<char>& out,
+                          size_t offset) {
+    const T& msg = static_cast<const protobuf<T, Typ>&>(e).obj();
+    const size_t size = msg.ByteSizeLong();
+    if (size > static_cast<size_t>(std::numeric_limits<int32_t>::max()))
       throw com::centreon::exceptions::msg_fmt(
-          "Unable to serialize {:x} protobuf object", Typ);
-    return retval;
+          "Unable to serialize {:x} protobuf object: its size {} is over the "
+          "2GB protobuf limit",
+          Typ, size);
+    out.resize(offset + size);
+    msg.SerializeWithCachedSizesToArray(
+        reinterpret_cast<uint8_t*>(out.data() + offset));
+    return size;
   }
 
   /**

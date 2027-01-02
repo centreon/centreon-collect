@@ -20,6 +20,7 @@
 #define CCB_IO_EVENT_INFO_HH
 
 #include <cstddef>
+#include <vector>
 
 namespace com::centreon::broker {
 
@@ -44,7 +45,23 @@ class event_info {
  public:
   struct event_operations {
     io::data* (*constructor)();
-    std::string (*serialize)(const io::data& e);
+
+    /**
+     * @brief Serialize an event into a buffer of the caller. It is null for the
+     * events that have a mapping::entry table: get_mapping() must be tested
+     * first.
+     *
+     * @param[in] e The event to serialize.
+     * @param[out] out The buffer, resized to offset + the payload size.
+     * @param[in] offset Where the payload is written in the buffer, so that the
+     * caller has room for a header before it.
+     *
+     * @return The payload size in bytes.
+     */
+    size_t (*serialize)(const io::data& e,
+                        std::vector<char>& out,
+                        size_t offset);
+
     io::data* (*unserialize)(const char* buffer, size_t size);
   };
 

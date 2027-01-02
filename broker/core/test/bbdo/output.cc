@@ -21,11 +21,12 @@
 #include <gtest/gtest.h>
 
 #include "broker/core/bbdo/broker_stream.hh"
-#include "com/centreon/broker/config/applier/broker_state.hh"
 #include "com/centreon/broker/config/applier/init.hh"
 #include "com/centreon/broker/config/applier/modules.hh"
+#include "com/centreon/broker/misc/misc.hh"
 #include "com/centreon/broker/misc/string.hh"
 #include "com/centreon/broker/misc/variant.hh"
+#include "com/centreon/broker/neb/internal.hh"
 #include "com/centreon/broker/neb/service.hh"
 #include "common/log_v2/log_v2.hh"
 
@@ -451,3 +452,131 @@ TEST_F(OutputTest, ServiceTooShortAndAGoodOne) {
   ASSERT_EQ(new_svc->output, std::string("SecondOutput"));
   ASSERT_EQ(new_svc->perf_data, std::string("metric=3.14"));
 }
+
+/**
+ * @brief Build a protobuf service status whose payload has exactly the given
+ * size.
+ *
+ * @param size The wanted size, 0 for an empty message.
+ *
+ * @return The event.
+ */
+static std::shared_ptr<neb::pb_service_status> make_service_status(
+    size_t size) {
+  auto retval = std::make_shared<neb::pb_service_status>();
+  retval->source_id = 3;
+  retval->destination_id = 5;
+  if (size > 0) {
+    auto& obj = retval->mut_obj();
+    std::string output(size, 'a');
+    for (size_t i = 0; i < size; i++)
+      output[i] = 'a' + i % 26;
+    obj.set_output(output);
+    // We remove what is taken by the tag and the length of the string.
+    output.resize(size - (obj.ByteSizeLong() - size));
+    obj.set_output(output);
+  }
+  return retval;
+}
+
+class ProtobufOutputTest : public OutputTest,
+                           public ::testing::WithParamInterface<size_t> {};
+
+// Given a protobuf event of a given size
+// When it is written on a BBDO stream
+// Then it is cut into packets with a good header, the last one is smaller than
+// 0xffff bytes, and the payloads put together are the serialized message.
+TEST_P(ProtobufOutputTest, Packets) {
+  config::applier::modules modules(_logger);
+  modules.load_file("./broker/lib/10-neb.so");
+
+  auto event = make_service_status(GetParam());
+  ASSERT_EQ(event->obj().ByteSizeLong(), GetParam());
+
+  auto memory_stream = std::make_shared<into_memory>();
+  bbdo::broker_stream stm(config::applier::broker_state::instance(), true);
+  stm.set_substream(memory_stream);
+  stm.set_coarse(false);
+  stm.set_negotiate(false);
+  stm.negotiate(bbdo::stream::negotiate_first);
+  stm.write(event);
+
+  const std::vector<char>& mem = memory_stream->get_memory();
+  constexpr size_t header_size = 16;
+  auto get_short = [&mem](size_t pos) {
+    uint16_t value;
+    memcpy(&value, &mem[pos], sizeof(value));
+    return ntohs(value);
+  };
+  auto get_int = [&mem](size_t pos) {
+    uint32_t value;
+    memcpy(&value, &mem[pos], sizeof(value));
+    return ntohl(value);
+  };
+
+  std::string payload;
+  size_t pos = 0;
+  size_t packet_count = 0;
+  size_t packet_size;
+  do {
+    ASSERT_LE(pos + header_size, mem.size());
+    ASSERT_EQ(get_short(pos), misc::crc16_ccitt(&mem[pos + 2], 14));
+    packet_size = get_short(pos + 2);
+    ASSERT_EQ(get_int(pos + 4), neb::pb_service_status::static_type());
+    ASSERT_EQ(get_int(pos + 8), 3u);
+    ASSERT_EQ(get_int(pos + 12), 5u);
+    pos += header_size;
+    ASSERT_LE(pos + packet_size, mem.size());
+    payload.append(mem.data() + pos, packet_size);
+    pos += packet_size;
+    ++packet_count;
+  } while (packet_size == 0xffff);
+
+  ASSERT_EQ(pos, mem.size());
+  ASSERT_EQ(packet_count, GetParam() / 0xffff + 1);
+  ASSERT_TRUE(payload == event->obj().SerializeAsString());
+}
+
+// Given a protobuf event of a given size, followed by a small one of the same
+// type
+// When they are read from a BBDO stream
+// Then both of them are received, and they are not mixed.
+TEST_P(ProtobufOutputTest, WriteRead) {
+  config::applier::modules modules(_logger);
+  modules.load_file("./broker/lib/10-neb.so");
+
+  auto first = make_service_status(GetParam());
+  auto second = make_service_status(0);
+  second->mut_obj().set_host_id(12);
+  second->mut_obj().set_service_id(18);
+
+  auto memory_stream = std::make_shared<into_memory>();
+  bbdo::broker_stream stm(config::applier::broker_state::instance(), true);
+  stm.set_substream(memory_stream);
+  stm.set_coarse(false);
+  stm.set_negotiate(false);
+  stm.negotiate(bbdo::stream::negotiate_first);
+  stm.write(first);
+  std::vector<char> mem = memory_stream->get_memory();
+  stm.write(second);
+  std::vector<char>& all = memory_stream->get_mutable_memory();
+  all.insert(all.begin(), mem.begin(), mem.end());
+
+  for (const auto& expected : {first, second}) {
+    std::shared_ptr<io::data> d;
+    ASSERT_TRUE(stm.read(d, time(nullptr) + 1000));
+    ASSERT_TRUE(d);
+    ASSERT_EQ(d->type(), neb::pb_service_status::static_type());
+    ASSERT_EQ(d->source_id, 3u);
+    ASSERT_EQ(d->destination_id, 5u);
+    ASSERT_TRUE(std::static_pointer_cast<neb::pb_service_status>(d)
+                    ->obj()
+                    .SerializeAsString() ==
+                expected->obj().SerializeAsString());
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Sizes,
+    ProtobufOutputTest,
+    ::testing::Values(0, 100, 0xfffe, 0xffff, 0x10000, 2 * 0xffff, 200000));

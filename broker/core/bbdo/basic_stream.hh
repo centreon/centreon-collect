@@ -68,7 +68,7 @@ class basic_stream : public io::stream {
            uint32_t dest_id,
            std::vector<char>&& v)
         : _event_id(event_id), _source_id(source_id), _dest_id(dest_id) {
-      _buf.push_back(v);
+      _buf.push_back(std::move(v));
     }
     buffer(const buffer&) = delete;
     buffer(buffer&& other)
@@ -108,7 +108,7 @@ class basic_stream : public io::stream {
       return retval;
     }
 
-    void push_back(std::vector<char>&& v) { _buf.push_back(v); }
+    void push_back(std::vector<char>&& v) { _buf.push_back(std::move(v)); }
     uint32_t get_event_id() const { return _event_id; }
   };
 
@@ -149,7 +149,7 @@ class basic_stream : public io::stream {
                         uint32_t destination_id,
                         const char* buffer,
                         uint32_t size);
-  io::raw* serialize(const io::data& e);
+  std::unique_ptr<io::raw> serialize(const io::data& e);
 
  protected:
   int _timeout;
