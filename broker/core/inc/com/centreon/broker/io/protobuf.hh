@@ -116,7 +116,7 @@ class protobuf : public protobuf_base {
    *
    * @param o The protobuf object (it is moved).
    */
-  protobuf(T&& o) : protobuf_base(Typ, &_obj), _obj(o) {}
+  protobuf(T&& o) : protobuf_base(Typ, &_obj), _obj(std::move(o)) {}
 
   /**
    * @brief Construct a new protobuf object

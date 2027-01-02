@@ -36,7 +36,16 @@ using namespace com::centreon::broker::bbdo;
 using log_v2 = com::centreon::common::log_v2::log_v2;
 
 /**
- *  Set a boolean within an object.
+ * @brief Set a boolean within an object.
+ *
+ * @param[out] t The object to fill.
+ * @param[in] member The mapping entry of the member to set.
+ * @param[in] data The serialized data, starting with the value.
+ * @param[in] size The number of bytes left in the data.
+ *
+ * @return The number of bytes read.
+ *
+ * @throw msg_fmt if there are not enough bytes left.
  */
 static uint32_t set_boolean(io::data& t,
                             mapping::entry const& member,
@@ -52,7 +61,16 @@ static uint32_t set_boolean(io::data& t,
 }
 
 /**
- *  Set a double within an object.
+ * @brief Set a double within an object.
+ *
+ * @param[out] t The object to fill.
+ * @param[in] member The mapping entry of the member to set.
+ * @param[in] data The serialized data, starting with the value.
+ * @param[in] size The number of bytes left in the data.
+ *
+ * @return The number of bytes read.
+ *
+ * @throw msg_fmt if there are not enough bytes left.
  */
 static uint32_t set_double(io::data& t,
                            mapping::entry const& member,
@@ -70,7 +88,16 @@ static uint32_t set_double(io::data& t,
 }
 
 /**
- *  Set an integer within an object.
+ * @brief Set an integer within an object.
+ *
+ * @param[out] t The object to fill.
+ * @param[in] member The mapping entry of the member to set.
+ * @param[in] data The serialized data, starting with the value.
+ * @param[in] size The number of bytes left in the data.
+ *
+ * @return The number of bytes read.
+ *
+ * @throw msg_fmt if there are not enough bytes left.
  */
 static uint32_t set_integer(io::data& t,
                             mapping::entry const& member,
@@ -86,7 +113,16 @@ static uint32_t set_integer(io::data& t,
 }
 
 /**
- *  Set a short within an object.
+ * @brief Set a short within an object.
+ *
+ * @param[out] t The object to fill.
+ * @param[in] member The mapping entry of the member to set.
+ * @param[in] data The serialized data, starting with the value.
+ * @param[in] size The number of bytes left in the data.
+ *
+ * @return The number of bytes read.
+ *
+ * @throw msg_fmt if there are not enough bytes left.
  */
 static uint32_t set_short(io::data& t,
                           mapping::entry const& member,
@@ -102,7 +138,16 @@ static uint32_t set_short(io::data& t,
 }
 
 /**
- *  Set a string within an object.
+ * @brief Set a string within an object.
+ *
+ * @param[out] t The object to fill.
+ * @param[in] member The mapping entry of the member to set.
+ * @param[in] data The serialized data, starting with the value.
+ * @param[in] size The number of bytes left in the data.
+ *
+ * @return The number of bytes read.
+ *
+ * @throw msg_fmt if there are not enough bytes left.
  */
 static uint32_t set_string(io::data& t,
                            mapping::entry const& member,
@@ -120,7 +165,16 @@ static uint32_t set_string(io::data& t,
 }
 
 /**
- *  Set a timestamp within an object.
+ * @brief Set a timestamp within an object.
+ *
+ * @param[out] t The object to fill.
+ * @param[in] member The mapping entry of the member to set.
+ * @param[in] data The serialized data, starting with the value.
+ * @param[in] size The number of bytes left in the data.
+ *
+ * @return The number of bytes read.
+ *
+ * @throw msg_fmt if there are not enough bytes left.
  */
 static uint32_t set_timestamp(io::data& t,
                               mapping::entry const& member,
@@ -141,7 +195,16 @@ static uint32_t set_timestamp(io::data& t,
 }
 
 /**
- *  Set an uint32_teger within an object.
+ * @brief Set an unsigned 32-bit integer within an object.
+ *
+ * @param[out] t The object to fill.
+ * @param[in] member The mapping entry of the member to set.
+ * @param[in] data The serialized data, starting with the value.
+ * @param[in] size The number of bytes left in the data.
+ *
+ * @return The number of bytes read.
+ *
+ * @throw msg_fmt if there are not enough bytes left.
  */
 static uint32_t set_uint(io::data& t,
                          mapping::entry const& member,
@@ -157,7 +220,16 @@ static uint32_t set_uint(io::data& t,
 }
 
 /**
- *  Set an uint64_teger within an object.
+ * @brief Set an unsigned 64-bit integer within an object.
+ *
+ * @param[out] t The object to fill.
+ * @param[in] member The mapping entry of the member to set.
+ * @param[in] data The serialized data, starting with the value.
+ * @param[in] size The number of bytes left in the data.
+ *
+ * @return The number of bytes read.
+ *
+ * @throw msg_fmt if there are not enough bytes left.
  */
 static uint32_t set_ulong(io::data& t,
                           mapping::entry const& member,
@@ -179,15 +251,18 @@ static uint32_t set_ulong(io::data& t,
 }
 
 /**
- *  Unserialize an event in the BBDO protocol.
+ * @brief Unserialize an event in the BBDO protocol.
  *
- *  @param[in] event_type  Event type.
- *  @param[in] source_id   The source id.
- *  @param[in] destination The destination id.
- *  @param[in] buffer      Serialized data.
- *  @param[in] size        Buffer size.
+ * @param[in] event_type The event type.
+ * @param[in] source_id The source id.
+ * @param[in] destination_id The destination id.
+ * @param[in] buffer The serialized data.
+ * @param[in] size The buffer size.
  *
- *  @return Event.
+ * @return The event, owned by the caller, or nullptr if the event is not
+ * registered.
+ *
+ * @throw msg_fmt if the event cannot be unserialized.
  */
 io::data* basic_stream::unserialize(uint32_t event_type,
                                     uint32_t source_id,
@@ -292,7 +367,11 @@ io::data* basic_stream::unserialize(uint32_t event_type,
 }
 
 /**
- *  Get a boolean from an object.
+ * @brief Get a boolean from an object and append it to a buffer.
+ *
+ * @param[in] t The object to read.
+ * @param[in] member The mapping entry of the member to get.
+ * @param[in,out] buffer The buffer the serialized value is appended to.
  */
 static void get_boolean(io::data const& t,
                         mapping::entry const& member,
@@ -302,7 +381,11 @@ static void get_boolean(io::data const& t,
 }
 
 /**
- *  Get a double from an object.
+ * @brief Get a double from an object and append it to a buffer.
+ *
+ * @param[in] t The object to read.
+ * @param[in] member The mapping entry of the member to get.
+ * @param[in,out] buffer The buffer the serialized value is appended to.
  */
 static void get_double(io::data const& t,
                        mapping::entry const& member,
@@ -315,7 +398,11 @@ static void get_double(io::data const& t,
 }
 
 /**
- *  Get an integer from an object.
+ * @brief Get an integer from an object and append it to a buffer.
+ *
+ * @param[in] t The object to read.
+ * @param[in] member The mapping entry of the member to get.
+ * @param[in,out] buffer The buffer the serialized value is appended to.
  */
 static void get_integer(io::data const& t,
                         mapping::entry const& member,
@@ -326,7 +413,11 @@ static void get_integer(io::data const& t,
 }
 
 /**
- *  Get a short from an object.
+ * @brief Get a short from an object and append it to a buffer.
+ *
+ * @param[in] t The object to read.
+ * @param[in] member The mapping entry of the member to get.
+ * @param[in,out] buffer The buffer the serialized value is appended to.
  */
 static void get_short(io::data const& t,
                       mapping::entry const& member,
@@ -337,7 +428,11 @@ static void get_short(io::data const& t,
 }
 
 /**
- *  Get a string from an object.
+ * @brief Get a string from an object and append it to a buffer.
+ *
+ * @param[in] t The object to read.
+ * @param[in] member The mapping entry of the member to get.
+ * @param[in,out] buffer The buffer the serialized value is appended to.
  */
 static void get_string(io::data const& t,
                        mapping::entry const& member,
@@ -348,7 +443,11 @@ static void get_string(io::data const& t,
 }
 
 /**
- *  Get a timestamp from an object.
+ * @brief Get a timestamp from an object and append it to a buffer.
+ *
+ * @param[in] t The object to read.
+ * @param[in] member The mapping entry of the member to get.
+ * @param[in,out] buffer The buffer the serialized value is appended to.
  */
 static void get_timestamp(io::data const& t,
                           mapping::entry const& member,
@@ -363,7 +462,12 @@ static void get_timestamp(io::data const& t,
 }
 
 /**
- *  Get an uint32_teger from an object.
+ * @brief Get an unsigned 32-bit integer from an object and append it to a
+ * buffer.
+ *
+ * @param[in] t The object to read.
+ * @param[in] member The mapping entry of the member to get.
+ * @param[in,out] buffer The buffer the serialized value is appended to.
  */
 static void get_uint(io::data const& t,
                      mapping::entry const& member,
@@ -374,7 +478,12 @@ static void get_uint(io::data const& t,
 }
 
 /**
- *  Get an uint64_teger from an object.
+ * @brief Get an unsigned 64-bit integer from an object and append it to a
+ * buffer.
+ *
+ * @param[in] t The object to read.
+ * @param[in] member The mapping entry of the member to get.
+ * @param[in,out] buffer The buffer the serialized value is appended to.
  */
 static void get_ulong(io::data const& t,
                       mapping::entry const& member,
@@ -457,16 +566,15 @@ static std::unique_ptr<io::raw> serialize_protobuf(const io::event_info& info,
  *
  * @param[in] e The event to serialize.
  *
- * @return The serialized event, owned by the caller, or nullptr if the event is
- * not registered.
+ * @return The serialized event, or nullptr if the event is not registered.
  *
  * @throw msg_fmt if the event cannot be serialized.
  */
-io::raw* basic_stream::serialize(const io::data& e) {
+std::unique_ptr<io::raw> basic_stream::serialize(const io::data& e) {
   // Get event info (mapping).
   const io::event_info* info = io::events::instance().get_event_info(e.type());
   if (info && !info->get_mapping())
-    return serialize_protobuf(*info, e).release();
+    return serialize_protobuf(*info, e);
 
   std::deque<std::vector<char>> queue;
   if (info) {
@@ -563,7 +671,7 @@ io::raw* basic_stream::serialize(const io::data& e) {
     for (auto& v : queue)
       data.insert(data.end(), v.begin(), v.end());
 
-    return buffer.release();
+    return buffer;
   } else {
     SPDLOG_LOGGER_INFO(
         _logger,
@@ -1188,7 +1296,7 @@ void basic_stream::_write(const std::shared_ptr<io::data>& d) {
   assert(d);
 
   if (!_grpc_serialized || !std::dynamic_pointer_cast<io::protobuf_base>(d)) {
-    std::shared_ptr<io::raw> serialized(serialize(*d));
+    std::shared_ptr<io::raw> serialized = serialize(*d);
     if (serialized) {
       SPDLOG_LOGGER_TRACE(_logger,
                           "BBDO: serialized event of type {:x} to {} bytes",

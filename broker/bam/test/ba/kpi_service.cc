@@ -634,6 +634,53 @@ static std::optional<test_visitor::test_event> last_downtime_event(
 }
 
 /**
+ * Given a KPI service that already has an open kpi event
+ * When its state changes
+ * Then this event is closed and a new one is opened, both with the ids of the
+ * KPI and of its BA.
+ */
+TEST_F(BamBA, KpiServiceEventsKeepIds) {
+  auto test_ba = std::make_shared<bam::ba_worst>(7, 1, 1, true, _logger);
+  auto kpi =
+      std::make_shared<bam::kpi_service>(5, 7, 1, 1, "host_1/serv_1", _logger);
+  kpi->set_state_hard(bam::state_ok);
+  kpi->set_state_soft(kpi->get_state_hard());
+  test_ba->add_impact(kpi);
+  kpi->add_parent(test_ba);
+
+  const time_t now = time(nullptr);
+  auto ss = std::make_shared<neb::service_status>();
+  ss->host_id = 1;
+  ss->service_id = 1;
+  ss->last_check = now - 10;
+  ss->last_hard_state = 2;
+  ss->current_state = 2;
+  kpi->service_update(ss, _visitor.get());
+
+  _visitor->clear();
+  ss->last_check = now;
+  ss->last_hard_state = 0;
+  ss->current_state = 0;
+  kpi->service_update(ss, _visitor.get());
+
+  std::vector<test_visitor::test_event> events;
+  for (const auto& e : _visitor->queue()) {
+    if (e.typ == test_visitor::test_event::kpi)
+      events.push_back(e);
+  }
+  ASSERT_EQ(events.size(), 2u);
+  for (const auto& e : events) {
+    ASSERT_EQ(e.kpi_id, 5u);
+    ASSERT_EQ(e.ba_id, 7u);
+  }
+  ASSERT_EQ(events[0].status, 2);
+  ASSERT_EQ(events[0].end_time, now);
+  ASSERT_EQ(events[1].status, 0);
+  ASSERT_EQ(events[1].start_time, now);
+  ASSERT_EQ(events[1].end_time, -1);
+}
+
+/**
  * A downtime cancelled by broker itself (poller restart) keeps actual_end_time
  * NULL. Such a downtime is over and must not pin the kpi -- and therefore the
  * BA inherited downtime -- forever.
