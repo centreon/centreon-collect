@@ -479,6 +479,7 @@ check_drive_size::check_drive_size(
       _filter(std::make_shared<check_drive_size_detail::filter>(args)),
       _prct_threshold(false),
       _free_threshold(false),
+      _no_storage_status(e_status::critical),
       _fs_test(&check_drive_size::_no_test) {
   using namespace std::literals;
   try {
@@ -491,6 +492,22 @@ check_drive_size::check_drive_size(
         _prct_threshold = helper.get_string("units", "%") == "%"sv;
       }
       _free_threshold = helper.get_bool("free", false);
+
+      std::string no_storage_status = absl::AsciiStrToLower(
+          helper.get_string("no-storage-status", "critical"));
+      if (no_storage_status == "ok") {
+        _no_storage_status = e_status::ok;
+      } else if (no_storage_status == "warning") {
+        _no_storage_status = e_status::warning;
+      } else if (no_storage_status == "critical") {
+        _no_storage_status = e_status::critical;
+      } else if (no_storage_status == "unknown") {
+        _no_storage_status = e_status::unknown;
+      } else {
+        throw exceptions::msg_fmt(
+            "check_drive_size invalid no-storage-status: {}",
+            no_storage_status);
+      }
 
       // the default value should be empty "" , to disable the threshold
       _warning.extract_range(helper.get_string_or_int_as_string("warning", ""));
@@ -742,7 +759,7 @@ void check_drive_size::_completion_handler(
     using namespace std::literals;
     if (result.empty()) {
       output = "No storage found (filters issue)"sv;
-      status = e_status::critical;
+      status = _no_storage_status;
     } else {
       output = "OK: All storages are ok"sv;
     }
@@ -773,6 +790,9 @@ void check_drive_size::help(std::ostream& help_stream) {
                          false: threshold is applied on used space.
     warning: warning threshold
     critical: critical threshold
+    no-storage-status (default critical): status returned when the filters select no storage
+                      (ok, warning, critical or unknown). unknown suits a service bound to
+                      one volume that may disappear (removed disk, letter changed).
     filters:
       filter-storage-type: case insensitive regex to filter storage type it includes drive type (fixed, network...) and also fs type (fat32, ntfs..)
         types recognized by agent:

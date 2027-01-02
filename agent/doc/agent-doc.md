@@ -214,6 +214,8 @@ So it works like that:
 * drive_size_thread post result in io_context
 * io_context calls check_drive_size::_completion_handler
 
+When the filters select no storage, the output is `No storage found (filters issue)` and the status is given by `no-storage-status` (`ok`, `warning`, `critical` or `unknown`, default `critical`, the previous behaviour). A service bound to a single volume, for instance one service per drive letter created by a discovery rule, can set it to `unknown`: when the volume is removed or its letter changes, the service reports that it cannot measure anything instead of a critical disk alert.
+
 ### Check health
 This little check sends agent's statistics to the poller. In order to do that, each check shares a common checks_statistics object. 
 This object is created by scheduler each time agent receives config from poller. This object contains last check interval and last check duration of each command. The first time it's executed, it can send unknown state if there is no other yet executed checks.

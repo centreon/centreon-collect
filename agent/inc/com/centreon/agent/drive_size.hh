@@ -226,6 +226,8 @@ class check_drive_size : public check {
   std::shared_ptr<check_drive_size_detail::filter> _filter;
   bool _prct_threshold;
   bool _free_threshold;
+  // status returned when the filters select no storage
+  e_status _no_storage_status;
   common::threshold _warning;  // value in bytes or percent * 100
   common::threshold _critical;
 
